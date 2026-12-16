@@ -4,7 +4,10 @@
 
 ## 一、项目定位
 
-**`PaPaPad`**（延续个人 `MyMyMyself`、`LeLeLedger`、`TaTaTask`、`ConConConfig`、`OvOvOvertime` 命名体系）：专为 Surface Pro 7+ 打造的 Arch Linux + `niri` + Rust/GTK4 原生平板桌面 Shell 与系统配置项目。
+**`PaPaPad`**（延续个人 `MyMyMyself`、`LeLeLedger`、`TaTaTask`、`ConConConfig`、`OvOvOvertime` 命名体系）：专为 Surface Pro 7+ 打造的 Arch Linux + `niri` + Rust/GTK4 **一整套原生平板系统桌面（Desktop Shell & System UI）**。
+
+> [!NOTE]
+> 本文档只锁定**底层技术栈与架构原则**，不写死具体功能清单。所有桌面界面模块都采用松耦合结构，随着平板实际使用习惯自由生长和演进。
 
 ---
 
@@ -161,8 +164,9 @@ async-channel = "2"
 
 ---
 
-### 阶段 4：按 MVP 迭代平板界面
-1. **MVP 1（最小可用顶栏）**：显示工作区（`niri-ipc`）、时间、电量（`zbus` → `UPower`）、一个大按钮一键开关虚拟键盘（`wvkbd`）+ 一个按钮进入 `niri` Overview。
-2. **MVP 2（平板自动旋转）**：在 `backend/sensor.rs` 用 `zbus` 监听 `net.hadess.SensorProxy` 的 `AccelerometerOrientation` 属性变化，自动通过 `niri-ipc` 发送 `Action::OutputTransform` 旋转 `eDP-1`（并加一个“锁定旋转”开关）。
-3. **MVP 3（下拉平板控制中心）**：点顶栏右侧弹出 `Layer::Overlay` 面板，做大圆角开关（Wi-Fi、蓝牙、旋转锁、省电/性能档位）+ 音量/亮度大滑条。
-4. **MVP 4（润色体验）**：给 `style/main.css` 加文件监听热重载（改样式不用重新 `cargo build`）、补上音量/亮度 OSD 浮窗与通知中心。
+### 阶段 4：开放式桌面演进（按使用痛点自由生长）
+不提前写死固定功能列表，以**“先把整套系统跑起来 → 遇到哪个平板交互痛点就长出哪个原生模块”**为原则，后续可自由扩展的桌面子系统包括但不限于：
+- **基础桌面外壳**：状态栏、悬浮 Dock / 灵动岛、应用启动器、工作区/窗口切换器
+- **系统控制与反馈**：下拉快捷控制中心、通知中心、音量/亮度 OSD、锁屏与会话/电源界面
+- **平板专属能力**：重力感应自动旋转与方向锁、虚拟键盘触发联动、边缘触控手势
+- **系统设置与美化**：Wi-Fi/蓝牙/音频/显示/电源管理界面、CSS 主题热重载与动态取色

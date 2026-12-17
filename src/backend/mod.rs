@@ -14,6 +14,7 @@ pub mod network;
 pub mod niri;
 pub mod niri_state;
 pub mod sensor;
+pub mod vkbd;
 pub mod wallpaper;
 
 use std::process;
@@ -60,7 +61,19 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     mode::spawn(events.clone(), mode_rx, form_factor_tx, config.clone());
 
     let (sensor_tx, sensor_rx) = mpsc::channel(16);
-    sensor::spawn(events.clone(), form_factor_rx, sensor_rx, config.clone());
+    sensor::spawn(
+        events.clone(),
+        form_factor_rx.clone(),
+        sensor_rx,
+        config.clone(),
+    );
+    let (focus_tx, focus_rx) = watch::channel(false);
+    vkbd::spawn(
+        events.clone(),
+        form_factor_rx.clone(),
+        focus_rx,
+        config.clone(),
+    );
 
     let (brightness_tx, brightness_rx) = mpsc::channel(32);
     brightness::spawn(events.clone(), brightness_rx);
@@ -71,7 +84,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     let (niri_tx, niri_rx) = mpsc::channel(32);
     niri_state::spawn(events.clone(), niri_rx);
     apps::spawn(events.clone());
-    focus::spawn(events.clone());
+    focus::spawn(events.clone(), focus_tx);
 
     battery::spawn(events.clone());
     network::spawn(events.clone());

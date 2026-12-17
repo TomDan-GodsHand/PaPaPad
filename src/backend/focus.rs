@@ -7,14 +7,15 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use tokio::net::UnixDatagram;
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::protocol::AppEvent;
 
-pub fn spawn(events: Sender<AppEvent>) {
+pub fn spawn(events: Sender<AppEvent>, focus_tx: watch::Sender<bool>) {
     tokio::spawn(async move {
         loop {
-            if let Err(error) = run_listener(&events).await {
+            if let Err(error) = run_listener(&events, &focus_tx).await {
                 warn!(%error, "Fcitx 焦点桥监听失败，1 秒后重试");
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -22,7 +23,10 @@ pub fn spawn(events: Sender<AppEvent>) {
     });
 }
 
-async fn run_listener(events: &Sender<AppEvent>) -> Result<(), String> {
+async fn run_listener(
+    events: &Sender<AppEvent>,
+    focus_tx: &watch::Sender<bool>,
+) -> Result<(), String> {
     let runtime = std::env::var("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("/tmp"));
@@ -47,6 +51,7 @@ async fn run_listener(events: &Sender<AppEvent>) -> Result<(), String> {
                 _ => continue,
             };
             info!(focused, "fcitx 输入框焦点变化");
+            let _ = focus_tx.send(focused);
             events
                 .send(AppEvent::TextInputFocusChanged { focused })
                 .await

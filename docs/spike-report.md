@@ -34,7 +34,7 @@
 - PaPaPad 端：`backend/focus.rs` 绑定该 socket，记录 `fcitx 输入框焦点变化 focused=…` 并发 `AppEvent::TextInputFocusChanged`；`topbar.rs` 仅记录（Phase 3 VKBD 再消费）。
 - 安装/加载（2026-12-17 真机）：库 `libpapapad_fcitx_bridge.so` 构建成功（29 KB）；复制到 `~/.local/lib/fcitx5/`，addon conf 复制到 `~/.local/share/fcitx5/addon/`；用 `FCITX_ADDON_DIRS=$HOME/.local/lib/fcitx5:/usr/lib/fcitx5 fcitx5 -d -r` 重启后日志出现 `Loaded addon papapad_fcitx_bridge`。
 - 验证：启动 `examples/focus_test.rs`（GTK4 Entry 自动获焦的小窗口）→ PaPaPad 日志 `focused=false` 随后 `focused=true`；关闭该窗口回到 Ghostty 又记录 `false→true`（Ghostty 也有文本输入上下文）。证据：[v2-fcitx.log](acceptance/v2-fcitx.log)、[v2-focus-test.log](acceptance/v2-focus-test.log)。当前未单独用 Firefox 验证；插件本身只关心 fcitx 的 InputContext 事件，理论上与前端无关。
-- 持久化注意：当前是通过带 `FCITX_ADDON_DIRS` 的临时 wrapper 重启 fcitx5 的；下次完整重启/重登需要把该环境变量写入 `~/.config/environment.d/` 或把库安装到 `/usr/lib/fcitx5`，并把 fcitx5 启动命令指向带环境的 wrapper（Phase 3 前处理）。
+- 持久化：已新增 `scripts/fcitx5-launch.sh`（设置 `FCITX_ADDON_DIRS` 后 exec fcitx5），并将 Surface niri 的 `spawn-at-startup "fcitx5" "-d"` 改为调用该脚本（`niri validate` exit 0；通过脚本重启后确认 `Loaded addon papapad_fcitx_bridge`）。下次完整重启后复核自动加载。
 - 失败回退（保留）：自动弹 VKBD 降级为实验功能，控制中心手动开关保留；不抢 `input-method-v2`。
 
 ## V3 · Overlay 叠放 / Backdrop（已实装，待鼠标确认）

@@ -1,0 +1,74 @@
+# PaPaPad M1 Spike Gate 报告
+
+- 日期：2026-12-17
+- 环境：Surface Pro 7+ / Arch Linux / `niri 26.04`（8ed0da4） / rustc 1.100.1 / GTK 4.24.2 / gtk4-layer-shell 1.3.0 / wvkbd 0.21 / fcitx5 5.1.25
+- 说明：本报告只记录**已观察到**的结果；未完成项明确标为待做，不把计划当通过。
+
+## 状态总览
+
+| 编号 | 状态 | 结论 |
+|---|---|---|
+| V1 | ✅ 通过 | `wvkbd-mobintl --hidden` 预热后，`SIGUSR2` 显示、`SIGUSR1` 隐藏，进程保持存活 |
+| V2 | ⏳ 待做 | fcitx5 焦点桥插件尚未实现；Phase 3 前必须验证，失败则自动弹 VKBD 降级为实验功能 |
+| V3 | ⏳ 待做 | 同层 `Layer::Overlay` 的 Backdrop/面板叠放顺序尚未验证；Phase 2 前必须做 |
+| V4 | ⏳ 待做 | 已映射 layer surface 运行时切换 `KeyboardMode` 尚未验证；Phase 2 前必须做 |
+| V5 | ✅ 通过 | 候选 kdl 用包装配置校验；非法候选被拦；niri 热重载成功/失败事件与回滚路径已实测 |
+| V6 | ✅ 通过（带注意项） | `Session.SetBrightness` 可通过 seat0 活跃会话修改 `intel_backlight`；`/session/auto` 从 SSH 进程调用会失败；`brightnessctl set` 对 tomdan 无权限 |
+
+## V1 · wvkbd 预热与信号显隐
+
+步骤（均在同一 niri 会话里，以 `XDG_RUNTIME_DIR=/run/user/1000`、`WAYLAND_DISPLAY=wayland-1`、`NIRI_SOCKET=/run/user/1000/niri.wayland-1.1187.sock` 执行）：
+
+1. `wvkbd-mobintl --help` 显示 `--hidden - Start hidden (send SIGUSR2 to show)`，与修正后的设计一致。
+2. `setsid nohup wvkbd-mobintl --hidden > /tmp/wvkbd.log 2>&1 &` → `niri msg --json layers` 里**没有** wvkbd 层。
+3. `kill -USR2 <pid>` → niri layers 出现 `{"namespace":"wvkbd","output":"eDP-1","layer":"Overlay","keyboard_interactivity":"None"}`，屏幕底部显示键盘。
+4. `kill -USR1 <pid>` → wvkbd 层从 layers 消失，进程仍存活（`Ssl`）。
+
+证据截图：[v1-wvkbd-shown.png](acceptance/v1-wvkbd-shown.png)（显示时屏幕底部为 wvkbd 键盘）。
+未覆盖：wvkbd 的 `exclusive_zone` 数值没有从 `niri msg layers` 暴露，只做视觉确认（键盘覆盖屏幕底部）；横向/纵向高度参数 `280/340` 的最终微调留到 Phase 3。
+
+## V2 · fcitx5 焦点桥插件（待做）
+
+- 已确认 fcitx5 的 `Controller1` 没有逐输入框焦点信号；`InputContext1.FocusIn/FocusOut` 是客户端对自有上下文对象调用的方法，第三方无法旁听。
+- 计划：写最小 addon `papapad-fcitx-bridge`（观察 `InputContextFocusIn/Out`，经 `org.papapad.FcitxFocus1` 发 `FocusChanged(bool)`），在 Firefox、Ghostty、GTK4 输入框中验证。
+- 失败回退：自动弹 VKBD 降级为实验功能，控制中心手动开关保留；不抢 `input-method-v2`。
+
+## V3 · Overlay 叠放 / Backdrop（待做）
+
+- 需要写一个最小 GTK4 layer-shell 例子：先 present 透明全屏 backdrop，再 present 面板，然后在 niri 中点击面板外空白、面板按钮，观察 z 序与点击落点。
+- 不通过的回退：改用经 niri 验证的叠放/输入区域方案。
+
+## V4 · 运行时 KeyboardMode 切换（待做）
+
+- 需要验证已映射 layer surface 是否可从 `KeyboardMode::None` 切到 `OnDemand`/`Exclusive`，Esc 是否生效、关闭后原应用焦点是否恢复。
+- 失败回退：映射前设定模式，关闭时重建 surface。
+
+## V5 · kdl 候选校验、热重载与回滚
+
+### 离线（`niri validate`）
+
+- 临时目录里主配置含 `include "papapad-mode.kdl"`，合法候选（Desktop：`prefer-no-csd false` + `proportion 0.5`；Tablet：`prefer-no-csd` + `proportion 1.0`）→ `niri validate -c` exit 0。
+- 包装配置把 include 指向 `.papapad-mode.kdl.tmp`：合法候选 exit 0，非法候选（未闭合块）exit 1。
+- 用真实 `~/.config/niri/config.kdl` 的拷贝在末尾追加 include：Desktop/Tablet 两种候选均 exit 0。
+- **重复声明 `prefer-no-csd` 不会让 validate 失败**：主配置已有全局 `prefer-no-csd` 时，Desktop 必须显式写 `prefer-no-csd false` 才能恢复标题栏。
+
+### 运行时（真实 niri 26.04）
+
+- 把 Tablet 候选写入 `~/.config/niri/papapad-mode.kdl`（文件被 niri 监视）→ `niri msg --json event-stream` 收到 `"ConfigLoaded":{"failed":false}`。
+- 发送 `niri msg action load-config-file` → 再收到一次 `{"failed":false}`。
+- 临时写入语法错误的候选文件 → 收到 `{"failed":true}`，journal 输出 `unclosed curly braces`；恢复合法 Desktop 候选 → 重新收到 `{"failed":false}`。
+- 这一步还发现并修正了 PaPaPad 的 `load_config_file_and_wait` 一个布尔返回颠倒 bug；修复后 FormFactorEngine 在真机上成功提交 Desktop/Tablet，日志为 `FormFactorEngine 提交有效形态 ...`，不再报 `ConfigLoaded.failed = true`。
+- 真实 `~/.config/niri/config.kdl` 已迁移：末尾 `include "papapad-mode.kdl"`；原有全局 `prefer-no-csd` 与 `default-column-width` 由动态文件接管（备份 `config.kdl.bak-papapad-phase1`）。
+
+## V6 · logind 背光
+
+- 当前 `intel_backlight`：`max_brightness=96000`、`actual_brightness=96000`。
+- 从 SSH session 调用 `/org/freedesktop/login1/session/auto` 的 `SetBrightness` → 失败：`Your session has no seat, refusing.`。
+- 显式使用 seat0 活跃会话对象 `/org/freedesktop/login1/session/_33`：`SetBrightness("backlight","intel_backlight",48000)` → `brightness=48000`、`actual_brightness=48001`；恢复 96000 → 96000。
+- `brightnessctl -d intel_backlight set 60%` 以 tomdan 运行 → `Failed to set brightness: Operation not permitted`；它不能当无条件兜底。
+- **实现选择**：BrightnessAdapter 写亮度时先尝试 `/session/auto`，失败则枚举 `loginctl list-sessions` 中 seat0、active、wayland 的会话并构造其 logind 对象路径；再失败才回退 brightnessctl。由 niri `spawn` 拉起的 PaPaPad 属于 seat 会话，`/session/auto` 可用；从 SSH 直接启动的调试进程不属于 seat 会话（传感器 `ClaimAccelerometer` 也会被拒绝），因此真机测试必须用 niri spawn/自启方式。
+
+## 提醒 / 未解决的阻塞
+
+- `tomdan` 当前不在 `input` 组（`uid=1000(tomdan) gid=1000(tomdan) 组=...983(video),998(wheel)`），`/dev/input/event19` 打不开，`SW_TABLET_MODE` 读不到；需要 `sudo usermod -aG input tomdan` 并重新进入 niri 会话。当前 udev 键盘枚举路径仍可用于「Type Cover 拔插」。
+- 以上 V1/V5/V6 的通过不改变 V2/V3/V4 仍待验证的事实；Phase 2 前做 V3/V4，Phase 3 前做 V2。

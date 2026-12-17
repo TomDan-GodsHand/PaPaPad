@@ -211,7 +211,7 @@ sequenceDiagram
 
 ### 2. 屏幕背光管线（`intel_backlight`）
 - **状态读取**：读取 `/sys/class/backlight/intel_backlight/max_brightness` 与 `actual_brightness`，使用 `notify` / `inotify` 监听 `actual_brightness` 变化，实时映射到 `1%..=100%`（最低限制 `1%`，防止触屏误拖到 `0%` 纯黑屏无法找回滑块！）。
-- **免 `sudo` 写入**：优先通过 System D-Bus 调用 `org.freedesktop.login1.Session.SetBrightness("backlight", "intel_backlight", raw_val)`；若当前会话无 `logind` 席位（如嵌套测试环境），自动回退至 `brightnessctl set <pct>%`。
+- **免 `sudo` 写入**：优先通过 System D-Bus 调用 `org.freedesktop.login1.Session.SetBrightness("backlight", "intel_backlight", raw_val)`；若当前进程所属会话没有 seat（从 SSH 调试启动时），查找 `seat0` 上 `active` 的 `wayland` 会话并调用其 logind 对象路径（Spike V6 实测：`/session/auto` 会报 `Your session has no seat`）。仍失败才回退 `brightnessctl set <pct>%`（注意：tomdan 不在 input/video 权限规则内时 brightnessctl 会 `Operation not permitted`）。真机自测必须由 niri spawn/会话内自启拉起 PaPaPad。
 
 ### 3. `wvkbd-mobintl` 常驻热唤醒协议（`<10ms` 零闪烁弹出）
 如果每次点击输入框都冷启动 `wvkbd-mobintl` 进程，会有 `120–250ms` 的字体加载与表面创建延迟。`PaPaPad` 采用**预热常驻 + POSIX 信号控制**机制：

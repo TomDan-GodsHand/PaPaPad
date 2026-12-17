@@ -48,6 +48,28 @@ Tablet 下 Dock 隐藏的验证截图：[phase-2-tablet-dock-hidden.png](phase-2
 
 状态：待用户反馈后修 bug，再补四边停靠与 V3/V4 并填入最终 CP2 验收。
 
+## 5. Dock 内容/样式反馈修订（图标版，2026-12-17 17:40）
+
+用户反馈：Dock 不要工作区名称；不要 Overview 按钮（或仅桌面显示，现先整体移除）；正常只保留开始菜单按钮、手动固定的快捷方式、开启的软件；开启的软件只显示图标不要文字；同一软件的多个窗口折叠展示（先用数字角标占位）；Dock 居中并且和 TopBar 一样透明无背景。
+
+已实现并截图验证：
+
+- 移除 `workspace_label` 与 Overview 按钮，Dock 内容为 `开始` + 固定快捷方式图标 + 当前工作区运行中应用图标。
+- **居中**：`GtkCenterBox` 的 center widget 放置透明内容条。
+- **透明**：`.dock-frame` 背景透明；按钮移除默认 GTK `background-image` / `box-shadow`，只有 hover/focus 时才有轻量胶囊反馈。
+- **只显示图标**：`AppEntry` 新解析 `.desktop` 的 `Icon`、`StartupWMClass`；固定项用图标 + tooltip 名称；运行中项按 `app_id` 匹配 `.desktop` 的图标，匹配不到用首字母占位。
+- **多窗口折叠**：按 `app_id` 分组；同组多个窗口只显示一个图标，右上角数字角标（当前为占位，后续换成真正的叠层展开动画）。
+- **保留最小化**：不再显示「—」/ `↺` 文字按钮。改图标点击语义：应用只有一个窗口且已聚焦时点击 → 最小化；多窗口时点击 → 依次切换（遇到最小化的恢复它）；无聚焦窗口 → 聚焦一个普通窗口，全部最小化 → 恢复第一个。最小化的应用仍以图标（带数量）留在 Dock 中。
+- 图标/文字颜色继续随壁纸黑/白对比切换（`WallpaperContrast` 同时应用到 Dock 与 TopBar）。
+
+![透明居中图标 Dock](phase-2-dock-icons.png)
+
+同应用两个窗口折叠为数字角标（测试时临时用 `rnote` 启动两个窗口，验证后已关闭）：
+
+![同应用多窗口折叠数字角标](phase-2-dock-grouped.png)
+
+验证：`cargo build` exit 0、无 warning；CSS 热重载成功；niri 窗口状态确认两个 Rnote 窗口 `app_id=com.github.flxzt.rnote`、Dock 中只出现一个 Rnote 图标并带数字 `2`；关闭测试窗口后 Dock 回到固定快捷方式状态。
+
 ## 4. 最小化修复（2026-12-17 17:32）
 
 用户点击「—」没有反应；niri 里也没有出现 `papapad-minimized` 工作区、没有错误日志。

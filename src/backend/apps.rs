@@ -113,6 +113,8 @@ fn parse_desktop(path: &Path, desktop_id: &str) -> Option<AppEntry> {
     let mut no_display = false;
     let mut hidden = false;
     let mut terminal = false;
+    let mut icon: Option<String> = None;
+    let mut startup_wm_class: Option<String> = None;
 
     for raw in text.lines() {
         let line = raw.trim();
@@ -136,6 +138,12 @@ fn parse_desktop(path: &Path, desktop_id: &str) -> Option<AppEntry> {
             "NoDisplay" => no_display = value.trim() == "true",
             "Hidden" => hidden = value.trim() == "true",
             "Terminal" => terminal = value.trim() == "true",
+            "Icon" if icon.is_none() => {
+                icon = Some(value.trim().to_string()).filter(|icon| !icon.is_empty());
+            }
+            "StartupWMClass" if startup_wm_class.is_none() => {
+                startup_wm_class = Some(value.trim().to_string()).filter(|class| !class.is_empty());
+            }
             _ => {}
         }
     }
@@ -152,6 +160,8 @@ fn parse_desktop(path: &Path, desktop_id: &str) -> Option<AppEntry> {
         desktop_id: desktop_id.to_string(),
         name,
         exec,
+        icon,
+        startup_wm_class,
     })
 }
 

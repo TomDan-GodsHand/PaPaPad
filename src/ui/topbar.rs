@@ -219,6 +219,7 @@ pub fn present(
     let initial_state = ui.store.borrow().state().clone();
     ui.dock.set_form(initial_state.form_factor);
     ui.start_menu.set_form(initial_state.form_factor);
+    ui.dock.apply_contrast(initial_state.use_light_text);
     ui.dock.refresh(&initial_state);
     ui.start_menu.update_apps(&initial_state.apps);
 
@@ -373,6 +374,7 @@ impl TopBarUi {
             }
             AppEvent::WallpaperContrastChanged { light_text } => {
                 self.apply_contrast(light_text);
+                self.dock.apply_contrast(light_text);
             }
             AppEvent::SubsystemDegraded { module, ref reason } => {
                 warn!(module, %reason, "子系统降级");

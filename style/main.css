@@ -159,22 +159,17 @@ window.papapad-surface {
 }
 
 .dock-frame {
-  padding: 7px 12px;
-  background-color: @papapad_surface_strong_light;
-  border-top: 1px solid @papapad_border_light;
-  color: @papapad_text_light;
-}
-
-.theme-dark .dock-frame {
-  background-color: @papapad_surface_strong_dark;
-  border-top-color: @papapad_border_dark;
-  color: @papapad_text_dark;
+  padding: 4px 12px;
+  background-color: transparent;
 }
 
 .dock-button {
   padding: 7px 10px;
   border-radius: 10px;
+  border: 1px solid transparent;
   background-color: transparent;
+  background-image: none;
+  box-shadow: none;
   font-size: 12px;
   color: inherit;
 }
@@ -187,47 +182,49 @@ window.papapad-surface {
   background-color: @papapad_button_hover_dark;
 }
 
-.dock-start,
-.dock-pinned-app {
+.dock-start {
+  background-color: transparent;
+}
+
+.dock-app {
+  padding: 5px;
+  min-width: 38px;
+  min-height: 38px;
+}
+
+.dock-app-focused {
   background-color: @papapad_button_light;
 }
 
-.theme-dark .dock-start,
-.theme-dark .dock-pinned-app {
+.theme-dark .dock-app-focused {
   background-color: @papapad_button_dark;
 }
 
-.dock-window-focused {
+.dock-app-minimized {
+  opacity: 0.6;
+}
+
+.dock-app-count {
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 8px;
   background-color: @papapad_accent_light;
   color: #FFFFFF;
+  font-size: 10px;
+  font-weight: bold;
 }
 
-.theme-dark .dock-window-focused {
-  background-color: @papapad_accent_dark;
-  color: #0F172A;
+.dock-app-fallback {
+  font-size: 14px;
+  font-weight: bold;
 }
 
-.dock-window-minimized {
-  background-color: transparent;
-  color: @papapad_text_secondary_light;
+.text-on-dark .dock-start {
+  color: @papapad_text_dark;
 }
 
-.theme-dark .dock-window-minimized {
-  color: @papapad_text_secondary_dark;
-}
-
-.dock-minimize {
-  padding: 7px 6px;
-  min-width: 22px;
-}
-
-.dock-workspace {
-  font-size: 11px;
-  color: @papapad_text_secondary_light;
-}
-
-.theme-dark .dock-workspace {
-  color: @papapad_text_secondary_dark;
+.text-on-light .dock-start {
+  color: @papapad_text_light;
 }
 
 .start-menu-window {

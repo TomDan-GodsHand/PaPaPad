@@ -1,7 +1,15 @@
-//! Dock 最简原型：默认底部，桌面常驻、平板隐藏。
-//! 提供开始按钮、Overview、固定应用、当前工作区窗口条带以及最小化/恢复。
+//! Dock 最简原型（图标版）：居中、透明背景。
+//! 内容只有：开始按钮 + 手动固定的快捷方式 + 当前开启的软件。
+//! 开启的软件只显示图标，同一 app_id 的多个窗口折叠为一个图标并用数字角标表示数量。
+//!
+//! 图标点击语义（保留最小化能力）：
+//! - 该应用只有 1 个窗口且已聚焦 → 最小化到 `papapad-minimized`
+//! - 该应用有多个窗口 → 依次切换；遇到最小化的窗口则恢复它
+//! - 没有聚焦窗口 → 聚焦该应用的一个普通窗口；若全部已最小化 → 恢复第一个
+//! 最小化后的应用仍显示图标（带数量），再次点击可恢复。
 
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -11,7 +19,7 @@ use tokio::sync::mpsc::Sender;
 use tracing::warn;
 
 use crate::core::config::{Config, WindowScope};
-use crate::core::state::{AppState, FormFactor, NiriWindow};
+use crate::core::state::{AppEntry, AppState, FormFactor, NiriWindow};
 use crate::protocol::AppCommand;
 use crate::ui::metrics::DOCK_HEIGHT;
 use crate::ui::start_menu::StartMenuUi;
@@ -20,7 +28,6 @@ pub struct DockUi {
     window: gtk::ApplicationWindow,
     pinned_box: gtk::Box,
     windows_box: gtk::Box,
-    workspace_label: gtk::Label,
     start_menu: Rc<StartMenuUi>,
     commands: Sender<AppCommand>,
     pinned: Vec<String>,
@@ -46,6 +53,7 @@ impl DockUi {
         window.add_css_class("dock-window");
         window.add_css_class("mode-desktop");
         window.add_css_class(theme_class);
+        window.add_css_class("text-on-dark");
 
         let layer_shell = gtk4_layer_shell::is_supported();
         if layer_shell {
@@ -59,10 +67,14 @@ impl DockUi {
             window.set_exclusive_zone(DOCK_HEIGHT);
         }
 
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        root.add_css_class("dock-frame");
-        root.set_hexpand(true);
-        root.set_valign(gtk::Align::Fill);
+        // 整个 Dock 内容水平居中；容器本身透明，与 TopBar 一致。
+        let center = gtk::CenterBox::new();
+        center.add_css_class("dock-center");
+        center.set_hexpand(true);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        content.add_css_class("dock-frame");
+        content.set_halign(gtk::Align::Center);
+        content.set_valign(gtk::Align::Center);
 
         let start_button = gtk::Button::with_label("开始");
         start_button.add_css_class("dock-button");
@@ -71,37 +83,21 @@ impl DockUi {
         let menu = Rc::clone(&start_menu);
         start_button.connect_clicked(move |_| menu.toggle());
 
-        let overview_button = gtk::Button::with_label("Overview");
-        overview_button.add_css_class("dock-button");
-        overview_button.set_tooltip_text(Some("切换 niri Overview"));
-        let commands_for_overview = commands.clone();
-        overview_button.connect_clicked(move |_| {
-            if let Err(error) = commands_for_overview.try_send(AppCommand::ToggleOverview) {
-                warn!(%error, "发送 ToggleOverview 失败");
-            }
-        });
-
-        let workspace_label = gtk::Label::new(Some("工作区 —"));
-        workspace_label.add_css_class("dock-workspace");
-
         let pinned_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         pinned_box.add_css_class("dock-pinned");
         let windows_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         windows_box.add_css_class("dock-windows");
-        windows_box.set_hexpand(true);
 
-        root.append(&start_button);
-        root.append(&overview_button);
-        root.append(&workspace_label);
-        root.append(&pinned_box);
-        root.append(&windows_box);
-        window.set_child(Some(&root));
+        content.append(&start_button);
+        content.append(&pinned_box);
+        content.append(&windows_box);
+        center.set_center_widget(Some(&content));
+        window.set_child(Some(&center));
 
         Rc::new(Self {
             window,
             pinned_box,
             windows_box,
-            workspace_label,
             start_menu,
             commands,
             pinned: config.dock.pinned_apps.clone(),
@@ -129,23 +125,28 @@ impl DockUi {
         }
     }
 
-    pub fn refresh(&self, state: &AppState) {
-        let focused_workspace = state.niri.workspaces.iter().find(|w| w.is_focused);
-        self.workspace_label.set_text(&match focused_workspace {
-            Some(workspace) => format!("工作区 {}", workspace.idx),
-            None => "工作区 —".to_string(),
+    pub fn apply_contrast(&self, light_text: bool) {
+        self.window.remove_css_class("text-on-dark");
+        self.window.remove_css_class("text-on-light");
+        self.window.add_css_class(if light_text {
+            "text-on-dark"
+        } else {
+            "text-on-light"
         });
-        let focused_workspace_id = focused_workspace.map(|workspace| workspace.id);
+    }
 
+    pub fn refresh(&self, state: &AppState) {
         clear_box(&self.pinned_box);
         for desktop_id in &self.pinned {
             let Some(app) = state.apps.iter().find(|app| &app.desktop_id == desktop_id) else {
                 continue;
             };
-            let button = gtk::Button::with_label(&app.name);
+            let button = gtk::Button::new();
             button.add_css_class("dock-button");
+            button.add_css_class("dock-app");
             button.add_css_class("dock-pinned-app");
-            button.set_tooltip_text(Some(desktop_id));
+            button.set_tooltip_text(Some(&format!("{}（固定）", app.name)));
+            button.set_child(Some(&icon_widget(app.icon.as_deref(), &app.name)));
             let commands = self.commands.clone();
             let id = desktop_id.clone();
             button.connect_clicked(move |_| {
@@ -159,6 +160,15 @@ impl DockUi {
         }
 
         clear_box(&self.windows_box);
+        let focused_workspace_id = state
+            .niri
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.is_focused)
+            .map(|workspace| workspace.id);
+
+        // 只把当前工作区的普通窗口纳入；最小化的窗口（无论原工作区）仍保留在 Dock 里。
+        let mut groups: Vec<(String, Vec<&NiriWindow>)> = Vec::new();
         for window in &state.niri.windows {
             if !window.is_minimized {
                 let in_scope = self.all_workspaces || window.workspace_id == focused_workspace_id;
@@ -166,73 +176,146 @@ impl DockUi {
                     continue;
                 }
             }
-            self.windows_box.append(&self.window_entry(window));
+            let key = if window.app_id.is_empty() {
+                format!("#{}", window.id)
+            } else {
+                window.app_id.clone()
+            };
+            match groups.iter_mut().find(|(existing, _)| *existing == key) {
+                Some((_, windows)) => windows.push(window),
+                None => groups.push((key, vec![window])),
+            }
+        }
+
+        for (key, windows) in groups {
+            self.windows_box
+                .append(&self.running_entry(state, &key, &windows));
         }
     }
 
-    fn window_entry(&self, window: &NiriWindow) -> gtk::Box {
-        let entry = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        entry.add_css_class("dock-window-entry");
-        let title = truncate_chars(&window.title, 14);
-        let label = if window.is_minimized {
-            format!("↺ {title}")
+    fn running_entry(
+        &self,
+        state: &AppState,
+        app_key: &str,
+        windows: &[&NiriWindow],
+    ) -> gtk::Button {
+        let first = windows[0];
+        let app = state
+            .apps
+            .iter()
+            .find(|app| app_matches_window(app, first, app_key));
+        let label = app
+            .map(|app| app.name.clone())
+            .unwrap_or_else(|| first.title.clone());
+        let button = gtk::Button::new();
+        button.add_css_class("dock-button");
+        button.add_css_class("dock-app");
+        button.add_css_class("dock-window");
+        if windows.iter().any(|window| window.is_focused) {
+            button.add_css_class("dock-app-focused");
+        }
+        if windows.iter().all(|window| window.is_minimized) {
+            button.add_css_class("dock-app-minimized");
+        }
+        let count = windows.len();
+        button.set_tooltip_text(Some(&if count > 1 {
+            format!("{label} ×{count}（点击依次切换）")
         } else {
-            title
-        };
-        let main_button = gtk::Button::with_label(&label);
-        main_button.add_css_class("dock-button");
-        main_button.add_css_class("dock-window");
-        if window.is_focused {
-            main_button.add_css_class("dock-window-focused");
+            format!("{label}（点击聚焦 / 再点最小化）")
+        }));
+
+        let icon = icon_widget(app.and_then(|app| app.icon.as_deref()), &label);
+        if count > 1 {
+            let overlay = gtk::Overlay::new();
+            overlay.set_child(Some(&icon));
+            let badge = gtk::Label::new(Some(&count.to_string()));
+            badge.add_css_class("dock-app-count");
+            badge.set_halign(gtk::Align::End);
+            badge.set_valign(gtk::Align::Start);
+            overlay.add_overlay(&badge);
+            button.set_child(Some(&overlay));
+        } else {
+            button.set_child(Some(&icon));
         }
-        if window.is_minimized {
-            main_button.add_css_class("dock-window-minimized");
-        }
-        main_button.set_tooltip_text(Some(&format!("{} · id {}", window.title, window.id)));
-        let id = window.id;
-        let minimized = window.is_minimized;
-        let commands_for_main = self.commands.clone();
-        main_button.connect_clicked(move |_| {
-            let command = if minimized {
-                AppCommand::RestoreWindow { id }
+
+        let info = windows
+            .iter()
+            .map(|window| (window.id, window.is_focused, window.is_minimized))
+            .collect::<Vec<_>>();
+        let commands = self.commands.clone();
+        button.connect_clicked(move |_| {
+            let focused = info.iter().position(|(_, is_focused, _)| *is_focused);
+            let command = if let Some(index) = focused {
+                if info.len() == 1 {
+                    Some(AppCommand::MinimizeWindow { id: info[0].0 })
+                } else {
+                    let next = info[(index + 1) % info.len()];
+                    if next.2 {
+                        Some(AppCommand::RestoreWindow { id: next.0 })
+                    } else {
+                        Some(AppCommand::FocusWindow { id: next.0 })
+                    }
+                }
+            } else if let Some((id, _, false)) = info.iter().find(|(_, _, minimized)| !*minimized) {
+                Some(AppCommand::FocusWindow { id: *id })
             } else {
-                AppCommand::FocusWindow { id }
+                info.first()
+                    .map(|(id, _, _)| AppCommand::RestoreWindow { id: *id })
             };
-            if let Err(error) = commands_for_main.try_send(command) {
-                warn!(%error, id, "Dock 窗口操作发送失败");
+            if let Some(command) = command {
+                if let Err(error) = commands.try_send(command) {
+                    warn!(%error, "Dock 应用图标操作发送失败");
+                }
             }
         });
-        entry.append(&main_button);
+        button
+    }
+}
 
-        if !window.is_minimized {
-            let minimize_button = gtk::Button::with_label("—");
-            minimize_button.add_css_class("dock-button");
-            minimize_button.add_css_class("dock-minimize");
-            minimize_button.set_tooltip_text(Some("最小化到 papapad-minimized"));
-            let commands_for_min = self.commands.clone();
-            minimize_button.connect_clicked(move |_| {
-                if let Err(error) = commands_for_min.try_send(AppCommand::MinimizeWindow { id }) {
-                    warn!(%error, id, "发送 MinimizeWindow 失败");
-                }
-            });
-            entry.append(&minimize_button);
+fn app_matches_window(app: &AppEntry, window: &NiriWindow, app_key: &str) -> bool {
+    if let Some(class) = app.startup_wm_class.as_deref() {
+        if class == app_key {
+            return true;
         }
-        entry
+    }
+    if app.desktop_id == app_key {
+        return true;
+    }
+    if let Some(stem) = app.desktop_id.strip_suffix(".desktop") {
+        if stem == app_key {
+            return true;
+        }
+    }
+    if !window.app_id.is_empty() {
+        if app.desktop_id == format!("{}.desktop", window.app_id) {
+            return true;
+        }
+    }
+    false
+}
+
+fn icon_widget(icon: Option<&str>, fallback_text: &str) -> gtk::Widget {
+    if let Some(icon) = icon.filter(|icon| !icon.is_empty()) {
+        let image = if icon.starts_with('/') {
+            gtk::Image::from_file(Path::new(icon))
+        } else {
+            gtk::Image::from_icon_name(icon)
+        };
+        image.set_pixel_size(26);
+        image.upcast::<gtk::Widget>()
+    } else {
+        let first = fallback_text
+            .chars()
+            .find(|ch| !ch.is_whitespace())
+            .unwrap_or('?');
+        let label = gtk::Label::new(Some(&first.to_string()));
+        label.add_css_class("dock-app-fallback");
+        label.upcast::<gtk::Widget>()
     }
 }
 
 fn clear_box(container: &gtk::Box) {
     while let Some(child) = container.first_child() {
         child.unparent();
-    }
-}
-
-fn truncate_chars(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        let mut short = text.chars().take(max.saturating_sub(1)).collect::<String>();
-        short.push('…');
-        short
     }
 }

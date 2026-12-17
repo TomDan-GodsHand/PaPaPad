@@ -191,6 +191,8 @@ pub struct AppEntry {
     pub desktop_id: String,
     pub name: String,
     pub exec: String,
+    pub icon: Option<String>,
+    pub startup_wm_class: Option<String>,
 }
 
 bitflags! {

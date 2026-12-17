@@ -183,6 +183,8 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 
 > **[2026-12-17 用户反馈修订] 开始菜单不区分双态，始终全屏**（不再区分桌面紧凑浮窗 / 平板大图标网格）；Desktop 模式可以用更密集的网格（当前原型 6 列），Tablet 模式 4 列。Dock 仍随双态显示/隐藏。
 
+> **[2026-12-17 Dock 内容修订]** Dock 不显示工作区名称；不显示 Overview 按钮；居中、透明无整条背景，与 TopBar 一致。内容只保留：开始菜单按钮、用户手动固定的快捷方式、当前开启的软件。开启的软件只显示图标不显示名称；同一应用多窗口折叠为一个图标（现阶段用数字角标占位）。Dock 外层仍随双态显示/隐藏。
+
 ![四边 Dock 变体、手势热区与模态框设计稿](mockups/05-dock-variants-and-gestures.svg)
 
 #### 1. `SmartDockSurface` 横纵自适应规则

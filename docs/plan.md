@@ -93,8 +93,9 @@ flowchart TD
    ```
    安装并启用服务：
    ```bash
-   sudo pacman -Syu linux-surface linux-surface-headers iptsd thermald iio-sensor-proxy power-profiles-daemon upower bluez bluez-utils brightnessctl
-   sudo systemctl enable --now iptsd thermald iio-sensor-proxy power-profiles-daemon bluetooth
+   sudo pacman -Syu --disable-download-timeout linux-surface linux-surface-headers iptsd thermald iio-sensor-proxy power-profiles-daemon upower bluez bluez-utils brightnessctl
+   # 注：iptsd 3.x 为 udev 自动拉起的 iptsd@.service，无需手动 enable
+   sudo systemctl enable --now thermald iio-sensor-proxy power-profiles-daemon bluetooth
    ```
    更新引导（如用 `systemd-boot`，添加指向 `vmlinuz-linux-surface` / `initramfs-linux-surface.img` 的启动项；如用 GRUB 则 `sudo grub-mkconfig -o /boot/grub/grub.cfg`）后重启。
 
@@ -105,7 +106,7 @@ flowchart TD
      gtk4 gtk4-layer-shell rustup pkgconf \
      ghostty firefox nautilus rnote loupe papers \
      fcitx5 fcitx5-chinese-addons fcitx5-gtk fcitx5-configtool \
-     noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono-nerd
+     noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-cascadia-code-nerd
    ```
    *(注：`wvkbd` 虚拟键盘在装完 AUR 助手 `paru` 后安装：`paru -S wvkbd`)*
 

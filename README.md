@@ -48,3 +48,4 @@
 ## 文档
 
 - [架构底座与分阶段落地计划](docs/plan.md)
+- [Surface Pro 7+ 完整安装与上手指南（实测验证）](docs/install.md)

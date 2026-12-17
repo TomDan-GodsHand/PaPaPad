@@ -18,7 +18,7 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::warn;
 
-use crate::core::config::{Config, WindowScope};
+use crate::core::config::{Config, DockPosition, WindowScope};
 use crate::core::state::{AppEntry, AppState, FormFactor, NiriWindow};
 use crate::protocol::AppCommand;
 use crate::ui::metrics::DOCK_HEIGHT;
@@ -32,6 +32,7 @@ pub struct DockUi {
     commands: Sender<AppCommand>,
     pinned: Vec<String>,
     all_workspaces: bool,
+    exclusive_zone: i32,
     layer_shell: bool,
     visible: Cell<bool>,
 }
@@ -48,30 +49,67 @@ impl DockUi {
         window.set_title(Some("PaPaPad Dock"));
         window.set_decorated(false);
         window.set_resizable(false);
-        window.set_default_size(1563, DOCK_HEIGHT);
+        let position = config.dock.position;
+        let vertical = matches!(position, DockPosition::Left | DockPosition::Right);
+        let (default_width, default_height) = if vertical {
+            (DOCK_HEIGHT, 1042)
+        } else {
+            (1563, DOCK_HEIGHT)
+        };
+        window.set_default_size(default_width, default_height);
         window.add_css_class("papapad-surface");
         window.add_css_class("dock-window");
         window.add_css_class("mode-desktop");
         window.add_css_class(theme_class);
         window.add_css_class("text-on-dark");
+        window.add_css_class(if vertical {
+            "dock-vertical"
+        } else {
+            "dock-horizontal"
+        });
 
         let layer_shell = gtk4_layer_shell::is_supported();
+        let exclusive_zone = DOCK_HEIGHT;
         if layer_shell {
             window.init_layer_shell();
             window.set_namespace(Some("papapad-dock"));
             window.set_layer(Layer::Top);
-            window.set_anchor(Edge::Bottom, true);
-            window.set_anchor(Edge::Left, true);
-            window.set_anchor(Edge::Right, true);
+            match position {
+                DockPosition::Bottom => {
+                    window.set_anchor(Edge::Bottom, true);
+                    window.set_anchor(Edge::Left, true);
+                    window.set_anchor(Edge::Right, true);
+                }
+                DockPosition::Top => {
+                    window.set_anchor(Edge::Top, true);
+                    window.set_anchor(Edge::Left, true);
+                    window.set_anchor(Edge::Right, true);
+                }
+                DockPosition::Left => {
+                    window.set_anchor(Edge::Left, true);
+                    window.set_anchor(Edge::Top, true);
+                    window.set_anchor(Edge::Bottom, true);
+                }
+                DockPosition::Right => {
+                    window.set_anchor(Edge::Right, true);
+                    window.set_anchor(Edge::Top, true);
+                    window.set_anchor(Edge::Bottom, true);
+                }
+            }
             window.set_keyboard_mode(KeyboardMode::None);
-            window.set_exclusive_zone(DOCK_HEIGHT);
+            window.set_exclusive_zone(exclusive_zone);
         }
 
         // 整个 Dock 内容水平居中；容器本身透明，与 TopBar 一致。
         let center = gtk::CenterBox::new();
         center.add_css_class("dock-center");
         center.set_hexpand(true);
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let content_orientation = if vertical {
+            gtk::Orientation::Vertical
+        } else {
+            gtk::Orientation::Horizontal
+        };
+        let content = gtk::Box::new(content_orientation, 6);
         content.add_css_class("dock-frame");
         content.set_halign(gtk::Align::Center);
         content.set_valign(gtk::Align::Center);
@@ -83,9 +121,9 @@ impl DockUi {
         let menu = Rc::clone(&start_menu);
         start_button.connect_clicked(move |_| menu.toggle());
 
-        let pinned_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let pinned_box = gtk::Box::new(content_orientation, 4);
         pinned_box.add_css_class("dock-pinned");
-        let windows_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let windows_box = gtk::Box::new(content_orientation, 4);
         windows_box.add_css_class("dock-windows");
 
         content.append(&start_button);
@@ -102,6 +140,7 @@ impl DockUi {
             commands,
             pinned: config.dock.pinned_apps.clone(),
             all_workspaces: config.dock.window_scope == WindowScope::AllWorkspaces,
+            exclusive_zone,
             layer_shell,
             visible: Cell::new(true),
         })
@@ -115,10 +154,14 @@ impl DockUi {
         self.window.add_css_class(form.css_class());
         if self.layer_shell {
             self.window
-                .set_exclusive_zone(if desktop { DOCK_HEIGHT } else { 0 });
+                .set_exclusive_zone(if desktop { self.exclusive_zone } else { 0 });
         }
         if desktop {
-            self.window.present();
+            // 首次必须在 TopBar 之后 present，这样同为 Top 层的两个 exclusive 表面
+            // 在顶部停靠时顺序才是 TopBar 在上、Dock 在其下。
+            if !self.window.get_visible() {
+                self.window.present();
+            }
         } else {
             self.window.set_visible(false);
             self.start_menu.close();

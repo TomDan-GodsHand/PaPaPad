@@ -217,7 +217,6 @@ pub fn present(
     ui.refresh_status();
     ui.refresh_island();
     let initial_state = ui.store.borrow().state().clone();
-    ui.dock.set_form(initial_state.form_factor);
     ui.start_menu.set_form(initial_state.form_factor);
     ui.dock.apply_contrast(initial_state.use_light_text);
     ui.dock.refresh(&initial_state);
@@ -250,9 +249,11 @@ pub fn present(
         ui.start_menu.toggle();
     }
 
+    let ui_for_present = Rc::clone(&ui);
     drop(ui);
 
     window.present();
+    ui_for_present.dock.set_form(initial_state.form_factor);
     info!(
         layer_shell,
         height = initial_height,

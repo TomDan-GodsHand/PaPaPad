@@ -70,6 +70,26 @@ Tablet 下 Dock 隐藏的验证截图：[phase-2-tablet-dock-hidden.png](phase-2
 
 验证：`cargo build` exit 0、无 warning；CSS 热重载成功；niri 窗口状态确认两个 Rnote 窗口 `app_id=com.github.flxzt.rnote`、Dock 中只出现一个 Rnote 图标并带数字 `2`；关闭测试窗口后 Dock 回到固定快捷方式状态。
 
+## 6.5 四边停靠与 Backdrop（2026-12-17 18:00）
+
+- **四边停靠已实现**：`config.dock.position` = `bottom` / `left` / `right` / `top`。左右为竖向内容并调整 Dock 尺寸；顶部停靠需要让 Dock 的 layer surface 在 TopBar 之后映射（同为 Layer::Top 的 exclusive 表面按映射顺序占位），所以在 TopBar `present()` 之后再 `present` Dock；修复后顶部为 TopBar 在上、Dock 在其下，窗口区域从两者下方开始。
+- 验证方式：临时写 `~/.config/papapad/config.toml` 的 `[dock]\nposition="left|right|top"`，每次重启截图；最后删除临时配置恢复默认 bottom。niri validate 未受影响。
+- 截图：`phase-2-dock-left.png`、`phase-2-dock-right.png`、`phase-2-dock-top.png`、`phase-2-dock-default.png`。
+- **开始菜单点击外部关闭（Backdrop）**：StartMenu 的根从默认 Box 改为 `GtkOverlay`：底层是铺满屏幕的 `.start-menu-backdrop`（只负责 dim + click gesture → 关闭菜单），上层是实际面板（搜索/应用按钮/Focus）。点击面板内不会落到 backdrop；点击外部空白关闭。开始菜单打开时 `niri msg --json layers` 显示 `keyboard_interactivity: OnDemand`，关闭后该 layer 消失。**点击外部的实际鼠标行为待用户确认**。
+
+## 6.6 V4 运行时 KeyboardMode 实测
+
+用 `examples/spike_kbmode` 在已映射的 Overlay layer surface 上定时切换模式，`niri msg --json layers` 读到的 `keyboard_interactivity`：
+
+```text
+t0.6  None
+t2.1  OnDemand
+t5.4  Exclusive
+t8.9  None
+```
+
+spike 日志对应 `state=None → OnDemand → Exclusive → None`。说明**已映射 layer surface 的 KeyboardMode 可以在运行时切换**。真实键盘输入（Esc 是否被该层消费、关闭后原窗口焦点恢复）尚未单独用物理按键验证，但开始菜单搜索框已由用户确认可以输入并过滤。
+
 ## 6. 用户确认的 Dock 当前样式基线（2026-12-17）
 
 用户明确：“我的意思是 Dock 的样式先调到这样，把当前状态记下来上传”。因此把当前版本标记为 **Dock 样式的当前基线**：

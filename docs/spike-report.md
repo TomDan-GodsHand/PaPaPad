@@ -10,8 +10,8 @@
 |---|---|---|
 | V1 | ✅ 通过 | `wvkbd-mobintl --hidden` 预热后，`SIGUSR2` 显示、`SIGUSR1` 隐藏，进程保持存活 |
 | V2 | ⏳ 待做 | fcitx5 焦点桥插件尚未实现；Phase 3 前必须验证，失败则自动弹 VKBD 降级为实验功能 |
-| V3 | ⏳ 待做 | 同层 `Layer::Overlay` 的 Backdrop/面板叠放顺序尚未验证；Phase 2 前必须做 |
-| V4 | ⏳ 待做 | 已映射 layer surface 运行时切换 `KeyboardMode` 尚未验证；Phase 2 前必须做 |
+| V3 | 🟡 已实装 | StartMenu 改为 `GtkOverlay`：全屏 `.start-menu-backdrop` 铺底并带 click gesture → 点击外部关闭；面板为上层 Overlay 子控件。dim/层级截图已确认，真实鼠标点击待用户确认 |
+| V4 | 🟡 运行时切换通过 | `examples/spike_kbmode` 实测已映射层 `keyboard_interactivity`: None → OnDemand → Exclusive → None；Esc/关闭后焦点恢复尚未单独用物理键盘验证 |
 | V5 | ✅ 通过 | 候选 kdl 用包装配置校验；非法候选被拦；niri 热重载成功/失败事件与回滚路径已实测 |
 | V6 | ✅ 通过（带注意项） | `Session.SetBrightness` 可通过 seat0 活跃会话修改 `intel_backlight`；`/session/auto` 从 SSH 进程调用会失败；`brightnessctl set` 对 tomdan 无权限 |
 
@@ -33,15 +33,16 @@
 - 计划：写最小 addon `papapad-fcitx-bridge`（观察 `InputContextFocusIn/Out`，经 `org.papapad.FcitxFocus1` 发 `FocusChanged(bool)`），在 Firefox、Ghostty、GTK4 输入框中验证。
 - 失败回退：自动弹 VKBD 降级为实验功能，控制中心手动开关保留；不抢 `input-method-v2`。
 
-## V3 · Overlay 叠放 / Backdrop（待做）
+## V3 · Overlay 叠放 / Backdrop（已实装，待鼠标确认）
 
-- 需要写一个最小 GTK4 layer-shell 例子：先 present 透明全屏 backdrop，再 present 面板，然后在 niri 中点击面板外空白、面板按钮，观察 z 序与点击落点。
-- 不通过的回退：改用经 niri 验证的叠放/输入区域方案。
+- 已在 StartMenu 使用：`GtkOverlay` 的底 child 是铺满开始的 `.start-menu-backdrop`（半透明遮罩 + `GestureClick` → `close()`），上层 `add_overlay(panel)` 放搜索框与应用网格。点击面板中的控件不会落到 backdrop。
+- 截图（`docs/acceptance/phase-2-start-menu.png`）确认面板在遮罩上层；打开时 `niri msg layers` 显示 Overlay/on-demand。点击空白关闭还需用户实际点一下确认。
+- 回退：若点击穿透/误关闭，改回“独立全屏 backdrop surface + 面板 surface”的两窗方案（`examples/spike_layer.rs` 已备）。
 
-## V4 · 运行时 KeyboardMode 切换（待做）
+## V4 · 运行时 KeyboardMode 切换（运行时切换通过）
 
-- 需要验证已映射 layer surface 是否可从 `KeyboardMode::None` 切到 `OnDemand`/`Exclusive`，Esc 是否生效、关闭后原应用焦点是否恢复。
-- 失败回退：映射前设定模式，关闭时重建 surface。
+- `examples/spike_kbmode` 在一个已映射的 Overlay layer surface 上按 1.5s/5s/8s 定时切换到 OnDemand / Exclusive / None；`niri msg --json layers` 三次读取分别得到 `None / OnDemand / Exclusive / None`，日志 `SPIKE_V4_SWITCH` 对应。说明无需重建 surface 即可改变键盘交互模式。
+- 尚未用真实键盘单独验证：Exclusive 下 Esc 是否被层消费、关闭后原应用焦点是否恢复；但开始菜单的 OnDemand 搜索框已由用户确认可以输入并过滤。
 
 ## V5 · kdl 候选校验、热重载与回滚
 

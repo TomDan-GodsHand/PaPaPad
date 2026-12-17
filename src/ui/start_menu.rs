@@ -48,12 +48,16 @@ impl StartMenuUi {
             window.set_keyboard_mode(KeyboardMode::OnDemand);
         }
 
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let root = gtk::Overlay::new();
         root.add_css_class("start-menu-root");
         root.set_hexpand(true);
         root.set_vexpand(true);
-        root.set_halign(gtk::Align::Fill);
-        root.set_valign(gtk::Align::Fill);
+
+        // Backdrop 铺满屏幕；面板作为 Overlay 的上层子控件。点击面板外空白 → 关闭菜单。
+        let backdrop = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        backdrop.add_css_class("start-menu-backdrop");
+        backdrop.set_hexpand(true);
+        backdrop.set_vexpand(true);
 
         let panel = gtk::Box::new(gtk::Orientation::Vertical, 14);
         panel.add_css_class("start-menu-panel");
@@ -89,7 +93,8 @@ impl StartMenuUi {
 
         panel.append(&header);
         panel.append(&scrolled);
-        root.append(&panel);
+        root.set_child(Some(&backdrop));
+        root.add_overlay(&panel);
         window.set_child(Some(&root));
 
         let ui = Rc::new(Self {
@@ -128,6 +133,15 @@ impl StartMenuUi {
             gtk::glib::Propagation::Proceed
         });
         ui.window.add_controller(key_controller);
+
+        let weak = Rc::downgrade(&ui);
+        let backdrop_click = gtk::GestureClick::new();
+        backdrop_click.connect_released(move |_, _, _, _| {
+            if let Some(ui) = weak.upgrade() {
+                ui.close();
+            }
+        });
+        backdrop.add_controller(backdrop_click);
 
         ui
     }

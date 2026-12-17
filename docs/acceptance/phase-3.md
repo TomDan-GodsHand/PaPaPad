@@ -62,6 +62,11 @@
 - 「静音」按钮（`ToggleMute`）
 - 「旋转锁：开/关」按钮（发 `SetRotationLock { locked: !current }`）
 - 「模式：自动/锁定桌面/锁定平板」按钮（循环 `SetModePolicy`）
+- 「勿扰：开/关」→ `SetDnd`（仅 UI 状态：开启后通知仍入历史但不弹灵动岛）
+- 「Wi‑Fi：开/关」→ `SetWifiEnabled`（后台 `nmcli radio wifi on|off`，轮询 2.5s 后回读状态）
+- 「蓝牙：开/关」→ `SetBluetoothEnabled`（`bluetoothctl power on|off`，轮询 3s）
+- 「电源：省电/均衡/性能」→ 循环 `SetPowerProfile`（`powerprofilesctl set power-saver|balanced|performance`）
+- 「VKBD 切换」→ `ToggleVkbd`，仅在 Tablet 下切换 wvkbd 可见（手动覆盖直到下一次焦点变化；Desktop 忽略）
 - 状态文字：Wi‑Fi 连接 SSID/未连接、蓝牙连接数、电量、电源模式（目前只读）
 
 ![控制中心初版](phase-3-control-center.png)
@@ -74,6 +79,8 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 
 验证：构建 exit 0、无 warning；用临时环境变量 `PAPAPAD_SHOW_CENTER=control|notifications` 截图确认两页渲染、遮罩/标题/关闭按钮正常；打开时 `niri msg --json layers` 显示 `papapad-center-panel`（Overlay, OnDemand），关闭后 layer 消失；恢复 Auto/Desktop。
 
+第二轮控制中心截图（新增勿扰/Wi‑Fi/蓝牙/电源/VKBD 磁贴）：`phase-3-control-center.png` 已更新为当前版本。**新增磁贴只做了构建与截图，尚未实际点击验证**（尤其 Wi‑Fi/蓝牙切换会改动网络/外设状态，未在无人值守时点击）。
+
 未覆盖：用鼠标/触屏实际上下拉分支与左右滑切页；控制磁贴（Wi‑Fi/蓝牙开关、主题、勿扰、VKBD 手动）尚未实现；电源栏以后补。
 
 ## 5. 触屏手势引擎（evdev，最简原型）
@@ -85,3 +92,9 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 - 启动日志：`手势引擎找到触屏设备 name=IPTSD Virtual Touchscreen 045E:0C1A path=/dev/input/event261`、`触屏手势引擎已启动 y_min=0 y_max=7200`。
 - 单元测试（新 2 个，共 23 passed）：用合成 5 触点位置从展开→收拢触发 `FiveFingerPinch`；单指 7000→6000 触发 `DockEdgeSwipe`。
 - **未做物理触屏验证**：从 SSH 无法真实触摸；需要用户实际五指向内捏合、Tablet 底边上滑确认。EdgeSwipe 的坐标假设为当前 normal 横屏（旋转后未校准）；五指点数/阈值可在真机调整。
+
+## 6. VKBD 手动开关与遗留进程清理（2026-12-17 18:32）
+
+- `vkbd.rs` 新增 `VkbdCommand::Toggle` 与控制中心「VKBD 切换」按钮；Tablet 下点击将在当前可见状态上取反，并保持到下一次焦点变化/双态变化；Desktop 点击只记日志不启动。未点击真机验证。
+- **遗留进程清理**：启动 wvkbd 时把 pid 写入 `$XDG_RUNTIME_DIR/papapad-wvkbd.pid`；离开 Tablet/子进程退出/正常退出时删除 pidfile；VkbdBridge 启动时读 pidfile，若 `/proc/<pid>/comm` 含 `wvkbd` 则发 SIGTERM 并删除。
+- 真机验证：ForceTablet 下启动 `focus_test` 使 wvkbd 显示（pid 25548，pidfile 存在）→ `kill -9` 强杀 PaPaPad → wvkbd 仍存活、pidfile 仍在；删除 ForceTablet 配置后用 niri spawn 重新启动 PaPaPad（Desktop）→ 日志 `已清理上次遗留的 wvkbd-mobintl 进程 pid=25548`、`wvkbd procs now: 0`，自动恢复 Auto/Desktop。

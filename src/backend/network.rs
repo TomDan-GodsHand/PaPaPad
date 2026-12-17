@@ -68,6 +68,12 @@ async fn nmcli(args: &[&str]) -> Result<String, String> {
     }
 }
 
+pub async fn set_wifi_enabled(enabled: bool) -> Result<(), String> {
+    nmcli(&["radio", "wifi", if enabled { "on" } else { "off" }])
+        .await
+        .map(|_| ())
+}
+
 async fn read_wifi() -> Result<WifiState, String> {
     let enabled = nmcli(&["-t", "radio", "wifi"]).await?.trim() == "enabled";
 

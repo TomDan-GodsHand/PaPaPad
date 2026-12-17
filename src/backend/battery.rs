@@ -12,6 +12,23 @@ use crate::protocol::AppEvent;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(2000);
 
+pub async fn set_power_profile(profile: &str) -> Result<(), String> {
+    let output = Command::new("powerprofilesctl")
+        .arg("set")
+        .arg(profile)
+        .output()
+        .await
+        .map_err(|error| format!("执行 powerprofilesctl 失败：{error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "powerprofilesctl 返回错误：{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
 pub fn spawn(events: Sender<AppEvent>) {
     tokio::spawn(async move {
         let mut last: Option<BatteryState> = None;

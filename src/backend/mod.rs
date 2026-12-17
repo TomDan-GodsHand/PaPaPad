@@ -70,10 +70,12 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
         config.clone(),
     );
     let (focus_tx, focus_rx) = watch::channel(false);
+    let (vkbd_tx, vkbd_rx) = mpsc::channel(8);
     vkbd::spawn(
         events.clone(),
         form_factor_rx.clone(),
         focus_rx,
+        vkbd_rx,
         config.clone(),
     );
 
@@ -186,6 +188,26 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 }
                 Some(AppCommand::SetDnd { enabled }) => {
                     let _ = events.send(AppEvent::DndChanged { enabled }).await;
+                }
+                Some(AppCommand::SetWifiEnabled { enabled }) => {
+                    if let Err(error) = network::set_wifi_enabled(enabled).await {
+                        send_failure(&events, "SetWifiEnabled", &error).await;
+                    }
+                }
+                Some(AppCommand::SetBluetoothEnabled { enabled }) => {
+                    if let Err(error) = bluetooth::set_bluetooth_enabled(enabled).await {
+                        send_failure(&events, "SetBluetoothEnabled", &error).await;
+                    }
+                }
+                Some(AppCommand::SetPowerProfile { profile }) => {
+                    if let Err(error) = battery::set_power_profile(&profile).await {
+                        send_failure(&events, "SetPowerProfile", &error).await;
+                    }
+                }
+                Some(AppCommand::ToggleVkbd) => {
+                    if let Err(error) = vkbd_tx.send(vkbd::VkbdCommand::Toggle).await {
+                        send_failure(&events, "ToggleVkbd", &error).await;
+                    }
                 }
                 None => {
                     info!("命令通道关闭，后台事件总线停止");

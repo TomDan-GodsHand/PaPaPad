@@ -3,22 +3,28 @@
 //! V1 实测：`--hidden` 启动时不出现 layer；SIGUSR2 显示、SIGUSR1 隐藏。
 //! Desktop 模式绝不自动显示；离开 Tablet 时结束 wvkbd 子进程，再次进入时重新 --hidden 预热。
 
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
 use async_channel::Sender;
 use tokio::process::{Child, Command};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 use crate::core::config::Config;
 use crate::core::state::FormFactor;
 use crate::protocol::AppEvent;
 
+pub enum VkbdCommand {
+    Toggle,
+}
+
 pub fn spawn(
     events: Sender<AppEvent>,
     mut form_rx: watch::Receiver<FormFactor>,
     mut focus_rx: watch::Receiver<bool>,
+    mut commands: mpsc::Receiver<VkbdCommand>,
     config: Config,
 ) {
     tokio::spawn(async move {
@@ -30,6 +36,8 @@ pub fn spawn(
         let mut child: Option<Child> = None;
         let mut shown = false;
         let mut degraded = false;
+        let mut override_visible: Option<bool> = None;
+        cleanup_stale_wvkbd();
 
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -44,6 +52,7 @@ pub fn spawn(
                         warn!(%status, "wvkbd-mobintl 已退出，等待重启");
                         child = None;
                         shown = false;
+                        remove_pidfile();
                     }
                     Ok(None) => {}
                     Err(error) => warn!(%error, "检查 wvkbd 状态失败"),
@@ -56,8 +65,10 @@ pub fn spawn(
                         let _ = running.kill().await;
                     }
                     info!("离开 Tablet：已结束 wvkbd-mobintl");
+                    remove_pidfile();
                 }
                 shown = false;
+                override_visible = None;
             } else {
                 if child.is_none() {
                     match spawn_wvkbd(landscape_height, portrait_height) {
@@ -68,6 +79,9 @@ pub fn spawn(
                             );
                             child = Some(new_child);
                             shown = false;
+                            if let Some(pid) = child.as_ref().and_then(|c| c.id()) {
+                                write_pidfile(pid);
+                            }
                             if degraded {
                                 degraded = false;
                                 let _ = events
@@ -88,7 +102,7 @@ pub fn spawn(
                 }
 
                 if let Some(running) = child.as_ref() {
-                    let want_visible = auto_popup && focused;
+                    let want_visible = override_visible.unwrap_or(auto_popup && focused);
                     if want_visible != shown {
                         match signal_wvkbd(running, want_visible) {
                             Ok(()) => {
@@ -105,19 +119,33 @@ pub fn spawn(
                 changed = form_rx.changed() => {
                     if changed.is_err() { break; }
                     form = *form_rx.borrow();
+                    override_visible = None;
                     info!(?form, "VkbdBridge 收到 FormFactor 变化");
                 }
                 changed = focus_rx.changed() => {
                     if changed.is_err() { break; }
                     focused = *focus_rx.borrow();
+                    override_visible = None;
                     info!(focused, "VkbdBridge 收到输入框焦点变化");
                 }
+                command = commands.recv() => match command {
+                    Some(VkbdCommand::Toggle) => {
+                        if form == FormFactor::Tablet {
+                            override_visible = Some(!shown);
+                            info!(show = !shown, "VKBD 手动切换");
+                        } else {
+                            info!("Desktop 忽略 VKBD 手动切换（桌面不会自动弹键盘）");
+                        }
+                    }
+                    None => break,
+                },
                 _ = ticker.tick() => {}
             }
         }
 
         if let Some(mut running) = child.take() {
             let _ = running.kill().await;
+            remove_pidfile();
         }
     });
 }
@@ -152,4 +180,36 @@ fn signal_wvkbd(child: &Child, visible: bool) -> Result<(), String> {
     } else {
         Err(std::io::Error::last_os_error().to_string())
     }
+}
+
+fn pidfile_path() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join("papapad-wvkbd.pid")
+}
+
+fn write_pidfile(pid: u32) {
+    let _ = std::fs::write(pidfile_path(), format!("{pid}\n"));
+}
+
+fn remove_pidfile() {
+    let _ = std::fs::remove_file(pidfile_path());
+}
+
+fn cleanup_stale_wvkbd() {
+    let path = pidfile_path();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    if let Ok(pid) = text.trim().parse::<i32>() {
+        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+        if comm.trim().contains("wvkbd") {
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+            info!(pid, "已清理上次遗留的 wvkbd-mobintl 进程");
+        }
+    }
+    let _ = std::fs::remove_file(path);
 }

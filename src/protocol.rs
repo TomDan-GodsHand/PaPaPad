@@ -106,4 +106,8 @@ pub enum AppCommand {
     CloseNotification { id: u32 },
     ClearNotifications,
     SetDnd { enabled: bool },
+    SetWifiEnabled { enabled: bool },
+    SetBluetoothEnabled { enabled: bool },
+    SetPowerProfile { profile: String },
+    ToggleVkbd,
 }

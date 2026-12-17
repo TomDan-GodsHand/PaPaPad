@@ -57,12 +57,19 @@ pub struct CenterPanelUi {
     rotation_button: gtk::Button,
     mode_button: gtk::Button,
     dnd_button: gtk::Button,
+    wifi_button: gtk::Button,
+    bluetooth_button: gtk::Button,
+    power_button: gtk::Button,
+    vkbd_button: gtk::Button,
     status_label: gtk::Label,
     updating_volume: Cell<bool>,
     updating_brightness: Cell<bool>,
     rotation_locked: Cell<bool>,
     mode_policy: Cell<ModePolicy>,
     dnd: Cell<bool>,
+    wifi_enabled: Cell<bool>,
+    bluetooth_powered: Cell<bool>,
+    power_profile: RefCell<String>,
 
     commands: Sender<AppCommand>,
 }
@@ -182,6 +189,14 @@ impl CenterPanelUi {
         mode_button.add_css_class("center-tile");
         let dnd_button = gtk::Button::with_label("勿扰：关");
         dnd_button.add_css_class("center-tile");
+        let wifi_button = gtk::Button::with_label("Wi‑Fi：—");
+        wifi_button.add_css_class("center-tile");
+        let bluetooth_button = gtk::Button::with_label("蓝牙：—");
+        bluetooth_button.add_css_class("center-tile");
+        let power_button = gtk::Button::with_label("电源：—");
+        power_button.add_css_class("center-tile");
+        let vkbd_button = gtk::Button::with_label("VKBD 切换");
+        vkbd_button.add_css_class("center-tile");
         let tiles = gtk::Grid::new();
         tiles.add_css_class("center-tiles");
         tiles.set_column_homogeneous(true);
@@ -191,6 +206,10 @@ impl CenterPanelUi {
         tiles.attach(&rotation_button, 1, 0, 1, 1);
         tiles.attach(&mode_button, 0, 1, 2, 1);
         tiles.attach(&dnd_button, 0, 2, 2, 1);
+        tiles.attach(&wifi_button, 0, 3, 1, 1);
+        tiles.attach(&bluetooth_button, 1, 3, 1, 1);
+        tiles.attach(&power_button, 0, 4, 1, 1);
+        tiles.attach(&vkbd_button, 1, 4, 1, 1);
 
         let status_label = gtk::Label::new(Some("状态加载中…"));
         status_label.add_css_class("center-status");
@@ -235,12 +254,19 @@ impl CenterPanelUi {
             rotation_button,
             mode_button,
             dnd_button,
+            wifi_button,
+            bluetooth_button,
+            power_button,
+            vkbd_button,
             status_label,
             updating_volume: Cell::new(false),
             updating_brightness: Cell::new(false),
             rotation_locked: Cell::new(false),
             mode_policy: Cell::new(ModePolicy::Auto),
             dnd: Cell::new(false),
+            wifi_enabled: Cell::new(false),
+            bluetooth_powered: Cell::new(false),
+            power_profile: RefCell::new(String::new()),
             commands,
         });
 
@@ -300,6 +326,42 @@ impl CenterPanelUi {
             let enabled = !p.dnd.get();
             if let Err(error) = p.commands.try_send(AppCommand::SetDnd { enabled }) {
                 warn!(%error, enabled, "控制中心 SetDnd 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.wifi_button.connect_clicked(move |_| {
+            let enabled = !p.wifi_enabled.get();
+            if let Err(error) = p.commands.try_send(AppCommand::SetWifiEnabled { enabled }) {
+                warn!(%error, enabled, "控制中心 SetWifiEnabled 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.bluetooth_button.connect_clicked(move |_| {
+            let enabled = !p.bluetooth_powered.get();
+            if let Err(error) = p
+                .commands
+                .try_send(AppCommand::SetBluetoothEnabled { enabled })
+            {
+                warn!(%error, enabled, "控制中心 SetBluetoothEnabled 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.power_button.connect_clicked(move |_| {
+            let next = match p.power_profile.borrow().as_str() {
+                "power-saver" => "balanced",
+                "balanced" => "performance",
+                _ => "power-saver",
+            };
+            if let Err(error) = p.commands.try_send(AppCommand::SetPowerProfile {
+                profile: next.to_string(),
+            }) {
+                warn!(%error, next, "控制中心 SetPowerProfile 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.vkbd_button.connect_clicked(move |_| {
+            if let Err(error) = p.commands.try_send(AppCommand::ToggleVkbd) {
+                warn!(%error, "控制中心 ToggleVkbd 发送失败");
             }
         });
 
@@ -422,6 +484,29 @@ impl CenterPanelUi {
         } else {
             "勿扰：关"
         });
+        self.wifi_enabled.set(state.wifi.enabled);
+        self.wifi_button.set_label(if state.wifi.enabled {
+            "Wi‑Fi：开"
+        } else {
+            "Wi‑Fi：关"
+        });
+        self.bluetooth_powered.set(state.bluetooth.powered);
+        self.bluetooth_button.set_label(if state.bluetooth.powered {
+            "蓝牙：开"
+        } else {
+            "蓝牙：关"
+        });
+        let profile = state.battery.power_profile.clone();
+        let profile_label = match profile.as_str() {
+            "power-saver" => "省电",
+            "balanced" => "均衡",
+            "performance" => "性能",
+            "" => "—",
+            other => other,
+        };
+        self.power_button
+            .set_label(&format!("电源：{profile_label}"));
+        *self.power_profile.borrow_mut() = profile;
 
         let wifi = if state.wifi.enabled {
             state

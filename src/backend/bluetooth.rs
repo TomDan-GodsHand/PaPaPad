@@ -73,6 +73,12 @@ async fn bluetoothctl(args: &[&str]) -> Result<String, String> {
     }
 }
 
+pub async fn set_bluetooth_enabled(enabled: bool) -> Result<(), String> {
+    bluetoothctl(&["power", if enabled { "on" } else { "off" }])
+        .await
+        .map(|_| ())
+}
+
 async fn read_bluetooth() -> Result<BluetoothState, String> {
     let show = bluetoothctl(&["show"]).await?;
     let powered = show

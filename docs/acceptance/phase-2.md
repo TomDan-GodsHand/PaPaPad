@@ -70,6 +70,17 @@ Tablet 下 Dock 隐藏的验证截图：[phase-2-tablet-dock-hidden.png](phase-2
 
 验证：`cargo build` exit 0、无 warning；CSS 热重载成功；niri 窗口状态确认两个 Rnote 窗口 `app_id=com.github.flxzt.rnote`、Dock 中只出现一个 Rnote 图标并带数字 `2`；关闭测试窗口后 Dock 回到固定快捷方式状态。
 
+## 6. 用户确认的 Dock 当前样式基线（2026-12-17）
+
+用户明确：“我的意思是 Dock 的样式先调到这样，把当前状态记下来上传”。因此把当前版本标记为 **Dock 样式的当前基线**：
+
+- 居中、透明无背景的 Dock；只显示开始按钮 + 手动固定快捷方式图标 + 当前运行应用图标；
+- 运行应用只显示图标，同 `app_id` 多窗口折叠为一个图标并显示数字角标（当前占位实现）；
+- 不显示工作区名称，不显示 Overview 按钮；
+- 图标点击：单窗口已聚焦时最小化、再点恢复；多窗口依次切换/恢复；
+- 对应代码与截图基线：`be97164`，`phase-2-dock-icons.png` / `phase-2-dock-grouped.png`；
+- 后续四边停靠、Backdrop、KeyboardMode、图标细化与动画属于下一批工作；在本轮不改变这个 Dock 样式基线。
+
 ## 4. 最小化修复（2026-12-17 17:32）
 
 用户点击「—」没有反应；niri 里也没有出现 `papapad-minimized` 工作区、没有错误日志。

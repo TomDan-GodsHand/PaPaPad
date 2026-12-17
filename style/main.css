@@ -152,3 +152,150 @@ window.papapad-surface {
   min-width: 84px;
   min-height: 4px;
 }
+
+/* ── Phase 2 最简原型：Dock + 全屏开始菜单 ─────────────────────────── */
+.dock-window {
+  background-color: transparent;
+}
+
+.dock-frame {
+  padding: 7px 12px;
+  background-color: @papapad_surface_strong_light;
+  border-top: 1px solid @papapad_border_light;
+  color: @papapad_text_light;
+}
+
+.theme-dark .dock-frame {
+  background-color: @papapad_surface_strong_dark;
+  border-top-color: @papapad_border_dark;
+  color: @papapad_text_dark;
+}
+
+.dock-button {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background-color: transparent;
+  font-size: 12px;
+  color: inherit;
+}
+
+.dock-button:hover {
+  background-color: @papapad_button_hover_light;
+}
+
+.theme-dark .dock-button:hover {
+  background-color: @papapad_button_hover_dark;
+}
+
+.dock-start,
+.dock-pinned-app {
+  background-color: @papapad_button_light;
+}
+
+.theme-dark .dock-start,
+.theme-dark .dock-pinned-app {
+  background-color: @papapad_button_dark;
+}
+
+.dock-window-focused {
+  background-color: @papapad_accent_light;
+  color: #FFFFFF;
+}
+
+.theme-dark .dock-window-focused {
+  background-color: @papapad_accent_dark;
+  color: #0F172A;
+}
+
+.dock-window-minimized {
+  background-color: transparent;
+  color: @papapad_text_secondary_light;
+}
+
+.theme-dark .dock-window-minimized {
+  color: @papapad_text_secondary_dark;
+}
+
+.dock-minimize {
+  padding: 7px 6px;
+  min-width: 22px;
+}
+
+.dock-workspace {
+  font-size: 11px;
+  color: @papapad_text_secondary_light;
+}
+
+.theme-dark .dock-workspace {
+  color: @papapad_text_secondary_dark;
+}
+
+.start-menu-window {
+  background-color: transparent;
+}
+
+.start-menu-root {
+  padding: 64px 100px;
+  background-color: rgba(0, 0, 0, 0.58);
+}
+
+.start-menu-panel {
+  padding: 22px;
+  border-radius: 22px;
+  background-color: @papapad_surface_strong_light;
+  border: 1px solid @papapad_border_light;
+  box-shadow: 0 16px 48px @papapad_shadow_light;
+  color: @papapad_text_light;
+}
+
+.theme-dark .start-menu-panel {
+  background-color: @papapad_surface_strong_dark;
+  border-color: @papapad_border_dark;
+  color: @papapad_text_dark;
+}
+
+.start-search {
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  color: @papapad_text_light;
+  font-size: 17px;
+}
+
+.theme-dark .start-search {
+  background-color: #0F172A;
+  color: @papapad_text_dark;
+}
+
+.start-close {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background-color: @papapad_button_light;
+}
+
+.theme-dark .start-close {
+  background-color: @papapad_button_dark;
+}
+
+.start-app-button {
+  min-height: 34px;
+  border-radius: 14px;
+  background-color: @papapad_button_light;
+  color: @papapad_text_light;
+}
+
+.theme-dark .start-app-button {
+  background-color: @papapad_button_dark;
+  color: @papapad_text_dark;
+}
+
+.mode-desktop .start-app-button {
+  padding: 10px 8px;
+  font-size: 13px;
+}
+
+.mode-tablet .start-app-button {
+  padding: 18px 12px;
+  font-size: 16px;
+}

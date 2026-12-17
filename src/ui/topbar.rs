@@ -20,6 +20,7 @@ use crate::core::state::{AppState, FormFactor, MprisTrackState};
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
+use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::dock::DockUi;
 use crate::ui::start_menu::StartMenuUi;
 
@@ -74,6 +75,7 @@ pub fn present(
 
     let theme = ThemeManager::new(&display, style_path.clone());
     let theme_class = resolve_theme_class(config.theme.scheme);
+    let center_panel = CenterPanelUi::new(app, commands.clone(), theme_class);
     let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
     let dock = DockUi::new(
         app,
@@ -91,8 +93,7 @@ pub fn present(
     clock_button.add_css_class("clock-trigger");
     clock_button.set_child(Some(&clock_label));
     clock_button.set_valign(gtk::Align::Center);
-    clock_button.set_tooltip_text(Some("通知中心（Phase 4）"));
-    clock_button.connect_clicked(|_| info!("点击时钟（通知中心尚未实现）"));
+    clock_button.set_tooltip_text(Some("通知中心"));
 
     // ── 中央：灵动岛 ──────────────────────────────────────────────────
     let island_stack = gtk::Stack::new();
@@ -174,8 +175,7 @@ pub fn present(
     control_button.add_css_class("control-trigger");
     control_button.set_child(Some(&right_box));
     control_button.set_valign(gtk::Align::Center);
-    control_button.set_tooltip_text(Some("控制中心（Phase 3）"));
-    control_button.connect_clicked(|_| info!("点击右侧状态簇（控制中心尚未实现）"));
+    control_button.set_tooltip_text(Some("控制中心"));
 
     // ── 顶栏骨架 ──────────────────────────────────────────────────────
     let center_box = gtk::CenterBox::new();
@@ -212,6 +212,7 @@ pub fn present(
         commands: commands.clone(),
         dock,
         start_menu,
+        center_panel,
     });
 
     ui.refresh_status();
@@ -221,6 +222,48 @@ pub fn present(
     ui.dock.apply_contrast(initial_state.use_light_text);
     ui.dock.refresh(&initial_state);
     ui.start_menu.update_apps(&initial_state.apps);
+    ui.center_panel.refresh(&initial_state);
+
+    {
+        let weak = Rc::downgrade(&ui);
+        clock_button.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.toggle_center(CenterPage::Notifications);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(&ui);
+        control_button.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.toggle_center(CenterPage::Control);
+            }
+        });
+    }
+
+    // 顶栏左半/右半向下滑动：分别打开通知中心/控制中心（触屏或鼠标拖拽均可）。
+    {
+        let start_x = Rc::new(Cell::new(0.0));
+        let drag = gtk::GestureDrag::new();
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let start_x_for_begin = Rc::clone(&start_x);
+        drag.connect_drag_begin(move |_, x, _| start_x_for_begin.set(x));
+        let weak = Rc::downgrade(&ui);
+        drag.connect_drag_end(move |_, offset_x, offset_y| {
+            if offset_y > 28.0 && offset_y > offset_x.abs() {
+                if let Some(ui) = weak.upgrade() {
+                    let width = f64::from(ui.window.width());
+                    let page = if start_x.get() < width / 2.0 {
+                        CenterPage::Notifications
+                    } else {
+                        CenterPage::Control
+                    };
+                    ui.toggle_center(page);
+                }
+            }
+        });
+        ui.root.add_controller(drag);
+    }
 
     // 时钟：每秒更新一次（只改文本；下一次刷新在整秒后）。
     {
@@ -247,6 +290,14 @@ pub fn present(
     // 无指针真机截图验证用：设置该环境变量时自动打开全屏开始菜单。
     if std::env::var_os("PAPAPAD_SHOW_START_MENU").is_some() {
         ui.start_menu.toggle();
+    }
+    if let Ok(page) = std::env::var("PAPAPAD_SHOW_CENTER") {
+        let page = if page == "control" {
+            CenterPage::Control
+        } else {
+            CenterPage::Notifications
+        };
+        ui.toggle_center(page);
     }
 
     let ui_for_present = Rc::clone(&ui);
@@ -287,6 +338,7 @@ struct TopBarUi {
     commands: Sender<AppCommand>,
     dock: Rc<DockUi>,
     start_menu: Rc<StartMenuUi>,
+    center_panel: Rc<CenterPanelUi>,
 }
 
 impl TopBarUi {
@@ -300,7 +352,10 @@ impl TopBarUi {
                     warn!(%error, "启动自检发送 RequestStatus 失败");
                 }
             }
-            AppEvent::Uptime { .. } | AppEvent::StatusReport { .. } => {}
+            AppEvent::Uptime { .. } | AppEvent::StatusReport { .. } => {
+                let state = self.store.borrow().state().clone();
+                self.center_panel.refresh(&state);
+            }
             AppEvent::StyleFileChanged => {
                 let Some(display) = gtk::gdk::Display::default() else {
                     warn!("没有默认显示，无法重载样式");
@@ -354,11 +409,15 @@ impl TopBarUi {
                     };
                     self.show_transient("osd", text, Some(f64::from(volume_pct)), 1500);
                 }
+                let state = self.store.borrow().state().clone();
+                self.center_panel.refresh(&state);
             }
             AppEvent::BrightnessChanged { pct, trigger_osd } => {
                 if trigger_osd {
                     self.show_transient("osd", format!("亮度 {pct}%"), Some(f64::from(pct)), 1500);
                 }
+                let state = self.store.borrow().state().clone();
+                self.center_panel.refresh(&state);
             }
             AppEvent::MprisUpdated(_) => {
                 self.refresh_island();
@@ -372,6 +431,8 @@ impl TopBarUi {
                     ?orientation,
                     rotation_locked, sensor_claimed, "方向状态更新"
                 );
+                let state = self.store.borrow().state().clone();
+                self.center_panel.refresh(&state);
             }
             AppEvent::WallpaperContrastChanged { light_text } => {
                 self.apply_contrast(light_text);
@@ -425,6 +486,13 @@ impl TopBarUi {
         self.dock.set_form(form);
         self.start_menu.set_form(form);
         self.dock.refresh(&state);
+        self.center_panel.refresh(&state);
+    }
+
+    fn toggle_center(&self, page: CenterPage) {
+        let state = self.store.borrow().state().clone();
+        self.center_panel.refresh(&state);
+        self.center_panel.toggle(page);
     }
 
     fn apply_contrast(&self, light_text: bool) {

@@ -1,7 +1,7 @@
 # Phase 3 验收记录草稿（CP3 · 进行中）
 
 - 日期：2026-12-17
-- 当前状态：**VkbdBridge 自动显隐已真机验证；手势引擎与控制中心尚未开始**
+- 当前状态：**VkbdBridge 自动显隐已真机验证；双页面板初版已实现；手势引擎（触屏实际手势）待验证/未完成**
 
 ## 1. VkbdBridge（wvkbd 自动显隐）
 
@@ -43,3 +43,35 @@
 - 手势引擎（五指向内、Dock 边缘内滑、边缘下滑）；
 - wvkbd 中文实际输入与高度/旋转适配；遗留进程清理；
 - 视觉打磨（旋转动画、OSD、灵动岛卡片等）。
+
+## 4. 双页面板初版：通知中心（左）/ 控制中心（右）（2026-12-17 18:23）
+
+新增 `src/ui/center_panel.rs`：一个全屏 `Layer::Overlay` 窗口（namespace `papapad-center-panel`，键盘交互 `OnDemand`）内用 `GtkStack` 承载两页；`GtkOverlay` 的底层遮罩点击关闭、Esc 关闭、关闭按钮关闭。
+
+### 4.1 入口与滑动切换
+
+- 顶栏左簇（时钟）点击 → 打开通知中心；右簇（状态）点击 → 打开控制中心（原先只打日志的占位已接上）。
+- 顶栏 `GestureDrag`（Capture phase）：从顶栏左半向下拖 >28px → 通知中心；右半向下拖 → 控制中心。代码已接；**尚未用真实触屏/鼠标手势验证**（SSH 无法注入指针）。
+- 面板内 `GestureSwipe`（`window` 上，非 sliders 的空白/遮罩区域）：通知中心向左滑（velocity_x < -120）→ 控制中心；控制中心向右滑 → 通知中心。当前切换用 Stack 的 160ms Crossfade，真正的拖拽跟随/页面滑动动画留待视觉打磨。
+- `GtkStack` 页名：`notifications`（左页） / `control`（右页）；标题随页更新为「通知中心」/「控制中心」。
+
+### 4.2 控制中心内容（最简可用）
+
+- 音量滑杆 0–150%（发 `SetVolume`，显示 `音量 xx%（静音）`）
+- 亮度滑杆 1–100%（发 `SetBrightness`）
+- 「静音」按钮（`ToggleMute`）
+- 「旋转锁：开/关」按钮（发 `SetRotationLock { locked: !current }`）
+- 「模式：自动/锁定桌面/锁定平板」按钮（循环 `SetModePolicy`）
+- 状态文字：Wi‑Fi 连接 SSID/未连接、蓝牙连接数、电量、电源模式（目前只读）
+
+![控制中心初版](phase-3-control-center.png)
+
+### 4.3 通知中心页（占位）
+
+当前只显示「暂无通知」与提示「向左滑动进入控制中心」；通知历史、清空/单条清除、勿扰会在 Phase 4 的 `org.freedesktop.Notifications` 服务接入后填充。
+
+![通知中心初版](phase-3-notification-center.png)
+
+验证：构建 exit 0、无 warning；用临时环境变量 `PAPAPAD_SHOW_CENTER=control|notifications` 截图确认两页渲染、遮罩/标题/关闭按钮正常；打开时 `niri msg --json layers` 显示 `papapad-center-panel`（Overlay, OnDemand），关闭后 layer 消失；恢复 Auto/Desktop。
+
+未覆盖：用鼠标/触屏实际上下拉分支与左右滑切页；控制磁贴（Wi‑Fi/蓝牙开关、主题、勿扰、VKBD 手动）尚未实现；电源栏以后补。

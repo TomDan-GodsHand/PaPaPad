@@ -1,0 +1,425 @@
+//! 双页面板：左页通知中心、右页控制中心（Phase 3 最简可用版）。
+//! - 左上/右上下拉由 TopBar 上的手势打开对应页（gesture 在 topbar.rs 接入后落地）。
+//! - 面板内横向 swipe：通知中心向左滑 → 控制中心；控制中心向右滑 → 通知中心。
+//! - 点击外部遮罩 / 关闭 / Esc 关闭。
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gtk4 as gtk;
+use gtk4::prelude::*;
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use tokio::sync::mpsc::Sender;
+use tracing::warn;
+
+use crate::core::state::{AppState, ModePolicy};
+use crate::protocol::AppCommand;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CenterPage {
+    Notifications,
+    Control,
+}
+
+impl CenterPage {
+    fn stack_name(self) -> &'static str {
+        match self {
+            Self::Notifications => "notifications",
+            Self::Control => "control",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Notifications => "通知中心",
+            Self::Control => "控制中心",
+        }
+    }
+}
+
+pub struct CenterPanelUi {
+    window: gtk::ApplicationWindow,
+    stack: gtk::Stack,
+    title_label: gtk::Label,
+    open: Cell<bool>,
+    page: Cell<CenterPage>,
+
+    volume_scale: gtk::Scale,
+    volume_label: gtk::Label,
+    brightness_scale: gtk::Scale,
+    brightness_label: gtk::Label,
+    mute_button: gtk::Button,
+    rotation_button: gtk::Button,
+    mode_button: gtk::Button,
+    status_label: gtk::Label,
+    updating_volume: Cell<bool>,
+    updating_brightness: Cell<bool>,
+    rotation_locked: Cell<bool>,
+    mode_policy: Cell<ModePolicy>,
+
+    commands: Sender<AppCommand>,
+}
+
+impl CenterPanelUi {
+    pub fn new(
+        app: &gtk::Application,
+        commands: Sender<AppCommand>,
+        theme_class: &str,
+    ) -> Rc<Self> {
+        let window = gtk::ApplicationWindow::new(app);
+        window.set_title(Some("PaPaPad 通知中心 / 控制中心"));
+        window.set_decorated(false);
+        window.add_css_class("papapad-surface");
+        window.add_css_class("center-panel-window");
+        window.add_css_class(theme_class);
+
+        if gtk4_layer_shell::is_supported() {
+            window.init_layer_shell();
+            window.set_namespace(Some("papapad-center-panel"));
+            window.set_layer(Layer::Overlay);
+            for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+                window.set_anchor(edge, true);
+            }
+            window.set_exclusive_zone(-1);
+            window.set_keyboard_mode(KeyboardMode::None);
+        }
+
+        let root = gtk::Overlay::new();
+        root.add_css_class("center-panel-root");
+        root.set_hexpand(true);
+        root.set_vexpand(true);
+
+        let backdrop = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        backdrop.add_css_class("center-panel-backdrop");
+        backdrop.set_hexpand(true);
+        backdrop.set_vexpand(true);
+
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        panel.add_css_class("center-panel");
+        panel.set_halign(gtk::Align::Center);
+        panel.set_valign(gtk::Align::Start);
+        panel.set_margin_top(76);
+        panel.set_size_request(620, -1);
+
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let title_label = gtk::Label::new(Some("通知中心"));
+        title_label.add_css_class("center-title");
+        title_label.set_xalign(0.0);
+        title_label.set_hexpand(true);
+        let close_button = gtk::Button::with_label("关闭");
+        close_button.add_css_class("center-close");
+        header.append(&title_label);
+        header.append(&close_button);
+
+        let stack = gtk::Stack::new();
+        stack.set_hhomogeneous(false);
+        stack.set_vhomogeneous(true);
+        stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+        stack.set_transition_duration(160);
+
+        // ── 通知中心页（通知服务 Phase 4 接入前的占位） ───────────────────
+        let notifications_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        notifications_page.add_css_class("center-page");
+        let notifications_title = gtk::Label::new(Some("暂无通知"));
+        notifications_title.add_css_class("center-empty-title");
+        notifications_title.set_xalign(0.0);
+        let notifications_hint = gtk::Label::new(Some(
+            "通知与勿扰将在 Phase 4 接入。\n← 向左滑动进入控制中心",
+        ));
+        notifications_hint.add_css_class("center-hint");
+        notifications_hint.set_xalign(0.0);
+        notifications_hint.set_wrap(true);
+        notifications_page.append(&notifications_title);
+        notifications_page.append(&notifications_hint);
+        stack.add_named(&notifications_page, Some("notifications"));
+
+        // ── 控制中心页 ────────────────────────────────────────────────
+        let control_page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        control_page.add_css_class("center-page");
+
+        let volume_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let volume_label = gtk::Label::new(Some("音量"));
+        volume_label.add_css_class("center-slider-label");
+        volume_label.set_xalign(0.0);
+        volume_label.set_size_request(116, -1);
+        let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 150.0, 1.0);
+        volume_scale.add_css_class("center-slider");
+        volume_scale.set_draw_value(false);
+        volume_scale.set_hexpand(true);
+        volume_row.append(&volume_label);
+        volume_row.append(&volume_scale);
+
+        let brightness_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let brightness_label = gtk::Label::new(Some("亮度"));
+        brightness_label.add_css_class("center-slider-label");
+        brightness_label.set_xalign(0.0);
+        brightness_label.set_size_request(116, -1);
+        let brightness_scale =
+            gtk::Scale::with_range(gtk::Orientation::Horizontal, 1.0, 100.0, 1.0);
+        brightness_scale.add_css_class("center-slider");
+        brightness_scale.set_draw_value(false);
+        brightness_scale.set_hexpand(true);
+        brightness_row.append(&brightness_label);
+        brightness_row.append(&brightness_scale);
+
+        let mute_button = gtk::Button::with_label("静音");
+        mute_button.add_css_class("center-tile");
+        let rotation_button = gtk::Button::with_label("旋转锁：关");
+        rotation_button.add_css_class("center-tile");
+        let mode_button = gtk::Button::with_label("模式：自动");
+        mode_button.add_css_class("center-tile");
+        let tiles = gtk::Grid::new();
+        tiles.add_css_class("center-tiles");
+        tiles.set_column_homogeneous(true);
+        tiles.set_column_spacing(8);
+        tiles.set_row_spacing(8);
+        tiles.attach(&mute_button, 0, 0, 1, 1);
+        tiles.attach(&rotation_button, 1, 0, 1, 1);
+        tiles.attach(&mode_button, 0, 1, 2, 1);
+
+        let status_label = gtk::Label::new(Some("状态加载中…"));
+        status_label.add_css_class("center-status");
+        status_label.set_xalign(0.0);
+        status_label.set_wrap(true);
+
+        let control_hint = gtk::Label::new(Some("向右滑动回到通知中心 →"));
+        control_hint.add_css_class("center-hint");
+        control_hint.set_xalign(0.0);
+        control_hint.set_wrap(true);
+
+        control_page.append(&volume_row);
+        control_page.append(&brightness_row);
+        control_page.append(&tiles);
+        control_page.append(&status_label);
+        control_page.append(&control_hint);
+        stack.add_named(&control_page, Some("control"));
+        stack.set_visible_child_name("notifications");
+
+        panel.append(&header);
+        panel.append(&stack);
+        root.set_child(Some(&backdrop));
+        root.add_overlay(&panel);
+        window.set_child(Some(&root));
+
+        let ui = Rc::new(Self {
+            window,
+            stack,
+            title_label,
+            open: Cell::new(false),
+            page: Cell::new(CenterPage::Notifications),
+            volume_scale,
+            volume_label,
+            brightness_scale,
+            brightness_label,
+            mute_button,
+            rotation_button,
+            mode_button,
+            status_label,
+            updating_volume: Cell::new(false),
+            updating_brightness: Cell::new(false),
+            rotation_locked: Cell::new(false),
+            mode_policy: Cell::new(ModePolicy::Auto),
+            commands,
+        });
+
+        // 滑块：用户拖动才发命令；程序更新 set_value 时 guard 阻止回环。
+        let p = Rc::clone(&ui);
+        ui.volume_scale.connect_value_changed(move |scale| {
+            if p.updating_volume.get() {
+                return;
+            }
+            let pct = scale.value().round().clamp(0.0, 150.0) as u8;
+            if let Err(error) = p.commands.try_send(AppCommand::SetVolume { pct }) {
+                warn!(%error, pct, "控制中心音量滑杆发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.brightness_scale.connect_value_changed(move |scale| {
+            if p.updating_brightness.get() {
+                return;
+            }
+            let pct = scale.value().round().clamp(1.0, 100.0) as u8;
+            if let Err(error) = p.commands.try_send(AppCommand::SetBrightness(pct)) {
+                warn!(%error, pct, "控制中心亮度滑杆发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.mute_button.connect_clicked(move |_| {
+            if let Err(error) = p.commands.try_send(AppCommand::ToggleMute) {
+                warn!(%error, "控制中心 ToggleMute 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.rotation_button.connect_clicked(move |_| {
+            let locked = !p.rotation_locked.get();
+            if let Err(error) = p.commands.try_send(AppCommand::SetRotationLock { locked }) {
+                warn!(%error, locked, "控制中心 SetRotationLock 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.mode_button.connect_clicked(move |_| {
+            let next = match p.mode_policy.get() {
+                ModePolicy::Auto => ModePolicy::ForceDesktop,
+                ModePolicy::ForceDesktop => ModePolicy::ForceTablet,
+                ModePolicy::ForceTablet => ModePolicy::Auto,
+            };
+            if let Err(error) = p.commands.try_send(AppCommand::SetModePolicy(next)) {
+                warn!(%error, ?next, "控制中心 SetModePolicy 发送失败");
+            }
+        });
+
+        // 外部点击关闭 / 关闭按钮 / Esc。
+        let weak = Rc::downgrade(&ui);
+        let backdrop_click = gtk::GestureClick::new();
+        backdrop_click.connect_released(move |_, _, _, _| {
+            if let Some(ui) = weak.upgrade() {
+                ui.close();
+            }
+        });
+        backdrop.add_controller(backdrop_click);
+
+        let weak = Rc::downgrade(&ui);
+        close_button.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.close();
+            }
+        });
+
+        let key_controller = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(&ui);
+        key_controller.connect_key_pressed(move |_, keyval, _, _| {
+            if keyval == gtk::gdk::Key::Escape {
+                if let Some(ui) = weak.upgrade() {
+                    ui.close();
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        ui.window.add_controller(key_controller);
+
+        // 横向 swipe：通知中心向左滑 → 控制中心；控制中心向右滑 → 通知中心。
+        let p = Rc::clone(&ui);
+        let swipe = gtk::GestureSwipe::new();
+        swipe.connect_swipe(move |_, velocity_x, velocity_y| {
+            p.handle_swipe(velocity_x, velocity_y);
+        });
+        ui.window.add_controller(swipe);
+
+        ui
+    }
+
+    pub fn toggle(self: &Rc<Self>, page: CenterPage) {
+        if self.open.get() && self.page.get() == page {
+            self.close();
+        } else {
+            self.open.set(true);
+            self.resize_to_monitor();
+            self.switch_page(page);
+            self.window.set_keyboard_mode(KeyboardMode::OnDemand);
+            self.window.present();
+        }
+    }
+
+    pub fn close(&self) {
+        if self.open.replace(false) {
+            self.window.set_visible(false);
+            self.window.set_keyboard_mode(KeyboardMode::None);
+        }
+    }
+
+    fn switch_page(&self, page: CenterPage) {
+        self.page.set(page);
+        self.stack.set_visible_child_name(page.stack_name());
+        self.title_label.set_text(page.title());
+    }
+
+    fn handle_swipe(&self, velocity_x: f64, velocity_y: f64) {
+        if !self.open.get() || velocity_x.abs() < velocity_y.abs() || velocity_x.abs() < 120.0 {
+            return;
+        }
+        match (self.page.get(), velocity_x < 0.0) {
+            (CenterPage::Notifications, true) => self.switch_page(CenterPage::Control),
+            (CenterPage::Control, false) => self.switch_page(CenterPage::Notifications),
+            _ => {}
+        }
+    }
+
+    pub fn refresh(&self, state: &AppState) {
+        let volume = f64::from(state.audio.volume_pct);
+        if (self.volume_scale.value() - volume).abs() > 0.5 {
+            self.updating_volume.set(true);
+            self.volume_scale.set_value(volume);
+            self.updating_volume.set(false);
+        }
+        self.volume_label.set_text(&if state.audio.muted {
+            format!("音量 {}%（静音）", state.audio.volume_pct)
+        } else {
+            format!("音量 {}%", state.audio.volume_pct)
+        });
+
+        let brightness = f64::from(state.brightness_pct.clamp(1, 100));
+        if (self.brightness_scale.value() - brightness).abs() > 0.5 {
+            self.updating_brightness.set(true);
+            self.brightness_scale.set_value(brightness);
+            self.updating_brightness.set(false);
+        }
+        self.brightness_label
+            .set_text(&format!("亮度 {}%", state.brightness_pct));
+
+        self.mute_button.set_label(if state.audio.muted {
+            "取消静音"
+        } else {
+            "静音"
+        });
+        self.rotation_locked.set(state.rotation_locked);
+        self.rotation_button.set_label(if state.rotation_locked {
+            "旋转锁：开"
+        } else {
+            "旋转锁：关"
+        });
+        self.mode_policy.set(state.mode_policy);
+        self.mode_button
+            .set_label(&format!("模式：{}", state.mode_policy.label()));
+
+        let wifi = if state.wifi.enabled {
+            state
+                .wifi
+                .connected_ssid
+                .clone()
+                .unwrap_or_else(|| "未连接".into())
+        } else {
+            "关闭".into()
+        };
+        let bluetooth = if state.bluetooth.powered {
+            format!("已开启，已连接 {} 台", state.bluetooth.connected_devices)
+        } else {
+            "关闭".into()
+        };
+        self.status_label.set_text(&format!(
+            "Wi‑Fi：{wifi} · 蓝牙：{bluetooth}\n电池：{}% · 电源模式：{}",
+            state.battery.pct,
+            if state.battery.power_profile.is_empty() {
+                "—"
+            } else {
+                state.battery.power_profile.as_str()
+            }
+        ));
+    }
+
+    fn resize_to_monitor(&self) {
+        let Some(display) = gtk::gdk::Display::default() else {
+            return;
+        };
+        let Some(monitor) = display
+            .monitors()
+            .item(0)
+            .and_downcast::<gtk::gdk::Monitor>()
+        else {
+            return;
+        };
+        let geometry = monitor.geometry();
+        self.window
+            .set_default_size(geometry.width(), geometry.height());
+    }
+}

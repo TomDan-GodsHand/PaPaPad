@@ -100,6 +100,26 @@ impl AppStore {
                 DirtyFlags::APPS
             }
             AppEvent::TextInputFocusChanged { .. } => DirtyFlags::empty(),
+            AppEvent::NotificationPosted(entry) => {
+                self.state.notifications.retain(|item| item.id != entry.id);
+                self.state.notifications.insert(0, entry.clone());
+                if self.state.notifications.len() > 50 {
+                    self.state.notifications.truncate(50);
+                }
+                DirtyFlags::NOTIFICATIONS
+            }
+            AppEvent::NotificationClosed { id } => {
+                self.state.notifications.retain(|item| item.id != *id);
+                DirtyFlags::NOTIFICATIONS
+            }
+            AppEvent::NotificationsCleared => {
+                self.state.notifications.clear();
+                DirtyFlags::NOTIFICATIONS
+            }
+            AppEvent::DndChanged { enabled } => {
+                self.state.dnd = *enabled;
+                DirtyFlags::NOTIFICATIONS
+            }
             AppEvent::CommandFailed { .. } => DirtyFlags::empty(),
         }
     }

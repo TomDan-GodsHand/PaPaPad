@@ -195,6 +195,16 @@ pub struct AppEntry {
     pub startup_wm_class: Option<String>,
 }
 
+/// 一条桌面通知（Phase 4 原生通知服务 / 通知中心共用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotificationEntry {
+    pub id: u32,
+    pub app_name: String,
+    pub summary: String,
+    pub body: String,
+    pub time: String,
+}
+
 bitflags! {
     /// UI 侧按需同步的脏位。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +249,8 @@ pub struct AppState {
     pub use_light_text: bool,
     pub niri: NiriState,
     pub apps: Vec<AppEntry>,
+    pub notifications: Vec<NotificationEntry>,
+    pub dnd: bool,
 }
 
 impl AppState {
@@ -261,6 +273,8 @@ impl AppState {
             use_light_text: true,
             niri: NiriState::default(),
             apps: Vec::new(),
+            notifications: Vec::new(),
+            dnd: false,
         }
     }
 }

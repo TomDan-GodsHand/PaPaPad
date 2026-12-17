@@ -13,6 +13,7 @@ pub mod mode;
 pub mod network;
 pub mod niri;
 pub mod niri_state;
+pub mod notify;
 pub mod sensor;
 pub mod vkbd;
 pub mod wallpaper;
@@ -85,6 +86,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     niri_state::spawn(events.clone(), niri_rx);
     apps::spawn(events.clone());
     focus::spawn(events.clone(), focus_tx);
+    notify::spawn(events.clone());
 
     battery::spawn(events.clone());
     network::spawn(events.clone());
@@ -173,6 +175,15 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     if let Err(error) = apps::launch(&desktop_id).await {
                         send_failure(&events, "LaunchApp", &error).await;
                     }
+                }
+                Some(AppCommand::CloseNotification { id }) => {
+                    let _ = events.send(AppEvent::NotificationClosed { id }).await;
+                }
+                Some(AppCommand::ClearNotifications) => {
+                    let _ = events.send(AppEvent::NotificationsCleared).await;
+                }
+                Some(AppCommand::SetDnd { enabled }) => {
+                    let _ = events.send(AppEvent::DndChanged { enabled }).await;
                 }
                 None => {
                     info!("命令通道关闭，后台事件总线停止");

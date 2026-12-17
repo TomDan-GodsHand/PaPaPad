@@ -23,7 +23,7 @@ toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 udev = "0.9"
-zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy", "service"] }
 
 [lints.cargo]
 # niri-ipc / zbus 是设计文档锁定的核心依赖，Phase 1 起使用；Phase 0 先编译验证工具链。

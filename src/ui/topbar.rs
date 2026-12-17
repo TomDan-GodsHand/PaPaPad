@@ -463,6 +463,33 @@ impl TopBarUi {
             AppEvent::TextInputFocusChanged { focused } => {
                 info!(focused, "收到 fcitx 焦点状态");
             }
+            AppEvent::NotificationPosted(_) => {
+                let state = self.store.borrow().state().clone();
+                self.center_panel.refresh(&state);
+                if !state.dnd {
+                    if let Some(notification) = state.notifications.first() {
+                        let body = notification
+                            .body
+                            .replace('\n', " ")
+                            .chars()
+                            .take(36)
+                            .collect::<String>();
+                        let text = if body.trim().is_empty() {
+                            notification.summary.clone()
+                        } else {
+                            format!("{}：{}", notification.summary, body.trim())
+                        };
+                        let text = text.chars().take(64).collect::<String>();
+                        self.show_transient("toast", text, None, 2800);
+                    }
+                }
+            }
+            AppEvent::NotificationClosed { .. }
+            | AppEvent::NotificationsCleared
+            | AppEvent::DndChanged { .. } => {
+                let state = self.store.borrow().state().clone();
+                self.center_panel.refresh(&state);
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
                 let short: String = message.chars().take(48).collect();

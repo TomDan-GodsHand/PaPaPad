@@ -3,7 +3,7 @@
 //! - 面板内横向 swipe：通知中心向左滑 → 控制中心；控制中心向右滑 → 通知中心。
 //! - 点击外部遮罩 / 关闭 / Esc 关闭。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -12,7 +12,7 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::warn;
 
-use crate::core::state::{AppState, ModePolicy};
+use crate::core::state::{AppState, ModePolicy, NotificationEntry};
 use crate::protocol::AppCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +41,11 @@ pub struct CenterPanelUi {
     window: gtk::ApplicationWindow,
     stack: gtk::Stack,
     title_label: gtk::Label,
+    notifications_title: gtk::Label,
+    notifications_hint: gtk::Label,
+    notifications_list: gtk::Box,
+    clear_notifications_button: gtk::Button,
+    last_notification_ids: RefCell<Vec<u32>>,
     open: Cell<bool>,
     page: Cell<CenterPage>,
 
@@ -51,11 +56,13 @@ pub struct CenterPanelUi {
     mute_button: gtk::Button,
     rotation_button: gtk::Button,
     mode_button: gtk::Button,
+    dnd_button: gtk::Button,
     status_label: gtk::Label,
     updating_volume: Cell<bool>,
     updating_brightness: Cell<bool>,
     rotation_locked: Cell<bool>,
     mode_policy: Cell<ModePolicy>,
+    dnd: Cell<bool>,
 
     commands: Sender<AppCommand>,
 }
@@ -117,20 +124,25 @@ impl CenterPanelUi {
         stack.set_transition_type(gtk::StackTransitionType::Crossfade);
         stack.set_transition_duration(160);
 
-        // ── 通知中心页（通知服务 Phase 4 接入前的占位） ───────────────────
+        // ── 通知中心页（原生通知服务接入后显示历史） ───────────────────────
         let notifications_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
         notifications_page.add_css_class("center-page");
         let notifications_title = gtk::Label::new(Some("暂无通知"));
         notifications_title.add_css_class("center-empty-title");
         notifications_title.set_xalign(0.0);
-        let notifications_hint = gtk::Label::new(Some(
-            "通知与勿扰将在 Phase 4 接入。\n← 向左滑动进入控制中心",
-        ));
+        let notifications_hint = gtk::Label::new(Some("← 向左滑动进入控制中心"));
         notifications_hint.add_css_class("center-hint");
         notifications_hint.set_xalign(0.0);
         notifications_hint.set_wrap(true);
+        let notifications_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        notifications_list.add_css_class("center-notifications-list");
+        let clear_notifications_button = gtk::Button::with_label("清空全部");
+        clear_notifications_button.add_css_class("center-close");
+        clear_notifications_button.set_halign(gtk::Align::Start);
         notifications_page.append(&notifications_title);
         notifications_page.append(&notifications_hint);
+        notifications_page.append(&notifications_list);
+        notifications_page.append(&clear_notifications_button);
         stack.add_named(&notifications_page, Some("notifications"));
 
         // ── 控制中心页 ────────────────────────────────────────────────
@@ -168,6 +180,8 @@ impl CenterPanelUi {
         rotation_button.add_css_class("center-tile");
         let mode_button = gtk::Button::with_label("模式：自动");
         mode_button.add_css_class("center-tile");
+        let dnd_button = gtk::Button::with_label("勿扰：关");
+        dnd_button.add_css_class("center-tile");
         let tiles = gtk::Grid::new();
         tiles.add_css_class("center-tiles");
         tiles.set_column_homogeneous(true);
@@ -176,6 +190,7 @@ impl CenterPanelUi {
         tiles.attach(&mute_button, 0, 0, 1, 1);
         tiles.attach(&rotation_button, 1, 0, 1, 1);
         tiles.attach(&mode_button, 0, 1, 2, 1);
+        tiles.attach(&dnd_button, 0, 2, 2, 1);
 
         let status_label = gtk::Label::new(Some("状态加载中…"));
         status_label.add_css_class("center-status");
@@ -205,6 +220,11 @@ impl CenterPanelUi {
             window,
             stack,
             title_label,
+            notifications_title,
+            notifications_hint,
+            notifications_list,
+            clear_notifications_button,
+            last_notification_ids: RefCell::new(Vec::new()),
             open: Cell::new(false),
             page: Cell::new(CenterPage::Notifications),
             volume_scale,
@@ -214,11 +234,13 @@ impl CenterPanelUi {
             mute_button,
             rotation_button,
             mode_button,
+            dnd_button,
             status_label,
             updating_volume: Cell::new(false),
             updating_brightness: Cell::new(false),
             rotation_locked: Cell::new(false),
             mode_policy: Cell::new(ModePolicy::Auto),
+            dnd: Cell::new(false),
             commands,
         });
 
@@ -265,6 +287,19 @@ impl CenterPanelUi {
             };
             if let Err(error) = p.commands.try_send(AppCommand::SetModePolicy(next)) {
                 warn!(%error, ?next, "控制中心 SetModePolicy 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.clear_notifications_button.connect_clicked(move |_| {
+            if let Err(error) = p.commands.try_send(AppCommand::ClearNotifications) {
+                warn!(%error, "通知中心 ClearNotifications 发送失败");
+            }
+        });
+        let p = Rc::clone(&ui);
+        ui.dnd_button.connect_clicked(move |_| {
+            let enabled = !p.dnd.get();
+            if let Err(error) = p.commands.try_send(AppCommand::SetDnd { enabled }) {
+                warn!(%error, enabled, "控制中心 SetDnd 发送失败");
             }
         });
 
@@ -381,6 +416,12 @@ impl CenterPanelUi {
         self.mode_policy.set(state.mode_policy);
         self.mode_button
             .set_label(&format!("模式：{}", state.mode_policy.label()));
+        self.dnd.set(state.dnd);
+        self.dnd_button.set_label(if state.dnd {
+            "勿扰：开"
+        } else {
+            "勿扰：关"
+        });
 
         let wifi = if state.wifi.enabled {
             state
@@ -405,6 +446,68 @@ impl CenterPanelUi {
                 state.battery.power_profile.as_str()
             }
         ));
+
+        let ids = state
+            .notifications
+            .iter()
+            .map(|notification| notification.id)
+            .collect::<Vec<_>>();
+        if *self.last_notification_ids.borrow() != ids {
+            *self.last_notification_ids.borrow_mut() = ids;
+            self.rebuild_notifications(&state.notifications);
+        }
+    }
+
+    fn rebuild_notifications(&self, notifications: &[NotificationEntry]) {
+        while let Some(child) = self.notifications_list.first_child() {
+            child.unparent();
+        }
+        let empty = notifications.is_empty();
+        self.notifications_title.set_visible(empty);
+        self.notifications_hint.set_visible(empty);
+        self.clear_notifications_button.set_sensitive(!empty);
+        for notification in notifications {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.add_css_class("center-notification-row");
+            let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            texts.set_hexpand(true);
+            let summary = gtk::Label::new(Some(&notification.summary));
+            summary.add_css_class("center-notification-summary");
+            summary.set_xalign(0.0);
+            summary.set_wrap(true);
+            let meta = gtk::Label::new(Some(&format!(
+                "{} · {}",
+                notification.app_name, notification.time
+            )));
+            meta.add_css_class("center-notification-meta");
+            meta.set_xalign(0.0);
+            let body_text = if notification.body.trim().is_empty() {
+                String::new()
+            } else {
+                notification.body.chars().take(180).collect::<String>()
+            };
+            let body = gtk::Label::new(Some(&body_text));
+            body.add_css_class("center-notification-body");
+            body.set_xalign(0.0);
+            body.set_wrap(true);
+            texts.append(&summary);
+            texts.append(&meta);
+            if !body_text.is_empty() {
+                texts.append(&body);
+            }
+            row.append(&texts);
+            let close = gtk::Button::with_label("×");
+            close.add_css_class("center-notification-close");
+            let id = notification.id;
+            let commands = self.commands.clone();
+            close.connect_clicked(move |_| {
+                if let Err(error) = commands.try_send(AppCommand::CloseNotification { id }) {
+                    warn!(%error, id, "通知 CloseNotification 发送失败");
+                }
+            });
+            row.append(&close);
+            self.notifications_list.append(&row);
+        }
     }
 
     fn resize_to_monitor(&self) {

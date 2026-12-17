@@ -4,7 +4,7 @@
 
 use crate::core::state::{
     AppEntry, BatteryState, BluetoothState, FormFactor, ModePolicy, MprisAction, MprisTrackState,
-    NiriState, ScreenOrientation, WifiState,
+    NiriState, NotificationEntry, ScreenOrientation, WifiState,
 };
 
 /// 后台发往 GTK 主线程的事件。
@@ -57,6 +57,14 @@ pub enum AppEvent {
     TextInputFocusChanged {
         focused: bool,
     },
+    NotificationPosted(NotificationEntry),
+    NotificationClosed {
+        id: u32,
+    },
+    NotificationsCleared,
+    DndChanged {
+        enabled: bool,
+    },
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {
@@ -93,4 +101,7 @@ pub enum AppCommand {
     MinimizeWindow { id: u64 },
     RestoreWindow { id: u64 },
     LaunchApp { desktop_id: String },
+    CloseNotification { id: u32 },
+    ClearNotifications,
+    SetDnd { enabled: bool },
 }

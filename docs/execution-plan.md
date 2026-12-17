@@ -146,7 +146,7 @@
 | M3 Phase 1 | ✅ 核心验收通过 | 2026-12-17 | 2026-12-17 | `docs/acceptance/phase-1.md`：顶栏/OSD/双态/反折/旋转/input 组已验证；旋转动画与细节样式后置 |
 | M4 Phase 2 | ✅ 核心验收通过 | 2026-12-17 | 2026-12-17 | `docs/acceptance/phase-2.md`：透明居中图标 Dock（样式基线）、多窗口折叠、全屏开始菜单、四边停靠、Backdrop、最小化/恢复全部实测 |
 | M5 Phase 3 | 🟡 进行中 | 2026-12-17 | — | `docs/acceptance/phase-3.md`：VkbdBridge 自动显隐真机验证；双页面板/控制中心初版运行（音量/亮度/静音/旋转锁/模式）；触屏手势与磁贴待补 |
-| M6 Phase 4 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-4.md` |
+| M6 Phase 4 | 🟡 进行中 | 2026-12-17 | — | `docs/acceptance/phase-4.md`：原生通知服务已接管 mako，通知历史+灵动岛横幅验证；信号/动画/视觉打磨待做 |
 | M7 收尾 | ⬜ 未开始 | — | — | 待填 |
 
 ## 七、下一步（立即）

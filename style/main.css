@@ -401,3 +401,48 @@ window.papapad-surface {
   padding: 8px 14px;
   border-radius: 10px;
 }
+
+.center-notifications-list {
+  min-height: 120px;
+}
+
+.center-notification-row {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background-color: @papapad_button_light;
+}
+
+.theme-dark .center-notification-row {
+  background-color: @papapad_button_dark;
+}
+
+.center-notification-summary {
+  font-size: 13px;
+  font-weight: bold;
+  color: @papapad_text_light;
+}
+
+.theme-dark .center-notification-summary {
+  color: @papapad_text_dark;
+}
+
+.center-notification-meta,
+.center-notification-body {
+  font-size: 12px;
+  color: @papapad_text_secondary_light;
+}
+
+.theme-dark .center-notification-meta,
+.theme-dark .center-notification-body {
+  color: @papapad_text_secondary_dark;
+}
+
+.center-notification-close {
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_secondary_light;
+}

@@ -66,9 +66,9 @@
 
 ![控制中心初版](phase-3-control-center.png)
 
-### 4.3 通知中心页（占位）
+### 4.3 通知中心页（已接入原生通知历史）
 
-当前只显示「暂无通知」与提示「向左滑动进入控制中心」；通知历史、清空/单条清除、勿扰会在 Phase 4 的 `org.freedesktop.Notifications` 服务接入后填充。
+Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`）：通知中心显示通知历史列表（摘要/应用+时间/正文/× 关闭），空态显示「暂无通知」，底部有「清空全部」；控制中心新增「勿扰：开/关」磁贴。勿扰开启时仅入历史、不弹灵动岛横幅。
 
 ![通知中心初版](phase-3-notification-center.png)
 

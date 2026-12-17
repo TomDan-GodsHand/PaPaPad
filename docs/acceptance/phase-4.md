@@ -1,0 +1,40 @@
+# Phase 4 验收记录草稿（CP4 · 进行中）
+
+- 日期：2026-12-17（真机夜间）
+- 当前状态：**原生通知服务已接通 mako 替换；通知历史 + 灵动岛横幅已真机验证；旋转动画/主题/视觉与手势仍未完成**
+
+## 1. 原生 org.freedesktop.Notifications 服务
+
+新增 `src/backend/notify.rs`：用 zbus 6.6（开启 `tokio`/`proxy`/`service` features）注册 session bus 名称 `org.freedesktop.Notifications` 与对象 `/org/freedesktop/Notifications`，interface 名 `org.freedesktop.Notifications`：
+
+- `GetCapabilities` → `["body", "body-markup"]`
+- `Notify(app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout)` → 生成/复用 id，发 `AppEvent::NotificationPosted(NotificationEntry)`，写日志 `收到 D-Bus 通知 id=… app_name=… summary=…`
+- `CloseNotification(id)` → 发 `AppEvent::NotificationClosed { id }`
+- `GetServerInformation` → `("PaPaPad","PaPaPad","0.1.0","1.2")`
+
+`AppState` 新增 `notifications: Vec<NotificationEntry>`（最多 50 条，新的在前）与 `dnd: bool`；`TopBarUi` 收到 `NotificationPosted` 时：无勿扰 → 通过现有灵动岛 `show_transient("toast", …)` 预览约 2.8 秒，并刷新通知中心；`CloseNotification`/`ClearNotifications`/`SetDnd` 通过 `AppCommand` 回写状态。
+
+### 验证结果（真机）
+
+1. 停掉 mako（`pkill -x mako`）后用环境变量自动打开通知中心；日志：`通知服务已注册 org.freedesktop.Notifications`。
+2. `notify-send -a "PaPaPad 测试" "你好，PaPaPad" "这是一条原生通知（第一阶段最简测试）"` exit 0；日志：`收到 D-Bus 通知 id=1 app_name=PaPaPad 测试 summary=你好，PaPaPad`；通知中心出现一条卡片（摘要/应用+时间/正文/×），同时灵动岛顶部出现短暂预览。
+3. `gdbus call … GetServerInformation` 返回 `('PaPaPad', 'PaPaPad', '0.1.0', '1.2')`，`pgrep mako` 为空。
+4. `gdbus call … CloseNotification 1` 成功；随后整屏截图触发的 niri 通知（"Screenshot captured"）作为新行进入列表 → 说明关闭旧条目 + 新的真实通知都工作。
+
+![原生通知进入通知中心与灵动岛](phase-4-notification-center.png)
+
+### mako 替换与自启动
+
+- 新增 `scripts/papapad-launch.sh`（写日志到 `/tmp/papapad-run.log`）。
+- Surface `~/.config/niri/config.kdl` 第 79 行：`spawn-at-startup "mako"` → `spawn-at-startup "/home/tomdan/PaPaPad/scripts/papapad-launch.sh"`；备份 `config.kdl.bak-papapad-notify`；`niri validate` exit 0。
+- 当前会话已 `pkill mako`，没有 mako 进程；**下次完整重启后需复核 PaPaPad 自启并接管通知**（当前是手动从 niri 拉起验证）。
+
+### 已知限制 / 待办
+
+- 未实现 D-Bus 信号（`NotificationClosed`、`ActionInvoked`）、`replaces_id` 的“替换同一通知”语义只复用 id、`expire_timeout` 忽略（历史常驻），`actions`/`hints` 忽略（无操作按钮/图标），正文按纯文本显示不解析 markup。
+- 勿扰 `SetDnd` 的控制中心按钮逻辑已接（`TopBarUi` 在 dnd 时不弹横幅），但还没有点击验证；清空全部、单条 × 也未实际点击（`CloseNotification` 通过 D-Bus 实测过）。
+- 视觉细化（旋转动画、主题切换、通知卡片/UI 细节）未做；手势引擎（五指/边缘）未完成。
+
+## 2. 后续
+
+- 完成 Phase 3 手势引擎与 VKBD 收尾；补齐控制中心磁贴与电源栏；通知动画/信号完善；最终 CP3/CP4 验收包。

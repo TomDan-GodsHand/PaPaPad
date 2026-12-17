@@ -23,16 +23,20 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
 
 ### 2. 双态控件几何度量对照表（`.mode-desktop` vs `.mode-tablet`）
 
-所有尺寸差异均通过根节点挂载的 `.mode-desktop` / `.mode-tablet` 类在 `style/main.css` 中声明，Rust 代码无需硬编码像素分支：
+每个 Layer Shell surface 的根容器都由统一入口挂载 `.mode-desktop` / `.mode-tablet` 与 `.theme-light` / `.theme-dark`（不是只有一个全局窗口根节点）。**CSS 能表达的尺寸**（`padding` / `margin`、`min-width` / `min-height`、圆角、字号）写在 `style/main.css`；GTK 布局属性（`GtkBox` / `GtkGrid` 的 `spacing`、`GtkStack` 的 `hhomogeneous`、`GtkScrolledWindow` 的 `max-content-height` 等）CSS 无法控制，统一集中到 `src/ui/metrics.rs` 的命名常量（按 `FormFactor` 取值）。颜色、圆角、字体、可样式化间距严禁在 Rust 中写死。
 
 | 度量维度 | `.mode-desktop`（键鼠精确操作） | `.mode-tablet`（手指单手触控） |
 |---|---|---|
-| **最小可点击热区** | `28 × 28 px` | **`44 × 44 px`**（核心应用图标 `60 × 60 px`） |
+| **最小可点击热区** | `28 × 28 px` | **`44 × 44 px`**（核心应用图标 `60 × 60 px`；顶栏高度例外见下） |
 | **顶部状态栏高度** | `30 px` (`exclusive_zone = 30`) | **`34 px`** (`exclusive_zone = 34`) |
 | **Dock 容器厚度 / 图标尺寸** | 厚度 `52 px` · 图标容器 `38 × 38 px` | 厚度 **`58 px`** · 图标容器 **`44 × 44 px`** |
-| **面板内边距 / 卡片间距** | `padding: 14px` · `gap: 8px` | `padding: 18px` · `gap: 12px` |
+| **面板内边距 / 子项间距** | `padding: 14px` · 间距 `8px` | `padding: 18px` · 间距 `12px` |
 | **滑块轨道高度（亮度/音量）** | `32 px` | **`42 px`**（手指盲拖不脱轨粗胶囊滑块） |
 | **正文字号 / 标题字号** | `12.5px` / `14.5px` | `13.5px` / `16px` |
+
+> **顶栏触控例外**：平板模式顶栏高度固定 `34px`（产品定义“极细常驻”），无法同时满足 `44px` 最小高度。顶栏按钮的**横向热区不得小于 `44px`**，高度为整条 `34px`；从顶栏左右角下滑是打开控制/通知中心的主要触控入口。其余所有触控按钮必须满足 `44 × 44 px`。
+>
+> 下方 Widget 树里的 `width-request=396`、`spacing=12`、`column-spacing=10` 等是尺寸标注，不是要求各处硬编码：能由 CSS 实现的用 CSS，其余进 `src/ui/metrics.rs`。
 
 ---
 
@@ -42,19 +46,21 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
 
 严禁在 Rust 源码中写任何 `#RRGGBB` 或 `rgba(...)`，统一维护在 `style/main.css`：
 
-| Token 变量名 | 亮色主题 (`.theme-light`) | 暗色主题 (`.theme-dark`) | 应用范围 |
+| Token 语义名 | 亮色主题 (`.theme-light`) | 暗色主题 (`.theme-dark`) | 应用范围 |
 |---|---|---|---|
-| `--surface-glass` | `rgba(248, 250, 252, 0.80)` | `rgba(22, 25, 32, 0.80)` | 常驻顶栏、常驻 Dock 底色 |
-| `--surface-glass-strong` | `rgba(248, 250, 252, 0.92)` | `rgba(22, 25, 32, 0.92)` | 悬浮下拉面板、启动器、模态框底色 |
-| `--card-glass` | `rgba(255, 255, 255, 0.68)` | `rgba(38, 42, 52, 0.72)` | 内部磁贴、通知卡片、列表项、未激活按钮 |
-| `--card-hover` | `rgba(255, 255, 255, 0.92)` | `rgba(51, 57, 70, 0.88)` | 悬停与按下态高亮背景 |
-| `--border-hairline` | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.12)` | `1px` 玻璃边缘高光描边 |
-| `--text-primary` | `#0F172A` | `#F8FAFC` | 主文本、时钟、活动标题 |
-| `--text-secondary` | `#475569` | `#94A3B8` | 副标题、时间戳、辅助状态 |
-| `--accent-active` | `#3B82F6` | `#60A5FA` | 激活磁贴、焦点指示条、进度填充、主操作按钮 |
-| `--semantic-success` | `#10B981` | `#34D399` | 充电中、连接成功 |
-| `--semantic-warning` | `#F59E0B` | `#FBBF24` | 电量 `≤ 25%`、重启提示 |
-| `--semantic-danger` | `#E11D48` | `#FB7185` | 电量 `≤ 12%`、关闭窗口、关机确认 |
+| `surface-glass` | `rgba(248, 250, 252, 0.80)` | `rgba(22, 25, 32, 0.80)` | 常驻顶栏、常驻 Dock 底色 |
+| `surface-glass-strong` | `rgba(248, 250, 252, 0.92)` | `rgba(22, 25, 32, 0.92)` | 悬浮下拉面板、启动器、模态框底色 |
+| `card-glass` | `rgba(255, 255, 255, 0.68)` | `rgba(38, 42, 52, 0.72)` | 内部磁贴、通知卡片、列表项、未激活按钮 |
+| `card-hover` | `rgba(255, 255, 255, 0.92)` | `rgba(51, 57, 70, 0.88)` | 悬停与按下态高亮背景 |
+| `border-hairline` | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.12)` | `1px` 玻璃边缘高光描边 |
+| `text-primary` | `#0F172A` | `#F8FAFC` | 主文本、时钟、活动标题 |
+| `text-secondary` | `#475569` | `#94A3B8` | 副标题、时间戳、辅助状态 |
+| `accent-active` | `#3B82F6` | `#60A5FA` | 激活磁贴、焦点指示条、进度填充、主操作按钮 |
+| `semantic-success` | `#10B981` | `#34D399` | 充电中、连接成功 |
+| `semantic-warning` | `#F59E0B` | `#FBBF24` | 电量 `≤ 25%`、重启提示 |
+| `semantic-danger` | `#E11D48` | `#FB7185` | 电量 `≤ 12%`、关闭窗口、关机确认 |
+
+> **GTK4 落地约定**：Token 名是语义名称，不是 GTK CSS 的自定义属性。GTK4 CSS **不支持** `--x` / `var()`；在 `style/main.css` 中用 `@define-color papapad_<name>_light ...` / `_dark` 定义，再由 `.theme-light` / `.theme-dark` 选择器分别引用（或整体切换两套 CssProvider）。CSS 里不要写 `var(--surface-glass)`。
 
 ### 2. GTK4 CSS 关键工程约束（避坑必读）
 
@@ -85,7 +91,7 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
 - **核心视觉特征**：
   - 切入平板模式瞬间，灵动岛弹出 `📱 已切换至平板模式` 胶囊，`niri` 热重载启用 `prefer-no-csd` + `proportion 1.0` 满宽沉浸画布。
   - Dock 默认缩回屏幕外（`exclusive_zone = 0`），从停靠边向内滑呼出为 `Layer::Overlay` 悬浮条，右侧附带平板专属 **`📌 固定`** 锁定键。
-  - 开始菜单变形为屏幕中央 `540 × 356 px` 的 `5×3` 大图标网格抽屉，默认不抢焦点避免软键盘遮挡图标。
+  - 开始菜单变形为屏幕中央、宽 `540px` 的 `5×4` 大图标网格抽屉（高度按内容自适应，最大 `520px`，超出滚动），默认不抢焦点避免软键盘遮挡图标。
   - 竖屏旋转（`90°`）后点击任意输入框，底部 `340px` 软键盘 `<10ms` 瞬时滑出，`niri` 视口自动上缩避让，同时 `fcitx5` 中文候选框原生浮动在光标旁。
 
 ---
@@ -121,8 +127,9 @@ ApplicationWindow.papapad-surface#topbar-window (Layer::Top, Anchor: L+T+R)
 ```
 
 #### 尺寸与交互约束
-- **灵动岛宽度自适应**：通过 `GtkStack` 的 `hhomogeneous = false` 配合 CSS `transition: min-width 180ms cubic-bezier(0.2, 0.8, 0.2, 1)` 实现不同状态胶囊的平滑伸缩。
+- **灵动岛宽度自适应**：`GtkStack` 设 `hhomogeneous = false`，宽度在 `180ms` 内由 GTK 层对 `set_size_request` 做补间（如 `glib::timeout_add_local`）。GTK4 CSS 不保证支持对 `min-width` 的 `transition`，不要把它当实现依据；颜色/透明度等才交给 CSS。
 - **滚轮快捷调节（Desktop 彩蛋）**：鼠标悬停在顶栏右侧状态簇上下滚动滚轮调节主音量；按住 `Shift` 滚轮调节屏幕背光亮度。
+- **竖屏响应式（逻辑宽 `1042px` / `912px`）**：左簇只保留 `HH:MM`（日期移入通知中心）；右簇隐藏 SSID 与形态文字，只留 Wi‑Fi / 蓝牙图标 + 电量百分比；灵动岛 MPRIS 页隐藏曲名，只留封面 + 音波（最大宽 `148px`）。三簇之间最小间距 `8px`，灵动岛不得被压到 `<120px`；仍放不下时优先压缩右簇文字，绝不能溢出顶栏。
 
 ---
 
@@ -177,8 +184,48 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 #### 2. `StartMenuSurface` 双态栈变形
 内部使用 `gtk4::Stack` 承载两套针对性交互视图，随 `FormFactor` 自动切换：
 - **`page "desktop"`（`344 × 380 px`）**：贴近开始按钮所在角弹出；顶部 `GtkSearchEntry` 打开即自动 `grab_focus()`；支持 `↑ / ↓ / Tab` 选应用、`Enter` 启动并立即关闭面板、`Esc` 退出。
-- **`page "tablet"`（`540 × 400 px`）**：屏幕居中弹出；顶部搜索框**不自动获焦**，右侧并列分类筛选胶囊（`常用` / `全部` / `办公与创作` / `系统工具`）；主体为 `5 列` 大间距图标网格（`GtkFlowBox` + `GtkScrolledWindow` 支持手指上下惯性滑动）。
+- **`page "tablet"`（宽 `540px`，高度按内容自适应，最大 `520px`）**：屏幕居中弹出；顶部搜索框**不自动获焦**，右侧并列分类筛选胶囊（`常用` / `全部` / `办公与创作` / `系统工具`）；主体为 `5 列 × 4 行` 大间距图标网格（`GtkFlowBox` + `GtkScrolledWindow` 支持手指上下惯性滑动）。
 
 #### 3. `WifiAuthModal` 与 `SessionConfirmModal`
 - 统一采用居中模态布局（宽度 `400px`），映射时将 `BackdropCatcherSurface` 加上 `.modal-dim` 类（`rgba(15, 23, 42, 0.42)` 半透明暗化遮罩），明确视觉焦点。
 - **软键盘避让**：在 `FormFactor::Tablet` 下弹出 `WifiAuthModal` 时，窗口垂直锚点自动上移 `140px`（`margin_bottom = 260`），确保底部 `wvkbd-mobintl` 滑出后绝不遮挡密码框与「连接」按钮。
+
+#### 4. 其余界面组件的状态与交互规格
+
+上面未展开的组件在这里补齐最低要求。**每个面都必须实现空态、加载/等待态、失败态与取消路径**，不能只做静态成功态。
+
+**`IslandCardSurface`（灵动岛展开卡片）**
+- 尺寸：宽度 `min(420px, 输出逻辑宽度 - 48px)`；`Layer::Overlay`、顶部居中、`margin_top = 40px`、`KeyboardMode::None`；打开时先映射 backdrop，点外部或 Esc 关闭（Esc 走 `OverlayCoordinator` 的键盘焦点策略）。
+- 状态：媒体页（封面 `44×44`、曲名/歌手单行省略、上一首/播放暂停/下一首按钮热区 `≥44×44`）；通知长文页（标题 + 可滚动正文 + 动作按钮，无动作只显示正文）；内容过期/被撤回 → 立即收起回 Idle，不能继续显示旧内容。
+
+**`WindowActionPopover`（Dock 窗口快捷气泡）**
+- 位置：锚在触发它的 Dock 项外侧 `6px`；Dock 在底边时向上弹，左右/顶部停靠时朝屏幕内侧弹。宽度 `min(260px, 屏宽 - 24px)`；`Layer::Overlay`、`KeyboardMode::None`、带 backdrop。
+- 行：`满宽/半宽`（切换 `50% ↔ 100%`）、`居中`、`暂存最小化`、`移至新工作区`、`关闭`（danger 色）。每行最小高度 `44px`（桌面 `32px`）。
+- 状态：点击后该行立即 pending 并禁用；收到 `NiriStateChanged` 或 `CommandFailed` 后收起或显示内联错误。目标窗口期间关闭 → 自动收起气泡，不报错。
+
+**`WifiAuthModal`（Wi-Fi 密码弹窗）**
+- `400px` 宽、内容自适应、居中、`KeyboardMode::Exclusive`；backdrop 加 `.modal-dim`。
+- 内容：SSID 标题、密码 `GtkPasswordEntry`（可切换显示）、取消 / 连接按钮。空密码时「连接」禁用；连接中两按钮禁用并显示进度；失败在输入框下方显示 `WifiConnectResult.error` 的内联错误且不清空输入；成功后关闭，并让控制中心 Wi-Fi 抽屉显示已连接条目。
+- 键盘/触控：`Enter` 提交、`Esc` 取消；平板模式聚焦输入框后弹 VKBD 并整体上移；按钮与图标热区 `≥44px`。
+
+**`SessionConfirmModal`（会话二次确认）**
+- `400px` 宽、居中、`KeyboardMode::Exclusive`；标题/正文按 `PowerAction` 区分（锁屏 / 休眠 / 重启 / 关机），确认按钮动词化，重启/关机用 danger 样式。
+- 默认焦点在「取消」防误触；`Esc` 取消；确认后进入 pending、禁用按钮并显示进行中文案；收到 `CommandFailed` 恢复按钮并显示内联错误，不关闭弹窗。
+
+**`EdgeSwipeIndicator`（边缘跟手指示条）**
+- 仅 `EdgeSwipeProgress.ratio ∈ [0.05, 1.0]` 时可见；贴停靠边居中，长度随 ratio 从 `0 → 56px` 增长，胶囊形，`Layer::Overlay`、`KeyboardMode::None`、不接收输入（输入区除外）。`GestureTriggered(EdgeSwipeDock)` 接管或 ratio 回 0 / 手势取消即隐藏，不留残影。
+
+**`SmartDockSurface` 状态清单**
+- Dock 项至少区分：`pinned_not_running`（无运行点）、`running_unfocused`（中性运行点）、`focused`（accent 指示条）、`column_group`（右上 `×N` 角标，点击循环聚焦列内窗口）、`minimized`（60% 不透明度 + 折角徽标，位于末尾暂存段）、`launching`（临时微光/转圈，收到 `NiriStateChanged` 或 2s 超时结束）、`empty_workspace`（窗口区淡色空态占位，Dock 本身不折叠）。
+- 溢出：窗口数超过可用宽度时窗口区横向滚动（触屏拖动/滚轮），pinned 区不滚动；竖排 Dock 同理。
+
+**`StartMenuSurface` 状态清单**
+- Desktop：打开即聚焦搜索框；空查询显示常用/固定网格；输入变化即时过滤；无结果显示「无匹配应用」空态；`↑ / ↓ / Tab` 选择、`Enter` 启动并关闭、`Esc` 关闭并恢复原焦点。
+- Tablet：打开**不**自动聚焦；分类胶囊切换不得整页重载闪烁；点搜索框才聚焦（经 fcitx5 插件触发 VKBD，并把菜单底部额外上移 `≥8px` 避让）；关闭后清空搜索文本。
+- 两侧共同：启动失败以气泡/内联提示展示 `CommandFailed`；`launching` 态在收到 Niri 窗口出现或 2s 超时后结束。
+
+**`ControlCenterSurface` / `NotifyCenterSurface` 状态补充**
+- Wi-Fi / 蓝牙磁贴：`off` / `on` / `busy`（切换中禁用）/ `unavailable`（服务缺失）；子抽屉有空态（「未找到网络」/「暂无配对设备」）；`WifiConnectResult.error` 显示在对应列表项或弹窗内；蓝牙设备连接中有行内进度，失败恢复原状态。
+- 滑块：本地拖动跟手，最终显示以 `AudioChanged` / `BrightnessChanged` 为准；`CommandFailed` 时回弹并提示。
+- 系统状态卡片：`AppState.degraded` 非空时显示在控制中心 header 之下，逐行列出模块与原因；为空时整卡隐藏。
+- 通知中心：空态「暂无通知」；DND chip 激活要有明确高亮；**打开通知中心即把 `unread_count` 清零**（历史保留）；清空全部为幂等操作。

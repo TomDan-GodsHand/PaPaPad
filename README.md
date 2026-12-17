@@ -63,7 +63,7 @@
   - [Surface Pro 7+ 完整安装与上手指南（实测验证）](docs/install.md)
 - **底层、架构与界面深度设计**
   - [系统底层与运行时底座设计（内核设备 / Wayland Layer Shell / `niri-ipc` / D-Bus 全契约）](docs/system-foundation.md)
-  - [全量组件清单、组件架构与组件间交互协议（26 组件 / `AppState` / 6 大交互时序与状态机）](docs/component-architecture.md)
+  - [全量组件清单、组件架构与组件间交互协议（27 组件 / `AppState` / 6 大交互时序与状态机）](docs/component-architecture.md)
   - [组件界面与 GTK4 视觉交互设计规范（尺寸栅格 / Widget 树 / CSS 规范 / 全套 SVG 设计稿）](docs/ui-spec.md)
 - **视觉设计稿与交互原型（`docs/mockups/`）**
   - [`01-desktop-mode.svg`](docs/mockups/01-desktop-mode.svg) — 桌面模式全景（双列 0.5 + 原生标题栏 + 常驻 Dock + 紧凑搜索菜单）

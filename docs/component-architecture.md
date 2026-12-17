@@ -8,7 +8,7 @@
 
 ## 一、全量组件全景与分级清单（Component Inventory）
 
-`PaPaPad` 单进程内共划分 **26 个高内聚组件**，分为 **四大子系统**：常驻与核心外壳表面（6 个）、系统辅助浮层与模态框（5 个）、状态内核与基础设施（4 个）、后台异步引擎与系统适配器（11 个）。
+`PaPaPad` 单进程内共划分 **27 个高内聚组件**，分为 **四大子系统**：常驻与核心外壳表面（6 个）、系统辅助浮层与模态框（5 个）、状态内核与基础设施（4 个）、后台异步引擎与系统适配器（12 个）。
 
 ```mermaid
 flowchart TB
@@ -40,7 +40,7 @@ flowchart TB
         B1["16. FormFactorEngine\n双态硬件融合判定 + papapad-mode.kdl"]
         B2["17. NiriAdapter\nniri-ipc 双通道 + 列序重建 + 暂存最小化"]
         B3["18. TouchGestureEngine\nevdev 五指捏合 + 旋转校正边缘滑入"]
-        B4["19. VkbdBridge\nfcitx5 焦点监听 + wvkbd 常驻热信号控制"]
+        B4["19. VkbdBridge\nfcitx5 焦点桥插件 → wvkbd 常驻热信号控制"]
         B5["20. OrientationEngine\niio-sensor-proxy 防抖自动旋转"]
         B6["21. NetworkAdapter\nNetworkManager Wi-Fi 扫描与连接"]
         B7["22. BluetoothAdapter\nBlueZ 开关与已配对设备管理"]
@@ -48,6 +48,7 @@ flowchart TB
         B9["24. AudioMprisAdapter\nWirePlumber 音量 + MPRIS2 媒体控制"]
         B10["25. BrightnessAdapter\nintel_backlight + logind 免提权调光"]
         B11["26. NotificationDaemon\norg.freedesktop.Notifications 服务端"]
+        B12["27. SessionController\nlogind 电源/锁屏 + PrepareForSleep + awww 壁纸协同"]
     end
 
     SURFACES <--> CORE
@@ -73,11 +74,11 @@ flowchart TB
 | **12** | `AppStore & Dispatcher` | `src/core/store.rs` | 持有全局 `AppState`，消费 `AppEvent` 计算状态变更位掩码（`DirtyFlags`），定向刷新 UI 组件 | Phase 0 |
 | **13** | `OverlayCoordinator` | `src/core/overlay.rs` | 管理所有弹出式面板的互斥打开、焦点接管（`KeyboardMode`）与 `BackdropCatcher` 联动 | Phase 2 |
 | **14** | `Config & Persistence` | `src/core/config.rs` | `~/.config/papapad/config.toml` 热重载；`~/.local/share/papapad/state.json` 保存应用频次与固定项 | Phase 0 |
-| **15** | `Theme & AppRegistry` | `src/core/theme.rs`, `apps.rs` | `style/main.css` 热替换与错误回滚；扫描 XDG `.desktop` 并构建名称/拼音/关键词索引 | Phase 0 / 2 |
+| **15** | `Theme & AppRegistry` | `src/core/theme.rs`, `src/backend/apps.rs` | `style/main.css` 热替换与错误回滚（GTK 主线程）；`.desktop` 扫描、图标与拼音/关键词索引在后台 tokio 线程完成，结果经 `AppEvent::AppsUpdated` 发布 | Phase 0 / 2 |
 | **16** | `FormFactorEngine` | `src/backend/mode.rs` | 融合 `SW_TABLET_MODE`、`udev` 键盘与手动策略，生成 `papapad-mode.kdl` 并通知全局 | Phase 1 |
 | **17** | `NiriAdapter` | `src/backend/niri.rs` | 维护 `niri` 工作区/窗口/列布局镜像，执行窗口聚焦、列宽切换、暂存最小化、输出旋转与截图 | Phase 1 / 2 |
 | **18** | `TouchGestureEngine` | `src/backend/gesture.rs` | 非抢占读取多点触控帧，识别五指捏合进 Overview、停靠边向内滑出 Dock、顶栏左右角下拉 | Phase 3 |
-| **19** | `VkbdBridge` | `src/backend/vkbd.rs` | 监听 `fcitx5` 输入上下文焦点，在平板模式下通过 `SIGUSR1/SIGUSR2` 瞬时显隐 `wvkbd-mobintl` | Phase 3 |
+| **19** | `VkbdBridge` | `src/backend/vkbd.rs` | 接收 `papapad-fcitx-bridge` fcitx5 插件转发的焦点状态，在平板模式下通过 `SIGUSR2`（显示）/ `SIGUSR1`（隐藏）显隐 `wvkbd-mobintl` | Phase 3（依赖 Spike V2） |
 | **20** | `OrientationEngine` | `src/backend/sensor.rs` | 订阅 `iio-sensor-proxy`，平板且未锁旋转时 `400ms` 防抖旋转 `eDP-1` | Phase 1 |
 | **21** | `NetworkAdapter` | `src/backend/network.rs` | `NetworkManager` D-Bus：Wi-Fi 开关、当前 SSID 与信号格数、热点扫描与密码连接 | Phase 1 / 3 |
 | **22** | `BluetoothAdapter` | `src/backend/bluetooth.rs` | `BlueZ` D-Bus：蓝牙开关、已连接设备统计、已配对设备一键连断 | Phase 1 / 3 |
@@ -85,6 +86,7 @@ flowchart TB
 | **24** | `AudioMprisAdapter` | `src/backend/audio.rs` | `WirePlumber` 默认输出音量/静音实时订阅与调节 + `MPRIS2` 媒体元数据与播放控制 | Phase 1 |
 | **25** | `BrightnessAdapter` | `src/backend/brightness.rs` | `intel_backlight` 亮度监听与 `logind.SetBrightness` 免提权平滑调光 | Phase 1 |
 | **26** | `NotificationDaemon` | `src/backend/notifications.rs` | 实现 `org.freedesktop.Notifications` 服务端，管理横幅生命周期、动作回调与历史队列 | Phase 4 |
+| **27** | `SessionController` | `src/backend/session.rs` | `logind` 电源/锁屏动作（`Lock` / `Suspend` / `Reboot` / `PowerOff`）、`PrepareForSleep` 时通知 UI 收起浮层、媒体 Inhibit；按 `[wallpaper]` 配置调用 `awww img` 切换主题壁纸 | Phase 3 / 4 |
 
 ---
 
@@ -111,6 +113,8 @@ flowchart TB
 > **为什么需要 `BackdropCatcherSurface`？**
 > 在 X11 或普通应用内部，`GtkPopover` 可以轻松捕获窗口内点击关闭；但在 Wayland Layer Shell 下，当控制中心（`ControlCenterSurface`）打开时，如果用户手指点在底下的 Firefox 网页上，Wayland 合成器直接把点击发给 Firefox，`PaPaPad` 根本收不到事件，导致控制中心无法自动收起！
 > 通过在打开任意浮层前先映射一层全透明 `BackdropCatcherSurface`（同一 `Layer::Overlay` 中先 `present()` backdrop、再 `present()` 浮层面板，确保浮层 Z 轴在 backdrop 之上），用户点击面板外任意空白处都会命中 `BackdropCatcherSurface` 的 `GtkGestureClick`，立即关闭活动浮层并隐藏 backdrop 本身。
+>
+> ⚠ **待验证假设（Spike V3）**：同一 `Layer::Overlay` 内的叠放顺序不能只凭协议文档假定“后 present 就在上面”。Phase 2 开工前按 [system-foundation.md §八](system-foundation.md) 做真机验证；不通过则改用经 niri 验证的叠放/输入区域方案，不得保留这个假设直接实现。运行时切换 `KeyboardMode`（`None` ↔ `OnDemand`/`Exclusive`）同样列为 Spike V4。
 
 ### 2. 单向数据流与 `DirtyFlags` 增量刷新架构
 
@@ -149,8 +153,8 @@ pub trait SurfaceView {
 ```rust
 pub struct AppState {
     // 1. 全局形态与外观
-    pub mode_policy: ModePolicy,           // Auto | ForceDesktop | ForceTablet
-    pub form_factor: FormFactor,           // Desktop | Tablet
+    pub mode_policy: ModePolicy,           // 镜像自 FormFactorChanged（Auto | ForceDesktop | ForceTablet）
+    pub form_factor: FormFactor,           // 镜像自 FormFactorChanged（Desktop | Tablet），不在 UI 裁决
     pub theme_scheme: ThemeScheme,         // Auto | Light | Dark
     pub effective_dark: bool,              // 当前实际生效是否为暗色
     pub active_overlay: ActiveOverlay,     // None | IslandCard | StartMenu | ControlCenter | NotifyCenter | WindowMenu(u64) | WifiAuth | SessionConfirm(PowerAction)
@@ -179,6 +183,7 @@ pub struct AppState {
     pub bluetooth: BluetoothState,         // powered, discovering, connected_devices, paired_devices
     pub battery: BatteryState,             // pct, charging, time_remaining_mins, power_profile
     pub vkbd_visible: bool,
+    pub degraded: BTreeMap<String, String>, // module -> reason（SubsystemDegraded / SubsystemRecovered 维护）
 
     // 6. 通知与应用库
     pub dnd_enabled: bool,
@@ -198,6 +203,7 @@ PaPaPad/
 │   └── config.example.toml
 ├── style/
 │   └── main.css                    # 完整设计系统 Token + 双态/亮暗样式表（热重载）
+├── fcitx-bridge/                   # 自带 fcitx5 焦点桥插件（Phase 3 Spike V2 产物，C++/CMake）
 ├── docs/
 │   ├── design.md                   # 总体产品规格与实施路线索引
 │   ├── system-foundation.md        # 系统底层与运行时底座设计
@@ -214,23 +220,25 @@ PaPaPad/
     │   ├── store.rs                # 单向 Reducer 与 SurfaceView 订阅分发器
     │   ├── overlay.rs              # OverlayCoordinator 浮层互斥与焦点管理
     │   ├── config.rs               # config.toml 解析/热监听 + state.json 持久化
-    │   ├── theme.rs                # CssProvider 热重载、语法错误回滚、Portal 暗色同步
-    │   └── apps.rs                 # XDG .desktop 扫描、图标解析、拼音/模糊搜索
+    │   └── theme.rs                # CssProvider 热重载、语法错误回滚、Portal 暗色同步（GTK 线程）
     ├── backend/
     │   ├── mod.rs                  # 统一启动并监管全部 Tokio 后台子任务
     │   ├── mode.rs                 # 双态硬件融合防抖 + papapad-mode.kdl 原子生成
     │   ├── niri.rs                 # niri-ipc 事件流与动作派发 + 暂存最小化
     │   ├── gesture.rs              # evdev 多点触控手势识别（含旋转坐标归一化）
-    │   ├── vkbd.rs                 # fcitx5 焦点监听 + wvkbd-mobintl 信号热控
+    │   ├── vkbd.rs                 # fcitx5 焦点桥 + wvkbd-mobintl 信号热控
     │   ├── sensor.rs               # iio-sensor-proxy 自动旋转控制
     │   ├── network.rs              # NetworkManager D-Bus 适配器
     │   ├── bluetooth.rs            # BlueZ D-Bus 适配器
     │   ├── battery.rs              # UPower + power-profiles-daemon 适配器
     │   ├── audio.rs                # WirePlumber 音量/静音 + MPRIS2 媒体控制
     │   ├── brightness.rs           # intel_backlight + logind 亮度控制
-    │   └── notifications.rs        # org.freedesktop.Notifications D-Bus 服务端
+    │   ├── notifications.rs        # org.freedesktop.Notifications D-Bus 服务端
+    │   ├── session.rs              # logind 电源/锁屏、PrepareForSleep、awww 壁纸协同
+    │   └── apps.rs                 # XDG .desktop 扫描、图标解析、拼音/模糊搜索（tokio 后台）
     └── ui/
         ├── mod.rs                  # 窗口挂载与全局类名同步 (.mode-* / .theme-*)
+        ├── metrics.rs              # GtkBox/GtkGrid spacing 等结构布局常量（按 FormFactor 取值）
         ├── backdrop.rs             # BackdropCatcherSurface
         ├── topbar.rs               # TopBarSurface + 内嵌胶囊态 DynamicIslandWidget
         ├── island_card.rs          # IslandCardSurface (展开态媒体/通知卡片)
@@ -257,11 +265,12 @@ PaPaPad/
 
 ```rust
 pub enum AppEvent {
-    // 形态、配置与主题
-    HardwareFormFactorChanged(FormFactor),
+    // 形态、配置、主题与应用库
+    FormFactorChanged { form_factor: FormFactor, policy: ModePolicy }, // FormFactorEngine 唯一裁决；kdl 热重载成功后才发
     ConfigReloaded(AppConfig),
     CssReloadStatus { ok: bool, error_msg: Option<String> },
     SystemColorSchemeChanged { prefer_dark: bool },
+    AppsUpdated(Vec<DesktopAppEntry>), // 后台 AppRegistry 扫描/索引结果
 
     // niri 合成器空间快照
     NiriStateChanged {
@@ -275,7 +284,7 @@ pub enum AppEvent {
     // 触控手势与屏幕方向
     GestureTriggered(TouchGesture), // FiveFingerPinchIn | EdgeSwipeDock | TopRightPullDown | TopLeftPullDown
     EdgeSwipeProgress { ratio: f32 }, // 0.0..=1.0 驱动边缘滑入跟手动画
-    AccelerometerChanged(ScreenOrientation),
+    OrientationChanged { orientation: ScreenOrientation, rotation_locked: bool, sensor_claimed: bool },
 
     // 虚拟键盘
     TextInputFocusChanged { focused: bool },
@@ -294,6 +303,9 @@ pub enum AppEvent {
     NotificationReceived(NotificationItem),
     NotificationClosedByRemote { id: u32 },
     SubsystemDegraded { module: &'static str, reason: String },
+    SubsystemRecovered { module: &'static str },
+    CommandFailed { command: &'static str, message: String },
+    PrepareForSleep(bool),
 }
 ```
 
@@ -301,10 +313,9 @@ pub enum AppEvent {
 
 ```rust
 pub enum AppCommand {
-    // 双态与方向控制
-    ApplyFormFactorToSystem(FormFactor), // 写 papapad-mode.kdl + 热重载 niri + 调整重力与虚拟键盘策略
-    SetScreenOrientation(ScreenOrientation),
-    SetSensorClaimed(bool),
+    // 双态与方向控制（policy 归 FormFactorEngine 所有；方向/旋转锁归 OrientationEngine 所有）
+    SetModePolicy(ModePolicy), // 后台重算 -> kdl 校验/热重载 -> 成功后广播 FormFactorChanged
+    SetRotationLock { locked: bool }, // OrientationEngine 据此决定 claim/release 与是否响应重力
 
     // niri 窗口与工作区操作
     FocusWindow(u64),
@@ -319,7 +330,7 @@ pub enum AppCommand {
     TakeScreenshot { interactive_region: bool },
 
     // 应用启动与虚拟键盘
-    LaunchDesktopApp { desktop_id: String, exec_cmd: Vec<String> },
+    LaunchDesktopApp { desktop_id: String }, // 后台 AppRegistry 用 GIO DesktopAppInfo 解析 Exec（引号/字段码/Terminal）并启动；UI 不拼命令行
     SetVkbdVisible { visible: bool, orientation: ScreenOrientation },
 
     // 硬件与守护进程调节
@@ -338,9 +349,17 @@ pub enum AppCommand {
     InvokeNotificationAction { id: u32, action_key: String },
     EmitNotificationClosed { id: u32, reason: u32 },
     SwitchThemePortal { dark: bool },
-    ExecutePowerAction(PowerAction), // Lock | Suspend | Reboot | PowerOff
+    ExecutePowerAction(PowerAction), // SessionController：Lock | Suspend | Reboot | PowerOff
 }
 ```
+
+### 3. 回执、背压与事件合并
+
+1. **命令必须有回执**：每个会改变用户可见状态的 `AppCommand`，后台必须回发对应领域事件（例如 `FocusWindow` → `NiriStateChanged`、`SetVolume` → `AudioChanged`），失败或 2s 内无法完成则回发 `AppEvent::CommandFailed { command, message }`；`WifiConnectResult`、`ScreenshotCompleted` 等专用结果保留。UI 在领域事件到达前展示 pending 态，不做无法回滚的乐观提交（滑块可在 UI 本地跟手，但最终以 `AudioChanged` / `BrightnessChanged` 为准）。
+2. **UI → 后台**：GTK 回调只 `try_send`。返回 `Full` 时不静默——恢复控件显示并在本地提示「系统繁忙，请重试」。滑块这类高频命令在 UI 侧 30ms 节流并只保留最新值，避免拖动把 128 容量塞满；被合并的旧值不排队重放。
+3. **后台 → UI**：`send().await` 允许在 tokio 侧等待背压，绝不阻塞 GTK。快照类事件只发最新一份：`NiriAdapter` 将同一轮 `select!` 内的多个变化合并后最多 60Hz 发布 `NiriStateChanged`；`EdgeSwipeProgress` 最多 60Hz；UI 收到后按 `DirtyFlags` 合并同步。
+4. **事件顺序**：同一发送者的 `AppEvent` 保持顺序；不能假设不同子任务的事件有全局顺序（例如 `WindowOpenedOrChanged` 可能早于对应 `WorkspacesChanged`）。reducer 必须容忍悬空引用，并在下一次完整快照时修正。
+5. **有界通道不是丢弃借口**：`CommandFailed` 必须被界面消费（toast/内联错误）；模块级失联仍用 `SubsystemDegraded` 表示，两者不要混用。
 
 ---
 
@@ -348,30 +367,34 @@ pub enum AppCommand {
 
 ### 链路 1：全局双态切换全链路级联时序（拔下/反折 Type Cover）
 
-当用户拔掉 Surface Type Cover 或将其翻折到机身背面时，全系统在 **`350ms` 内**完成从硬件感知到窗口规则、UI 尺寸、Dock 隐藏和重力感应开启的完整切换：
+当用户拔掉 Surface Type Cover 或将其翻折到机身背面时，`FormFactorEngine` 先做 **`300ms`** 防抖与候选判定，再走 kdl 校验 → 原子替换 → `LoadConfigFile` → `ConfigLoaded` 确认；**只有确认成功后**才提交新 `FormFactor` 并广播。重载阶段目标 `≤500ms`（以真机实测为准）。
+
+> **所有权规则**：`ModePolicy` / 有效 `FormFactor` 归后台 `FormFactorEngine` 独占。`AppStore` 只镜像 `AppEvent::FormFactorChanged { form_factor, policy }`，不再自行按 `Auto` 裁决；手动切换只发 `AppCommand::SetModePolicy(ModePolicy)`，之后走同一套判定与校验流程。kdl 或 `LoadConfigFile` 失败时回滚旧文件、保留旧形态并上报 `SubsystemDegraded { module: "mode" }`，不弹「已切换」提示。
 
 ```mermaid
 sequenceDiagram
     participant HW as udev / evdev
-    participant Mode as FormFactorEngine
-    participant Store as AppStore (UI 主线程)
-    participant Niri as NiriAdapter & niri
-    participant Sensor as OrientationEngine
-    participant Vkbd as VkbdBridge
+    participant Mode as FormFactorEngine（后台唯一 owner）
+    participant Kdl as papapad-mode.kdl + niri
+    participant Watch as 后台 watch<FormFactor>
+    participant Cons as OrientationEngine / VkbdBridge
+    participant Store as AppStore（仅镜像）
     participant UI as TopBar / Island / SmartDock
 
     HW->>Mode: SW_TABLET_MODE=1 / Type Cover Removed
-    Note over Mode: 300ms 防抖窗口确认无外接蓝牙键盘
-    Mode->>Store: AppEvent::HardwareFormFactorChanged(Tablet)
-    Store->>Store: 若 ModePolicy::Auto，更新 form_factor = Tablet
-    Store->>UI: 根节点切换 class: .mode-desktop -> .mode-tablet
-    Store->>UI: TopBar 高度 30->34px；SmartDock 转入 Layer::Overlay 并平滑滑出隐藏
-    Store->>UI: 灵动岛触发 TransientOsd("已切换至平板模式", 1.8s)
-    Store->>Niri: AppCommand::ApplyFormFactorToSystem(Tablet)
-    Niri->>Niri: 原子覆写 papapad-mode.kdl (prefer-no-csd + width 1.0) 并热重载
-    Store->>Sensor: AppCommand::SetSensorClaimed(!rotation_locked)
-    Store->>Vkbd: 允许下次输入框获焦时 SIGUSR1 唤醒软键盘
+    Note over Mode: 300ms 防抖 + 按 ModePolicy 算候选形态
+    Mode->>Kdl: 写 .tmp → 包装配置 niri validate → rename → LoadConfigFile
+    Kdl-->>Mode: ConfigLoaded (failed=false)
+    Note over Mode: 失败则回滚旧文件 + SubsystemDegraded，FormFactor 不变
+    Mode->>Watch: 提交 FormFactor::Tablet
+    Mode->>Store: AppEvent::FormFactorChanged { form_factor: Tablet, policy }
+    Store->>UI: 所有 surface 根容器切 .mode-tablet；TopBar 34px；Dock 隐藏；island 提示
+    Watch-->>Cons: Tablet → 自动旋转 / 允许 VKBD 自动弹出
 ```
+
+- **后台消费者**：`OrientationEngine` 与 `VkbdBridge` 订阅后台 `watch<FormFactor>`：Desktop → 恢复 normal、释放加速度计、隐藏 VKBD；Tablet → 按旋转锁决定是否 claim/自动旋转，并允许 VKBD 自动弹出（Spike V2 通过时）。不再由 UI 线程发 `SetSensorClaimed` / `ApplyFormFactorToSystem`。
+- **旋转锁**归 `OrientationEngine` 所有：UI 只发 `AppCommand::SetRotationLock { locked }`，并接收 `AppEvent::OrientationChanged { orientation, rotation_locked, sensor_claimed }` 更新镜像的 `AppState`。
+- 上面的 `300ms` 只覆盖防抖；`niri validate` 是子进程调用，必须算进重载阶段预算，不得混写成一个不可能的 `350ms` 总预算。
 
 ---
 
@@ -404,12 +427,12 @@ stateDiagram-v2
 ```
 
 **优先级裁决规则（从高到低）**：
-1. **`P1 · CriticalAlert`**（电量 `≤ 10%` 未插电告警）：红色呼吸描边胶囊，需点击确认或插上电源解除。
+1. **`P1 · CriticalAlert`**（电量 `≤ 12%` 未插电告警，与 [design.md §二.1](design.md) 的 Semantic Danger 阈值一致）：红色呼吸描边胶囊，需点击确认或插上电源解除。
 2. **`P2 · ExpandedCard`**（用户主动点开的 `IslandCardSurface` 媒体/通知卡片）：用户正在交互时，音量键调节仅在卡片顶部微提示，不强行关掉用户打开的卡片。
 3. **`P3 · TransientOsd`**（音量 / 亮度 / 形态切换 / 旋转锁）：`1.5s` 自动收缩；连续调节时平滑插值进度条并刷新 `1.5s` 定时器。
 4. **`P4 · IncomingToast`**（桌面新通知预览）：`4.0s` 自动归档至通知中心；若勿扰模式（`dnd_enabled = true`）开启，直接静默入库不弹窗。
 5. **`P5 · PersistentActivity`**（MPRIS 音乐封面+律动音波）：常驻小胶囊（宽 `160–210px`），不自动消失。
-6. **`P6 · Idle`**：收缩为 `64×8px` 极细呼吸指示条（或按 `config.toml` 完全透明隐藏）。
+6. **`P6 · Idle`**：收缩为 `64×8px` 极细呼吸指示条（`config.topbar.island_idle_hidden = true` 时完全隐藏）。
 
 ---
 
@@ -454,12 +477,15 @@ flowchart TD
 
 ### 链路 5：`fcitx5` 焦点桥接与虚拟键盘防冲突机制
 
+> **前提与边界（Spike V2）**：fcitx5 的 `org.fcitx.Fcitx.Controller1` 只导出 `InputMethodGroupsChanged`，没有逐输入框焦点信号；`InputContext1.FocusIn/FocusOut` 是各客户端对自有上下文对象调用的方法（且校验 sender），第三方 Shell 不能直接监听它们得知任意应用的输入框焦点。因此自动弹出依赖随 PaPaPad 提供的小型 fcitx5 插件 `papapad-fcitx-bridge`：它观察 `InputContextFocusIn/Out` 事件后经 `org.papapad.FcitxFocus1` 发 `FocusChanged(bool)`。若 Spike V2 不通过，自动弹出降为实验功能，控制中心手动开关保持可用。
+
 1. **普通应用内输入**（如平板模式下手指点击 Firefox 地址栏或 Ghostty 终端）：
-   - 应用通过 Wayland `zwp_text_input_v3` 激活 `fcitx5` 输入上下文 → `VkbdBridge` 经 Session D-Bus 收到 `TextInputFocusChanged { focused: true }`。
-   - `AppStore` 检查：`form_factor == FormFactor::Tablet` 且 `config.vkbd.auto_popup_in_tablet == true` → 派发 `SetVkbdVisible { visible: true, orientation }` → 向预热的 `wvkbd-mobintl` 发送 `SIGUSR1`。
+   - 应用的 Wayland `zwp_text_input_v3` → fcitx5 输入上下文获焦 → `papapad-fcitx-bridge` 发 `FocusChanged(true)` → `VkbdBridge` 转成 `AppEvent::TextInputFocusChanged { focused: true }`。
+   - `AppStore` 用镜像的 `form_factor` 检查：`Tablet` 且 `config.vkbd.auto_popup_in_tablet == true` → 派发 `SetVkbdVisible { visible: true, orientation }` → `VkbdBridge` 向预热的 `wvkbd-mobintl` 发送 **`SIGUSR2`**（显示）。
    - `wvkbd-mobintl` 以 `Layer::Overlay` + 底部 `exclusive_zone`（`280px` 横屏 / `340px` 竖屏）滑出，`niri` 自动缩减应用窗口视口高度使输入框不被遮挡，同时按键经虚拟键盘送入 `fcitx5` 正常呼出中文拼音候选框！
+   - 失焦或切回 `FormFactor::Desktop` 时发送 **`SIGUSR1`**（隐藏）。（`wvkbd` 约定：`SIGUSR2` = show，`SIGUSR1` = hide，`SIGRTMIN` = toggle。）
 2. **`PaPaPad` 自身浮层内输入**（如平板模式下打开 `StartMenu` 点搜索框，或弹出 `WifiAuthModal` 输 Wi-Fi 密码）：
-   - `StartMenuSurface`（平板态）打开时默认**不主动聚焦**搜索框（避免用户只想手指点大图标却突然弹出一半屏幕的键盘）；只有当手指明确点击搜索输入框时，GTK4 `GtkText` 获得焦点激活 `fcitx5`，`wvkbd-mobintl` 自动弹出，且 `StartMenuSurface` / `WifiAuthModal` 锚点自动上移避让底部虚拟键盘高度。
+   - `StartMenuSurface`（平板态）打开时默认**不主动聚焦**搜索框（避免用户只想手指点大图标却突然弹出一半屏幕的键盘）；只有当手指明确点击搜索输入框时，GTK4 文本控件获得焦点并激活 fcitx5，经 `papapad-fcitx-bridge` 上报后 `wvkbd-mobintl` 才显示，且 `StartMenuSurface` / `WifiAuthModal` 锚点自动上移避让底部虚拟键盘高度。
 3. **手动兜底开关**：
    - 遇到个别老旧 XWayland 应用未规范上报 `text-input` 焦点时，用户可随时点击控制中心的「虚拟键盘」磁贴强制手动唤起或收起 `wvkbd-mobintl`。
 

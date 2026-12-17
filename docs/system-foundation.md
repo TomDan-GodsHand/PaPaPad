@@ -99,6 +99,8 @@ flowchart TB
 > [!TIP]
 > **为什么必须过滤虚拟键盘设备？** `udev` 中 `power-button`、`video-bus` 以及 `wvkbd` 虚拟输入设备也可能带有 `EV_KEY` 属性。枚举 `external_kbd_count` 时必须同时校验：`ID_INPUT_KEYBOARD == "1"`、排除虚拟路径（`/devices/virtual/`）、排除 `soc_button_array` / `SurfacePro3_button` 等系统按键节点，避免虚拟键盘弹出把系统误判回桌面模式。
 
+> **状态所有权**：`ModePolicy` 与有效 `FormFactor` 由后台 `FormFactorEngine`（`backend/mode.rs`）独占持有。硬件信号与手动 policy 都在后台合并；UI 线程的 `AppStore` 只镜像 `AppEvent::FormFactorChanged { form_factor, policy }` 用于 CSS 与界面，不参与裁决。后台消费者（`OrientationEngine`、`VkbdBridge` 等）通过后台内部的 `tokio::sync::watch<FormFactor>` 读取最新有效形态。只有 kdl 校验与热重载成功后才提交新形态；失败时保留旧形态并上报 `SubsystemDegraded`。完整时序见 [component-architecture.md](component-architecture.md) 链路 1。
+
 ---
 
 ## 三、Wayland 与 `niri 26.04` 合成器协议底座
@@ -117,7 +119,7 @@ flowchart TB
 
 **键盘焦点策略（`KeyboardMode`）铁律**：
 - **被动展示与纯点击面**（`TopBar`、灵动岛 OSD、`SmartDock`、平板无搜索态面板）：一律设为 `KeyboardMode::None`，点击按钮绝不抢夺当前终端/编辑器的输入焦点。
-- **含文本输入或快捷键导航的弹出层**（Desktop 态 `StartMenu` 搜索框、Wi-Fi 密码输入框）：在弹出瞬间动态切为 `KeyboardMode::OnDemand`（或 `Exclusive` 支持 `Esc` 退出），关闭时立即恢复 `KeyboardMode::None`。
+- **含文本输入或快捷键导航的弹出层**（Desktop 态 `StartMenu` 搜索框、Wi-Fi 密码输入框）：在弹出瞬间动态切为 `KeyboardMode::OnDemand`（或 `Exclusive` 支持 `Esc` 退出），关闭时立即恢复 `KeyboardMode::None`（运行时切换需通过 Spike V4；不通过则按 V4 回退方案重建 surface）。
 
 ### 2. `niri-ipc` 双 Socket 异步通信模型
 
@@ -134,10 +136,10 @@ sequenceDiagram
     Niri-->>StreamTask: Reply::Ok(Handled) + 初始全量快照事件
     loop 持续推送 (零轮询)
         Niri-->>StreamTask: WorkspacesChanged / WindowsChanged / WindowFocusChanged / OverviewOpenedOrClosed
-        StreamTask->>Store: async_channel::send(AppEvent::NiriSnapshotUpdated)
+        StreamTask->>Store: async_channel::send(AppEvent::NiriStateChanged)
     end
 
-    Store->>CmdTask: mpsc::send(AppCommand::NiriFocusWindow(id))
+    Store->>CmdTask: mpsc::send(AppCommand::FocusWindow(id))
     CmdTask->>Niri: 连接 #2: Request::Action(FocusWindow { id })
     Niri-->>CmdTask: Reply::Ok(Handled)
     Niri-->>StreamTask: WindowFocusChanged { id }
@@ -159,10 +161,12 @@ sequenceDiagram
    ```kdl
    include "papapad-mode.kdl"
    ```
-2. **原子覆写流程**：
-   - 先渲染目标内容至同目录临时文件 `~/.config/niri/.papapad-mode.kdl.tmp`。
-   - 调用 `niri validate -c ~/.config/niri/config.kdl`（测试合并有效性，若临时校验则校验主配置）；校验通过后调用 `std::fs::rename` 原子替换 `papapad-mode.kdl`。
-   - `niri` 内置文件监控会自动热重载 `include` 文件；`PaPaPad` 同步兜底发送 `Request::Action(Action::LoadConfigFile)` 并监听 `Event::ConfigLoaded { failed: false }` 确认生效。
+2. **候选校验与原子覆写流程**（`niri 25.11+` 支持顶层 `include` 合并，并会自动监视被 include 的文件）：
+   - 将目标内容写入同目录候选文件 `~/.config/niri/.papapad-mode.kdl.tmp`。
+   - 生成同目录校验包装 `~/.config/niri/.papapad-validate.kdl`：复制主配置，并把其中 `include "papapad-mode.kdl"` 替换为 `include ".papapad-mode.kdl.tmp"`（包装与主配置同目录，其余相对 include 仍可解析）。
+   - 执行 `niri validate -c ~/.config/niri/.papapad-validate.kdl`。**只有校验通过**才 `std::fs::rename` 候选文件覆盖 `papapad-mode.kdl`；失败则删除临时文件、保留旧文件与旧形态，并上报 `SubsystemDegraded { module: "mode", reason }`。
+   - 覆写后发送 `Request::Action(Action::LoadConfigFile { path: None })`，等待 `Event::ConfigLoaded { failed: false }`（超时 500ms 视为失败）确认生效；失败时用同一流程回滚上一版内容，且不得在此之前广播新 `FormFactor`。
+   - **不要**直接 `niri validate -c ~/.config/niri/config.kdl` 来“验证候选”：主配置 include 的仍是旧文件，这样校验的是旧内容。
 
 | 模式 | 生成的 `~/.config/niri/papapad-mode.kdl` 内容 |
 |---|---|
@@ -190,7 +194,7 @@ sequenceDiagram
 
 | 模块 | 服务名 (`Bus Name`) | 核心对象路径 & 接口 | 角色与数据流向 |
 |---|---|---|---|
-| **虚拟键盘桥接 (`vkbd.rs`)** | `org.fcitx.Fcitx5` + `org.papapad.FcitxWatcher` | `/controller` (`org.fcitx.Fcitx.Controller1`) 及轻量事件桥 | **客户端监听**：捕获输入上下文 FocusIn / FocusOut 与 InputMethod 激活状态，驱动平板模式虚拟键盘显隐（不碰 `input-method-v2`） |
+| **虚拟键盘桥接 (`vkbd.rs`)** | `org.fcitx.Fcitx5`（既有）+ `org.papapad.FcitxFocus1`（`papapad-fcitx-bridge` 插件导出） | `/org/papapad/FcitxFocus1`（`org.papapad.FcitxFocus1`）发出 `FocusChanged(bool)` 信号 | **焦点来源（Phase 3 前置验证）**：fcitx5 的 `Controller1` 没有逐输入框焦点信号，`InputContext1.FocusIn/FocusOut` 是各客户端对自有上下文对象调用的方法（仅允许该 context 的 sender 调用），第三方 Shell 不能靠监听它们得知任意应用的输入框焦点。计划由随 PaPaPad 发布的小型 fcitx5 插件观察 `InputContextFocusIn` / `InputContextFocusOut` 事件后转发；验证不通过时的兜底是控制中心手动唤起虚拟键盘，自动弹出降为实验性功能。详见 §八 Spike V2 |
 | **媒体卡片 (`audio.rs`)** | `org.mpris.MediaPlayer2.*` | `/org/mpris/MediaPlayer2`<br>`org.mpris.MediaPlayer2.Player` | **客户端监听与控制**：通过 `NameOwnerChanged` 动态跟踪活动播放器，订阅 `PlaybackStatus`、`Metadata`（标题/歌手/封面 URL），调用 `PlayPause` / `Next` / `Previous` |
 | **桌面通知 (`notifications.rs`)** | `org.freedesktop.Notifications` | `/org/freedesktop/Notifications`<br>`org.freedesktop.Notifications` | **`PaPaPad` 作为服务端导出**：实现 `Notify`、`CloseNotification`、`GetCapabilities`、`GetServerInformation`，发出 `NotificationClosed` 与 `ActionInvoked` 信号，原生替代 `mako` |
 | **暗色偏好同步 (`theme.rs`)** | `org.freedesktop.portal.Desktop` | `/org/freedesktop/portal/desktop`<br>`org.freedesktop.portal.Settings` | **双向联动**：读取/同步 `org.freedesktop.appearance` `color-scheme`（结合 `gsettings set org.gnome.desktop.interface color-scheme`），让 Firefox / Nautilus 跟随 `PaPaPad` 亮暗切换 |
@@ -200,7 +204,7 @@ sequenceDiagram
 ## 五、音频、背光与虚拟键盘底层执行链路
 
 ### 1. 音频管线（`PipeWire` + `WirePlumber`）
-- **状态同步**：后台启动长生命周期订阅任务（监听 `pactl subscribe` 的 `sink` 事件流或 PipeWire 原生 socket），每当物理音量键、耳机插拔或应用改变音量时，在 `10ms` 内调用 `wpctl get-volume @DEFAULT_AUDIO_SINK@` 解析音量浮点值（转换为 `0..=150` 整数百分比）与 `[MUTED]` 标志，推送 `AppEvent::AudioUpdated` 唤醒灵动岛 OSD。
+- **状态同步**：后台启动长生命周期订阅任务（监听 `pactl subscribe` 的 `sink` 事件流或 PipeWire 原生 socket），每当物理音量键、耳机插拔或应用改变音量时，在 `10ms` 内调用 `wpctl get-volume @DEFAULT_AUDIO_SINK@` 解析音量浮点值（转换为 `0..=150` 整数百分比）与 `[MUTED]` 标志，推送 `AppEvent::AudioChanged` 唤醒灵动岛 OSD。
 - **控制写入**：UI 滑块拖动做 `30ms` 节流，调用 `wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ <pct>%` 及 `wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle`。
 
 ### 2. 屏幕背光管线（`intel_backlight`）
@@ -210,8 +214,9 @@ sequenceDiagram
 ### 3. `wvkbd-mobintl` 常驻热唤醒协议（`<10ms` 零闪烁弹出）
 如果每次点击输入框都冷启动 `wvkbd-mobintl` 进程，会有 `120–250ms` 的字体加载与表面创建延迟。`PaPaPad` 采用**预热常驻 + POSIX 信号控制**机制：
 1. `PaPaPad` 启动后以 `--hidden` 参数在后台拉起受监管的 `wvkbd-mobintl` 子进程（配色与字体参数对齐 `PaPaPad` 当前亮/暗主题，高度设为横屏 `280` 或竖屏 `340`）。
-2. 当 `FormFactor::Tablet` 且收到 `fcitx5` 输入框获焦信号时，向子进程发送 **`SIGUSR1`**（立即映射 Layer Surface 滑出显示）。
-3. 当收到失焦信号或切回 `FormFactor::Desktop` 时，发送 **`SIGUSR2`**（立即隐藏 Layer Surface，释放屏幕空间）。
+2. 当 `FormFactor::Tablet` 且 `VkbdBridge` 收到输入框获焦事件时，向子进程发送 **`SIGUSR2`**（立即映射 Layer Surface 滑出显示）。
+3. 当收到失焦事件或切回 `FormFactor::Desktop` 时，发送 **`SIGUSR1`**（立即隐藏 Layer Surface，释放屏幕空间）。
+   > wvkbd 的信号约定：`SIGUSR2` = 显示、`SIGUSR1` = 隐藏、`SIGRTMIN` = 切换；不要写反。
 4. 当屏幕发生横竖屏旋转或主题亮暗切换时，平滑重启后台 `--hidden` 子进程以应用新的高度与配色参数。
 5. 整个机制被封装在 `trait VirtualKeyboardBackend` 之后，未来替换为 `PaPaPad` 自研 GTK4 Layer Shell 虚拟键盘时上层状态机零改动。
 
@@ -238,7 +243,7 @@ flowchart LR
 
 | 系统场景 | 选用组件 | 与 `PaPaPad` 的协作接口 |
 |---|---|---|
-| **桌面壁纸** | **`awww` / `awww-daemon`** *(Arch 新包名，替代旧 `swww`)* | `PaPaPad` 读取 `~/.config/papapad/config.toml` 中的壁纸路径，支持在主题亮/暗切换时调用 `awww img --transition-type fade` 平滑切换亮色/暗色壁纸 |
+| **桌面壁纸** | **`awww` / `awww-daemon`** *(Arch 新包名，替代旧 `swww`)* | 由 `SessionController`（组件 27）负责：读取 `config.toml` 的 `[wallpaper]`（`enabled` / `light` / `dark` / `transition`），在启动及主题亮/暗切换时调用 `awww img --transition-type fade`；`enabled = false` 或路径为空时不动壁纸 |
 | **锁屏界面** | **`gtklock`** + 自定义磨砂 CSS | `gtklock` 加载 `~/.config/gtklock/style.css`（与 `PaPaPad` 共用同一套中性磨砂玻璃 CSS Token，且平板锁屏支持屏幕软键盘解锁）；由控制中心锁屏键、`swayidle` 超时或 `logind` `PrepareForSleep` 触发 |
 | **空闲电源管理** | **`swayidle`** | `300s` 调暗背光 → `360s` `niri msg action power-off-monitors` 并启动 `gtklock` → `900s` `systemctl suspend`；播放媒体时由 `PipeWire`/`PaPaPad` 持 `logind` Inhibit 锁阻止自动息屏 |
 | **系统提权弹窗** | **`polkit-gnome`**（后期可内建 GTK4 Polkit Agent） | 挂载磁盘、修改系统网络等需要 `polkit` 授权时弹出原生 GTK 对话框 |
@@ -251,8 +256,10 @@ flowchart LR
 作为桌面外壳，`PaPaPad` 一旦崩溃会导致用户失去状态栏、Dock 和虚拟键盘触发器。因此在整个 `src/` 代码库强制执行以下可靠性约束：
 
 1. **严禁生产路径 `unwrap()` / `expect()`**：所有 I/O、D-Bus 调用、Socket 读写、JSON/TOML/KDL 解析一律返回 `anyhow::Result` 或专用 `BackendError`，错误仅隔离在当前子任务中。
-2. **独立 Supervisor 自动重连**：每个后台模块（`niri`、`network`、`bluetooth`、`battery`、`sensor`、`audio`、`gesture`、`vkbd`）运行在独立的 `tokio::spawn` 监管循环中；连接断开后按指数退避（`200ms → 500ms → 1s → 2s → 最大 5s`）自动重连，重连成功后主动拉取一次全量快照刷新 `AppState`。
-3. **优雅降级行为表**：
+2. **独立 Supervisor 自动重连**：每个后台模块（`niri`、`network`、`bluetooth`、`battery`、`sensor`、`audio`、`gesture`、`vkbd`、`apps`、`session`）运行在独立的 `tokio::spawn` 监管循环中；连接断开后按指数退避（`200ms → 500ms → 1s → 2s → 最大 5s`）自动重连，重连成功后主动拉取一次全量快照刷新 `AppState`。
+3. **降级状态的唯一展示入口**：`SubsystemDegraded { module, reason }` 由 `AppStore` 记入 `AppState.degraded`；顶栏右簇显示一个 ⚠ 指示点，灵动岛播 2.5s 警告胶囊；点击 ⚠ 或控制中心时，控制中心顶部出现“系统状态”卡片列出模块与原因。对应模块恢复后发 `SubsystemRecovered { module }`，`AppStore` 清除该行并熄灭指示点。不要让各模块各自弹通知。
+4. **跨线程背压与回执**：有界通道满时的合并、拒收与失败回报规则见 [component-architecture.md §三.3](component-architecture.md)；任何会改变用户可见状态的 `AppCommand` 都必须有对应的领域事件或 `CommandFailed`，UI 不做无法回滚的乐观更新。
+5. **优雅降级行为表**：
 
 | 故障场景 | `PaPaPad` 降级表现 | 恢复机制 |
 |---|---|---|
@@ -261,3 +268,18 @@ flowchart LR
 | 用户不在 `input` 组（无权读 `/dev/input/event*`） | 双态回退至 `udev` 键盘枚举判定（或手动控制中心三态切换），多指触控手势静默停用，顶栏与 Dock 点击交互 100% 正常 | 权限修复重启后自动激活 |
 | `style/main.css` 热编辑写出语法错误 | `gtk4::CssProvider` 捕获 `parsing-error` 信号，保留上一版有效样式表并在灵动岛提示“CSS 解析错误（行号）”，界面不白屏、不闪退 | 保存合法 CSS 后即时热替换 |
 | `wvkbd-mobintl` 未安装或意外退出 | 捕获 `Child::wait` 退出码，平板获焦时不崩溃；首次缺失时通过通知提示安装 `wvkbd`，后续下次获焦按退避策略自动重拉起 | 安装后自动恢复热唤醒 |
+
+---
+
+## 八、开工前技术验证（Spike Gate）
+
+下面这些是**尚未在真机验证的假设**。先做最小验证，再决定实现；未通过前不得把它们写成已验收能力，也不要用不存在的接口名开工。
+
+| 编号 | 待验证假设 | 最小验证 | 通过标准 / 失败回退 |
+|---|---|---|---|
+| **V1** | `wvkbd-mobintl --hidden` 预热后可由信号瞬时显隐，且层与 `exclusive_zone` 行为符合设计 | 在 `niri` 会话里手动启动 `wvkbd-mobintl --hidden`，分别发 `SIGUSR2`、`SIGUSR1`，观察显示/隐藏、高度与应用窗口避让 | 通过：`SIGUSR2` 显示、`SIGUSR1` 隐藏；失败则退回按需启动并放宽 `<10ms` 要求 |
+| **V2** | 一个小型 fcitx5 插件能观察到输入框焦点并转发给 `VkbdBridge` | 写最小 fcitx5 插件（只观察 `InputContextFocusIn/Out`，经 `org.papapad.FcitxFocus1` 发信号），在 Firefox、Ghostty、GTK4 输入框中验证 | 通过：三类应用焦点都能触发且不抢 `input-method-v2`；失败则自动弹键盘降级为实验功能，保留控制中心手动开关 |
+| **V3** | 同一 `Layer::Overlay` 上先 present 的 `BackdropCatcherSurface` 始终在后 present 的面板之下，并能拦截面板外点击 | 在 niri 会话里做两窗口最小样例，依次映射后点空白处、再点面板按钮、再验证不同 map 顺序 | 通过：点击落点稳定；不通过则改用经 niri 验证的叠放方案（例如独立层或面板内输入区），不得靠未验证的 present 顺序 |
+| **V4** | 已映射的 layer surface 可在运行时把 `KeyboardMode` 在 `None` 与 `OnDemand`/`Exclusive` 之间切换 | 最小 GTK4 layer-shell 程序：默认 None，点击按钮后切 OnDemand 打开搜索框，Esc 关闭并切回 None，同时观察原应用焦点 | 通过：能打字、Esc 生效、关闭后原应用焦点恢复；不通过则改为映射前设定模式并在关闭时重建 surface |
+| **V5** | kdl 候选校验/热重载/回滚流程 | 用临时目录模拟 `include "papapad-mode.kdl"`，写候选到 `.tmp`，用包装配置 `niri validate -c`，替换后 `LoadConfigFile { path: None }` 并等 `ConfigLoaded { failed: false }`；再注入非法候选验证回滚 | 通过：非法候选被拦、旧形态不变、合法候选 <500ms 生效；不通过则退回 `niri validate` 其它调用方式（仍须验证候选合并结果） |
+| **V6** | `org.freedesktop.login1.Session.SetBrightness` 对 `intel_backlight` 免提权可用 | 在真机关联会话上 `busctl` 调 `SetBrightness` 调 2 个档位并读回 `actual_brightness` | 通过：无需 sudo 生效；失败则 `brightnessctl` 兜底并标明权限要求 |

@@ -4,7 +4,7 @@
 >
 > **深度技术与界面设计分册**：
 > - **系统底层**：[系统底层与运行时底座设计（硬件/evdev/Wayland/niri-ipc/D-Bus/会话编排）](system-foundation.md)
-> - **组件与交互**：[全量 26 组件清单、微内核架构与事件协议（`AppEvent` / `AppCommand` / 时序状态机）](component-architecture.md)
+> - **组件与交互**：[全量 27 组件清单、微内核架构与事件协议（`AppEvent` / `AppCommand` / 时序状态机）](component-architecture.md)
 > - **界面与设计稿**：[组件界面与 GTK4 视觉交互规范](ui-spec.md) · [可交互双态 HTML 桌面原型](mockups/interactive-prototype.html)
 
 ---
@@ -23,12 +23,14 @@
 
 ## 二、视觉与设计系统（中性磨砂玻璃）
 
-### 1. 色彩与材质 Token（独立 CSS 变量，支持热重载）
+### 1. 色彩与材质 Token（独立 CSS 文件，支持热重载）
 
 | 语义 | 亮色模式（Light） | 暗色模式（Dark） | 用途 |
 |---|---|---|---|
-| **Surface Glass** | `rgba(248, 250, 252, 0.78)` | `rgba(22, 25, 32, 0.78)` | 状态栏、Dock、控制中心、浮窗底色 |
-| **Card Glass** | `rgba(255, 255, 255, 0.65)` | `rgba(38, 42, 52, 0.68)` | 内部卡片、滑块轨道、快捷磁贴 |
+| **Surface Glass** | `rgba(248, 250, 252, 0.80)` | `rgba(22, 25, 32, 0.80)` | 状态栏、Dock 底色 |
+| **Surface Glass Strong** | `rgba(248, 250, 252, 0.92)` | `rgba(22, 25, 32, 0.92)` | 悬浮下拉面板、启动器、模态框底色 |
+| **Card Glass** | `rgba(255, 255, 255, 0.68)` | `rgba(38, 42, 52, 0.72)` | 内部卡片、通知卡片、滑块轨道、快捷磁贴 |
+| **Card Hover** | `rgba(255, 255, 255, 0.92)` | `rgba(51, 57, 70, 0.88)` | 悬停与按下态高亮背景 |
 | **Border Hairline** | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.12)` | 1px 细腻玻璃描边 |
 | **Text Primary** | `#0F172A` | `#F8FAFC` | 主标题、时间、当前状态 |
 | **Text Secondary** | `#475569` | `#94A3B8` | 副标题、非活动工作区、辅助信息 |
@@ -37,11 +39,13 @@
 | **Semantic Warning** | `#F59E0B` | `#FBBF24` | 低电量警告（≤25%） |
 | **Semantic Danger** | `#E11D48` | `#FB7185` | 极低电量（≤12%）、关闭/关机确认 |
 
+> 完整 token 表见 [ui-spec.md §二.1](ui-spec.md)。GTK4 CSS **不支持** `--x` 自定义属性与 `var()`；这里的名字是语义名，落地时用 `@define-color papapad_<token>_light/_dark` 定义，并由 `.theme-light` / `.theme-dark` 选择器分别引用。
+
 ### 2. 圆角、字体与动效规范
 - **字体**：中文 `Noto Sans CJK SC`，等宽/图标 `CaskaydiaCove Nerd Font Propo` + `Noto Color Emoji`。
 - **圆角**：状态栏胶囊/灵动岛 `999px`（全圆角）；悬浮 Dock `18px`；控制中心/开始菜单面板 `20px`；内部磁贴 `12px`。
 - **动效**：轻快阻尼过渡（`150ms–220ms cubic-bezier(0.2, 0.8, 0.2, 1)`），包括 Dock 滑入/滑出、灵动岛胶囊展开/收起、OSD 淡入淡出。
-- **CSS 模式类**：根节点根据全局双态自动挂载 `.mode-desktop` 或 `.mode-tablet`，CSS 可直接按模式切换热区尺寸与间距。
+- **CSS 模式类**：每个 Layer Shell surface 的根容器都由统一入口挂载 `.mode-desktop` / `.mode-tablet` 与 `.theme-light` / `.theme-dark`（不是只有一个全局根窗口），CSS 按模式切换热区尺寸与间距。
 
 ---
 
@@ -60,6 +64,8 @@ pub enum FormFactor {
     Tablet,
 }
 ```
+
+> **所有权**：`ModePolicy` 与有效 `FormFactor` 由后台 `FormFactorEngine` 独占持有并广播（`AppEvent::FormFactorChanged`）；GTK 的 `AppStore` 只镜像用于渲染，不再自行决定 `Auto` 的结果。详见 [component-architecture.md](component-architecture.md) 链路 1。
 
 ### 2. 自动识别优先级（`ModePolicy::Auto`）
 1. **硬件开关 / Type Cover 检测**：通过 `udev` / `evdev` 监听 `SW_TABLET_MODE` 开关事件，以及 Surface Type Cover 键盘设备的连接/断开。
@@ -145,7 +151,7 @@ pub enum FormFactor {
 - **数据源**：扫描 XDG `.desktop` 文件（`/usr/share/applications`、`~/.local/share/applications`），读取图标、本地化中文名、分类与执行命令，支持按使用频率排序。
 - **双态变形**：
   - **`Desktop` 模式**：贴近 Dock 的开始按钮弹出紧凑磨砂面板——顶部聚焦搜索框（支持拼音/英文模糊过滤）+ 固定常用应用网格 + 底部电源按钮，全程键盘上下键 + 回车完成。
-  - **`Tablet` 模式**：居中大尺寸网格面板（4×4 或 5×4 大图标 + 清晰文字标签），顶部提供常用/全部/分类标签，手指直接点选；点搜索框才会自动拉起虚拟键盘。
+  - **`Tablet` 模式**：居中大尺寸网格面板（5×4 大图标 + 清晰文字标签），顶部提供常用/全部/分类标签，手指直接点选；点搜索框才会自动拉起虚拟键盘。
 
 ### 模块 5：触控手势引擎（Touch Gesture Engine）
 - **实现方式**：在后台 `tokio` 线程中监听触摸屏设备（`evdev` / `libinput` 多点触控帧），不依赖外部重型脚本，直接通过通道触发 Shell 动作或 `niri-ipc`。
@@ -160,7 +166,7 @@ pub enum FormFactor {
 - **Wayland 避坑约束（关键）**：
   - Wayland 同一时刻只允许一个 `input-method-v2` 客户端；为了保留 **`fcitx5` 原生中文输入**，虚拟键盘不得抢占 `input-method-v2`。
 - **实现方案**：
-  - 后台 `zbus` 监听 `fcitx5` 的 D-Bus 输入上下文（InputContext）激活/失活状态（及/或 Wayland 文本输入状态变化）。
+  - 焦点来源不能靠监听 `org.fcitx.Fcitx.Controller1`（它没有逐输入框焦点信号）；`InputContext1.FocusIn/FocusOut` 是各客户端对自有上下文的调用。方案是由随 PaPaPad 发布的 `papapad-fcitx-bridge` 小型 fcitx5 插件观察 `InputContextFocusIn/Out`，经 `org.papapad.FcitxFocus1` 转给后台（Phase 3 前置 Spike，见 [system-foundation.md §八](system-foundation.md)）。验证不通过时，自动弹出降为实验功能，保留控制中心手动开关。
   - **策略规则**：
     - `FormFactor::Desktop`：**禁止自动弹出**（用户手动点控制中心按钮除外）。
     - `FormFactor::Tablet`：检测到输入框获焦 → 自动拉起 `wvkbd-mobintl`（根据当前屏幕横竖方向自动计算合适高度，如横屏 `280px`、竖屏 `340px`）；检测到失焦或点击键盘收起键 → 自动收起。
@@ -223,13 +229,14 @@ PaPaPad/
     │   ├── mode.rs           # 双态感知（udev/SW_TABLET_MODE/蓝牙键盘）+ papapad-mode.kdl 生成
     │   ├── niri.rs           # niri-ipc 事件流、窗口/工作区同步、暂存最小化、输出旋转
     │   ├── gesture.rs        # 触摸屏多点触控（五指捏合 Overview + 边缘滑出 Dock）
-    │   ├── vkbd.rs           # fcitx5 D-Bus 焦点监听 + wvkbd 横竖屏自动拉起/收起
+    │   ├── vkbd.rs           # fcitx5 焦点桥 + wvkbd 横竖屏自动拉起/收起（SIGUSR2 显、SIGUSR1 隐）
     │   ├── sensor.rs         # iio-sensor-proxy 重力感应
     │   ├── network.rs        # NetworkManager (zbus)
     │   ├── bluetooth.rs      # BlueZ (zbus)
     │   ├── battery.rs        # UPower + power-profiles-daemon (zbus)
     │   ├── audio.rs          # WirePlumber 音量/静音 + MPRIS 媒体状态
     │   ├── brightness.rs     # intel_backlight 亮度读写
+    │   ├── session.rs        # logind 电源/锁屏、PrepareForSleep、可选 awww 壁纸协同
     │   └── notifications.rs  # org.freedesktop.Notifications D-Bus 服务端
     └── ui/
         ├── mod.rs
@@ -254,6 +261,7 @@ css_hot_reload = true
 desktop_height = 30
 tablet_height = 34
 dynamic_island = true
+island_idle_hidden = false      # true = 空闲时完全隐藏灵动岛
 
 [dock]
 position = "bottom"            # "bottom" | "left" | "right" | "top"
@@ -269,6 +277,12 @@ enable_edge_swipe_dock = true
 auto_popup_in_tablet = true
 landscape_height = 280
 portrait_height = 340
+
+[wallpaper]
+enabled = false                 # true = 由 SessionController 调 awww 按主题换壁纸
+light = ""                      # 亮色壁纸路径
+dark = ""                       # 暗色壁纸路径
+transition = "fade"
 ```
 
 ---
@@ -276,6 +290,8 @@ portrait_height = 340
 ## 六、分阶段实施路线与验收标准（面向 DeepSeek 逐步落地）
 
 > 每一阶段完成后，均可直接替换掉对应的过渡组件，确保系统随时处于可日常使用的状态。
+>
+> ⚠ 开工前先通过 [system-foundation.md §八](system-foundation.md) 的 **Spike Gate**（wvkbd 信号、fcitx5 焦点桥插件、Overlay 叠放、运行时 KeyboardMode、kdl 候选校验、logind 背光）；未通过的项不得写成已验收能力。
 
 ### Phase 0：工程骨架与事件总线
 - 初始化 Cargo 工程（`gtk4`、`gtk4-layer-shell`、`tokio`、`niri-ipc`、`zbus`、`async-channel`、`serde`/`toml`、`notify`）。
@@ -298,7 +314,7 @@ portrait_height = 340
 ### Phase 3：触控手势引擎 + 快捷控制中心 + iPad 级虚拟键盘
 - 实现 `backend/gesture.rs`：识别**五指向内捏合**触发 `niri` Overview，识别 **Dock 停靠边缘向内滑**呼出平板 Dock，右上/左上边缘下滑展开控制/通知中心。
 - 实现 `ui/control_center.rs`：亮度/音量滑块、Wi-Fi/蓝牙/电源模式/旋转锁/双态切换/主题切换磁贴、电源会话条。
-- 实现 `backend/vkbd.rs`：监听 `fcitx5` 焦点状态，平板模式下点输入框自动弹出 `wvkbd-mobintl`、失焦自动收起，桌面模式不弹。
+- 实现 `backend/vkbd.rs`：通过 `papapad-fcitx-bridge` 插件提供的焦点状态，平板模式下点输入框自动显示 `wvkbd-mobintl`、失焦自动隐藏，桌面模式不弹（Spike V2 不通过时手动开关兜底）。
 - **验收**：拔掉键盘盖后，五指捏合顺畅进 Overview，底边上滑拉出 Dock，点浏览器地址栏自动弹虚拟键盘且能正常用 `fcitx5` 输入中文。
 
 ### Phase 4：原生通知系统与细节打磨（替换 `mako`）

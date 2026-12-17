@@ -3,6 +3,7 @@
 //! Phase 1 已接入：mode / sensor / brightness / audio+MPRIS / battery / network / bluetooth。
 //! 所有 I/O 都在此运行时里；GTK 线程只收发 AppEvent / AppCommand。
 
+pub mod apps;
 pub mod audio;
 pub mod battery;
 pub mod bluetooth;
@@ -10,6 +11,7 @@ pub mod brightness;
 pub mod mode;
 pub mod network;
 pub mod niri;
+pub mod niri_state;
 pub mod sensor;
 pub mod wallpaper;
 
@@ -64,6 +66,10 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
 
     let (audio_tx, audio_rx) = mpsc::channel(64);
     audio::spawn(events.clone(), audio_rx);
+
+    let (niri_tx, niri_rx) = mpsc::channel(32);
+    niri_state::spawn(events.clone(), niri_rx);
+    apps::spawn(events.clone());
 
     battery::spawn(events.clone());
     network::spawn(events.clone());
@@ -136,6 +142,21 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         .await
                     {
                         send_failure(&events, "MprisControl", &error).await;
+                    }
+                }
+                Some(command @ (AppCommand::FocusWindow { .. }
+                    | AppCommand::ToggleOverview
+                    | AppCommand::MinimizeWindow { .. }
+                    | AppCommand::RestoreWindow { .. })) => {
+                    if let Some(niri_command) = niri_state::to_niri_command(&command) {
+                        if let Err(error) = niri_tx.send(niri_command).await {
+                            send_failure(&events, "niri", &error).await;
+                        }
+                    }
+                }
+                Some(AppCommand::LaunchApp { desktop_id }) => {
+                    if let Err(error) = apps::launch(&desktop_id).await {
+                        send_failure(&events, "LaunchApp", &error).await;
                     }
                 }
                 None => {

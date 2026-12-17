@@ -181,6 +181,8 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 
 ### 组件 3、4、8–10：`SmartDock`、`StartMenu`、手势热区与确认弹窗
 
+> **[2026-12-17 用户反馈修订] 开始菜单不区分双态，始终全屏**（不再区分桌面紧凑浮窗 / 平板大图标网格）；Desktop 模式可以用更密集的网格（当前原型 6 列），Tablet 模式 4 列。Dock 仍随双态显示/隐藏。
+
 ![四边 Dock 变体、手势热区与模态框设计稿](mockups/05-dock-variants-and-gestures.svg)
 
 #### 1. `SmartDockSurface` 横纵自适应规则

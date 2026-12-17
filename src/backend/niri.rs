@@ -49,6 +49,11 @@ async fn send_request(request: Request) -> Result<niri_ipc::Response, String> {
     .map_err(|error| format!("niri 请求任务失败：{error}"))?
 }
 
+/// 发送一个 niri Action；失败返回可展示给用户的错误字符串。
+pub async fn perform_action(action: Action) -> Result<(), String> {
+    send_request(Request::Action(action)).await.map(|_| ())
+}
+
 /// 读取 niri 的 `ConfigLoaded` 结果。
 ///
 /// 先连上事件流并丢弃建立时的初始快照（它可能是上一次加载的旧结果），

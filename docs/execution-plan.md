@@ -143,8 +143,8 @@
 | M0 设计基线 | ✅ 已完成 | — | 2026-12-17 | commit `6a01a59`、`3e28956`，已推送 |
 | M1 Spike Gate | 🟡 进行中 | 2026-12-17 | — | V1/V5/V6 通过；V2/V3/V4 待做，见 `docs/spike-report.md` |
 | M2 Phase 0 | ✅ 已完成（提前于 M1 其余项） | 2026-12-17 | 2026-12-17 | `docs/acceptance/phase-0.md` + 4 张截图 + 运行日志 |
-| M3 Phase 1 | 🟡 真机验证中 | 2026-12-17 | — | `docs/acceptance/phase-1.md`（顶栏/OSD/Tablet 强制切换已验；硬件拔插与旋转待用户确认） |
-| M4 Phase 2 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-2.md` |
+| M3 Phase 1 | ✅ 核心验收通过 | 2026-12-17 | 2026-12-17 | `docs/acceptance/phase-1.md`：顶栏/OSD/双态/反折/旋转/input 组已验证；旋转动画与细节样式后置 |
+| M4 Phase 2 | 🟡 进行中 | 2026-12-17 | — | `docs/acceptance/phase-2.md`：Dock + 全屏开始菜单原型已运行，待点击交互验证；四边停靠/Backdrop/KeyboardMode 待补 |
 | M5 Phase 3 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-3.md` |
 | M6 Phase 4 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-4.md` |
 | M7 收尾 | ⬜ 未开始 | — | — | 待填 |

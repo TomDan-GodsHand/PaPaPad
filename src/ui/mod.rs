@@ -1,5 +1,8 @@
 //! UI 入口：Phase 1 起由 TopBarSurface 接管；后续 Phase 会在 ui/ 下加 Dock / 面板等。
 
+pub mod dock;
+pub mod metrics;
+pub mod start_menu;
 pub mod topbar;
 
 pub use topbar::present;

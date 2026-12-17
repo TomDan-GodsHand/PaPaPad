@@ -91,6 +91,14 @@ impl AppStore {
                 self.state.degraded.remove(*module);
                 DirtyFlags::RUNTIME
             }
+            AppEvent::NiriStateChanged(niri) => {
+                self.state.niri = niri.clone();
+                DirtyFlags::NIRI_WINDOWS
+            }
+            AppEvent::AppsUpdated(apps) => {
+                self.state.apps = apps.clone();
+                DirtyFlags::APPS
+            }
             AppEvent::CommandFailed { .. } => DirtyFlags::empty(),
         }
     }

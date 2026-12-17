@@ -20,6 +20,8 @@ use crate::core::state::{AppState, FormFactor, MprisTrackState};
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
+use crate::ui::dock::DockUi;
+use crate::ui::start_menu::StartMenuUi;
 
 pub fn present(
     app: &gtk::Application,
@@ -71,6 +73,15 @@ pub fn present(
     }
 
     let theme = ThemeManager::new(&display, style_path.clone());
+    let theme_class = resolve_theme_class(config.theme.scheme);
+    let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
+    let dock = DockUi::new(
+        app,
+        commands.clone(),
+        Rc::clone(&start_menu),
+        config,
+        theme_class,
+    );
 
     // ── 左簇：时钟 ────────────────────────────────────────────────────
     let clock_label = gtk::Label::new(Some(&clock_text()));
@@ -199,10 +210,17 @@ pub fn present(
         alert_active: Cell::new(false),
         last_form: Cell::new(None),
         commands: commands.clone(),
+        dock,
+        start_menu,
     });
 
     ui.refresh_status();
     ui.refresh_island();
+    let initial_state = ui.store.borrow().state().clone();
+    ui.dock.set_form(initial_state.form_factor);
+    ui.start_menu.set_form(initial_state.form_factor);
+    ui.dock.refresh(&initial_state);
+    ui.start_menu.update_apps(&initial_state.apps);
 
     // 时钟：每秒更新一次（只改文本；下一次刷新在整秒后）。
     {
@@ -225,6 +243,11 @@ pub fn present(
         }
         info!("事件通道关闭，TopBar 事件循环结束");
     });
+
+    // 无指针真机截图验证用：设置该环境变量时自动打开全屏开始菜单。
+    if std::env::var_os("PAPAPAD_SHOW_START_MENU").is_some() {
+        ui.start_menu.toggle();
+    }
 
     drop(ui);
 
@@ -260,6 +283,8 @@ struct TopBarUi {
     alert_active: Cell<bool>,
     last_form: Cell<Option<FormFactor>>,
     commands: Sender<AppCommand>,
+    dock: Rc<DockUi>,
+    start_menu: Rc<StartMenuUi>,
 }
 
 impl TopBarUi {
@@ -362,6 +387,15 @@ impl TopBarUi {
             AppEvent::SubsystemRecovered { module } => {
                 info!(module, "子系统恢复");
             }
+            AppEvent::NiriStateChanged(_) => {
+                let state = self.store.borrow().state().clone();
+                self.dock.refresh(&state);
+            }
+            AppEvent::AppsUpdated(_) => {
+                let state = self.store.borrow().state().clone();
+                self.start_menu.update_apps(&state.apps);
+                self.dock.refresh(&state);
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
                 let short: String = message.chars().take(48).collect();
@@ -381,6 +415,10 @@ impl TopBarUi {
         }
         self.refresh_status();
         self.refresh_island();
+        let state = self.store.borrow().state().clone();
+        self.dock.set_form(form);
+        self.start_menu.set_form(form);
+        self.dock.refresh(&state);
     }
 
     fn apply_contrast(&self, light_text: bool) {

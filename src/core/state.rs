@@ -158,6 +158,41 @@ pub enum MprisAction {
     Previous,
 }
 
+/// niri 当前工作区（Dock 指示用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NiriWorkspace {
+    pub id: u64,
+    pub idx: u8,
+    pub name: Option<String>,
+    pub is_focused: bool,
+}
+
+/// niri 窗口的最小镜像（Dock 用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NiriWindow {
+    pub id: u64,
+    pub title: String,
+    pub app_id: String,
+    pub workspace_id: Option<u64>,
+    pub is_focused: bool,
+    pub is_minimized: bool,
+    pub pos_in_layout: Option<(usize, usize)>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NiriState {
+    pub workspaces: Vec<NiriWorkspace>,
+    pub windows: Vec<NiriWindow>,
+}
+
+/// `.desktop` 扫描结果（开始菜单用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppEntry {
+    pub desktop_id: String,
+    pub name: String,
+    pub exec: String,
+}
+
 bitflags! {
     /// UI 侧按需同步的脏位。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +235,8 @@ pub struct AppState {
     pub degraded: BTreeMap<String, String>,
     /// 顶栏文字是否应使用浅色（true = 白字，适合深色背景）。
     pub use_light_text: bool,
+    pub niri: NiriState,
+    pub apps: Vec<AppEntry>,
 }
 
 impl AppState {
@@ -220,6 +257,8 @@ impl AppState {
             rotation_locked: false,
             degraded: BTreeMap::new(),
             use_light_text: true,
+            niri: NiriState::default(),
+            apps: Vec::new(),
         }
     }
 }

@@ -3,8 +3,8 @@
 //! 完整词表见 docs/component-architecture.md §三；这里是 Phase 0 / Phase 1 使用的子集。
 
 use crate::core::state::{
-    BatteryState, BluetoothState, FormFactor, ModePolicy, MprisAction, MprisTrackState,
-    ScreenOrientation, WifiState,
+    AppEntry, BatteryState, BluetoothState, FormFactor, ModePolicy, MprisAction, MprisTrackState,
+    NiriState, ScreenOrientation, WifiState,
 };
 
 /// 后台发往 GTK 主线程的事件。
@@ -49,6 +49,10 @@ pub enum AppEvent {
     WallpaperContrastChanged {
         light_text: bool,
     },
+    /// niri 工作区/窗口镜像的完整快照。
+    NiriStateChanged(NiriState),
+    /// `.desktop` 扫描后的应用列表。
+    AppsUpdated(Vec<AppEntry>),
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {
@@ -80,4 +84,9 @@ pub enum AppCommand {
     AdjustVolume { delta: i32 },
     ToggleMute,
     MprisControl(MprisAction),
+    FocusWindow { id: u64 },
+    ToggleOverview,
+    MinimizeWindow { id: u64 },
+    RestoreWindow { id: u64 },
+    LaunchApp { desktop_id: String },
 }

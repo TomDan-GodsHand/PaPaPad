@@ -50,10 +50,9 @@
 
 ## 5. 待真机人工确认 / 已知限制
 
-- **`input` 组**：尚未加入 `tomdan`，因此 `SW_TABLET_MODE` 读不到（降级 ⚠）。
-  需要执行 `sudo usermod -aG input tomdan` 并重新进入 niri 会话，才能验证「反折 Type Cover」的 SW 开关路径；当前未加组时仍可通过**拔出/插回 Type Cover** 触发 udev 枚举路径。
+- **`input` 组**：已加入 `tomdan` 并完成完整重启验证（见 §7）。
 - **硬件双态切换**：Auto 策略下拔掉 Type Cover → Tablet、插回 → Desktop 的完整用户操作尚未验证（单测覆盖判定规则；ForceTablet + kdl 热重载已在真机验证）。验证点：灵动岛提示、顶栏高度切换、模式标签、`papapad-mode.kdl`、新窗口标题栏/列宽。
-- **重力旋转**：只验证了 `ClaimAccelerometer` 成功与 `normal` 读取；真实倾斜/旋转后的 niri 输出旋转与 400ms 防抖尚未用硬件动作验证。
+- **重力旋转**：已修复并在真机验证，见 §7。
 - **MPRIS 媒体胶囊**：已实现 playerctl 轮询与 Unit Test；真实播放器（Firefox/音乐）尚未验证，暂停/播放切换与无播放器空态未实测。
 - **IslandCard**：点击灵动岛暂未展开卡片（Phase 1 规划项，标为后续补齐）；`WindowActionPopover` 等随 Phase 2/3。
 - **V2/V3/V4 Spike**：仍未完成（见 [spike-report.md](../spike-report.md)）。
@@ -88,3 +87,39 @@
 ![浅色壁纸自动黑字](phase-1-light-wallpaper-contrast.png)
 
 验证：`cargo test` 21 passed / 0 failed；`cargo build` 无 warning；`壁纸对比度更新 light_text=true/false` 已由真机日志确认。
+
+## 7. 旋转修复与最终真机验证（2026-12-17）
+
+### 7.1 根因
+
+旧版 `sensor.rs` 用 `busctl call ... ClaimAccelerometer` 申请传感器。`busctl` 是短命进程，调用返回就退出；iio-sensor-proxy 发现该 D-Bus client 消失后执行 `client_release` → `driver_set_polling(false)`，因此只发出初始一帧，`AccelerometerOrientation` 永远停在 `normal`。
+
+采样器证实了这一点：旋转时原始 `in_accel_x/y_raw` 已经转满一圈（x：-1,006,357 … 967,531；y：-950,379 … 1,062,072），D-Bus 的 `AccelerometerOrientation` 却仍是 `normal`；`AccelerometerTilt` 在停止轮询后也冻结。这不是硬件没数据，而是 Claim 生命周期问题。
+
+### 7.2 修复
+
+- `sensor.rs` 改用 zbus 6.6 的 `Connection::system()` 建立系统总线连接，并在 Claim 期间**一直持有同一连接**；方向读取用该连接上的 `Proxy::get_property`；释放时调用 `ReleaseAccelerometer` 再丢弃连接（也可由 client 消失自然释放）。
+- `Cargo.toml` 开启 zbus 的 `proxy` feature。
+- `mode.rs`：Type Cover 拔掉后没有 Tablet Mode Switch 设备属于正常，只是 `tablet_switch = None`（由 udev 键盘信号决定形态），不再反复上报 `mode-evdev` 降级 toast；只有设备存在但打不开（例如权限不足）才降级。
+
+### 7.3 实测结果
+
+重启后 `已 ClaimAccelerometer` 只出现一次（连接保持）。用户旋转设备时应用日志：
+
+```text
+09:14:15.164 niri 输出方向已更新 orientation=Rotate90
+09:14:17.914 niri 输出方向已更新 orientation=Rotate180
+09:14:21.413 niri 输出方向已更新 orientation=Rotate270
+09:14:24.913 niri 输出方向已更新 orientation=Normal
+09:14:26.913 niri 输出方向已更新 orientation=Rotate270
+09:14:27.664 niri 输出方向已更新 orientation=Normal
+```
+
+同时 `niri msg --json outputs` 的 `eDP-1` transform 随之变化并最终回到 `Normal`。采样文件里已出现四种朝向（`normal` / `left-up` / `bottom-up` / `right-up`），摘录：[phase-1-rotation-sampler.log](phase-1-rotation-sampler.log)。
+
+其他真机结果：
+
+- **反折 Type Cover（SW_TABLET_MODE）**：能读 `true` 并激活 Tablet；需保持超过 300ms 防抖才会提交。拔掉/插回 Type Cover 走 udev 路径也自动切换（已多次实测）。
+- **`input` 组**：加组后直接重登 niri 仍不够——niri 由 `systemd --user`（早于加组启动）拉起；需要完整重启。重启后 niri 与 PaPaPad 的 `Groups` 均包含 `992(input)`，`SW_TABLET_MODE` 可读，`mode-evdev` 不再降级。
+- **恢复 Auto**：删除临时 ForceTablet 配置后，以 Auto/Desktop 重启，日志显示 `snapshot=RawSignals { tablet_switch: Some(false), type_cover_present: true, ... }`、无 `mode-evdev` 降级（[phase-1-auto-restore.log](phase-1-auto-restore.log)）。
+- **旋转动画**：当前 niri `set_output_transform` 是即时切换，没有过渡动画；旋转动画（淡入/遮罩等）列为后续视觉细化项，不影响最简可用。当前输出是「先转正显示，再统一做动效」。

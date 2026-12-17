@@ -75,6 +75,9 @@ async fn run(
             raw.lock().expect("mode raw poisoned").tablet_switch = Some(value);
             info!(tablet_switch = value, "ModeEngine 初始 SW_TABLET_MODE");
         }
+        Ok(Err(error)) if tablet_switch_absent(&error) => {
+            info!("未检测到 SW_TABLET_MODE 设备（Type Cover 未连接），仅用 udev 键盘信号");
+        }
         Ok(Err(error)) => {
             warn!(%error, "无法读取 SW_TABLET_MODE（可加入 input 组后重启）；暂用 udev 键盘信号");
         }
@@ -451,9 +454,26 @@ fn spawn_evdev_switch(
                         let _ = notify.send(());
                     }
                     Err(error) => {
-                        if !degraded {
+                        if tablet_switch_absent(&error) {
+                            // Type Cover 拔掉后没有 switch 设备是正常状态，不是权限降级；
+                            // 清空开关并让 udev 键盘信号单独决定形态，避免每 5 秒弹降级 toast。
+                            if degraded {
+                                degraded = false;
+                                let _ = events.try_send(AppEvent::SubsystemRecovered {
+                                    module: "mode-evdev",
+                                });
+                            }
+                            let changed = {
+                                let mut snapshot = raw.lock().expect("mode raw poisoned");
+                                snapshot.tablet_switch.take().is_some()
+                            };
+                            if changed {
+                                let _ = notify.send(());
+                                info!("SW_TABLET_MODE 设备已不存在（Type Cover 未连接）");
+                            }
+                        } else if !degraded {
                             degraded = true;
-                            warn!(%error, "无法读取 SW_TABLET_MODE（用户需加入 input 组）");
+                            warn!(%error, "无法读取 SW_TABLET_MODE（请检查 input 组权限）");
                             let _ = events.try_send(AppEvent::SubsystemDegraded {
                                 module: "mode-evdev",
                                 reason: error,
@@ -465,6 +485,12 @@ fn spawn_evdev_switch(
             }
         })
         .ok();
+}
+
+/// 设备缺失时（例如 Type Cover 已拔掉）不是降级错误，不应反复提示用户。
+fn tablet_switch_absent(error: &str) -> bool {
+    error.contains("未找到名为 Tablet Mode Switch 的输入设备")
+        || error.contains("没有可用的 SW_TABLET_MODE 设备")
 }
 
 fn niri_config_dir() -> Option<PathBuf> {

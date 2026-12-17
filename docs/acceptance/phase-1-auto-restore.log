@@ -1,0 +1,19 @@
+[2m2026-12-17T09:15:39.165183Z[0m [32m INFO[0m 未找到配置文件，使用默认配置 [3mpath[0m[2m=[0m/home/tomdan/.config/papapad/config.toml
+[2m2026-12-17T09:15:39.165208Z[0m [32m INFO[0m 配置摘要 [3mpolicy[0m[2m=[0mAuto [3mrestore_landscape[0m[2m=[0mtrue [3mscheme[0m[2m=[0mAuto [3mcss_hot_reload[0m[2m=[0mtrue [3mtopbar_desktop[0m[2m=[0m30 [3mtopbar_tablet[0m[2m=[0m34 [3mdynamic_island[0m[2m=[0mtrue [3misland_idle_hidden[0m[2m=[0mfalse [3mdock[0m[2m=[0m"底部" [3mdock_scope[0m[2m=[0m"当前工作区" [3mpinned_apps[0m[2m=[0m4 [3mtablet_edge_threshold_px[0m[2m=[0m16 [3mfive_finger_overview[0m[2m=[0mtrue [3medge_swipe_dock[0m[2m=[0mtrue [3mvkbd_auto_popup[0m[2m=[0mtrue [3mvkbd_landscape[0m[2m=[0m280 [3mvkbd_portrait[0m[2m=[0m340 [3mwallpaper_enabled[0m[2m=[0mfalse [3mwallpaper_light[0m[2m=[0m [3mwallpaper_dark[0m[2m=[0m [3mwallpaper_transition[0m[2m=[0mfade
+[2m2026-12-17T09:15:39.165521Z[0m [32m INFO[0m CSS 热重载监听已启动 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+
+(papapad:28515): Gtk-WARNING **: 17:15:39.165: Locale not supported by C library.
+	Using the fallback 'C' locale.
+[2m2026-12-17T09:15:39.165894Z[0m [32m INFO[0m 后台事件总线已启动 [3mpid[0m[2m=[0m28515
+[2m2026-12-17T09:15:39.166012Z[0m [32m INFO[0m OrientationEngine 已启动 [3mform[0m[2m=[0mDesktop
+[2m2026-12-17T09:15:39.169149Z[0m [32m INFO[0m 壁纸对比度更新 [3mlight_text[0m[2m=[0mtrue
+[2m2026-12-17T09:15:39.192543Z[0m [32m INFO[0m ModeEngine 初始键盘枚举完成 [3mtype_cover[0m[2m=[0mtrue [3mexternal_keyboard_count[0m[2m=[0m0
+[2m2026-12-17T09:15:39.198579Z[0m [32m INFO[0m Wayland layer-shell TopBar 已启用（namespace=papapad-topbar）
+[2m2026-12-17T09:15:39.198807Z[0m [32m INFO[0m 初始样式已加载 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T09:15:39.229313Z[0m [32m INFO[0m PaPaPad Phase 1 TopBar 已显示 [3mlayer_shell[0m[2m=[0mtrue [3mheight[0m[2m=[0m30 [3mstyle[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T09:15:39.229402Z[0m [32m INFO[0m TopBar 收到 BackendReady [3mpid[0m[2m=[0m28515
+[2m2026-12-17T09:15:39.229469Z[0m [32m INFO[0m 收到 RequestStatus，回报运行状态 [3muptime_secs[0m[2m=[0m0
+[2m2026-12-17T09:15:39.270119Z[0m [32m INFO[0m ModeEngine 初始 SW_TABLET_MODE [3mtablet_switch[0m[2m=[0mfalse
+[2m2026-12-17T09:15:39.287135Z[0m [32m INFO[0m FormFactorEngine 提交有效形态 [3mcandidate[0m[2m=[0mDesktop [3mpolicy[0m[2m=[0mAuto [3msnapshot[0m[2m=[0mRawSignals { tablet_switch: Some(false), type_cover_present: true, external_keyboard_count: 0 }
+[2m2026-12-17T09:15:39.287205Z[0m [32m INFO[0m OrientationEngine 收到 FormFactor 变化 [3mform[0m[2m=[0mDesktop
+[2m2026-12-17T09:15:39.326399Z[0m [32m INFO[0m 已打开 SW_TABLET_MODE 设备 [3mtablet_switch[0m[2m=[0mfalse

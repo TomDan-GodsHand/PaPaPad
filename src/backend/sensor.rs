@@ -1,4 +1,4 @@
-//! OrientationEngine：iio-sensor-proxy（busctl CLI 封装）+ niri 输出方向。
+//! OrientationEngine：iio-sensor-proxy（zbus 持久 Claim 连接）+ niri 输出方向。
 //!
 //! 只有 `FormFactor::Tablet` 且未锁旋转时才 ClaimAccelerometer 并响应方向；
 //! Desktop 释放传感器并按配置恢复 normal 横屏；状态由本模块持有并广播。
@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use niri_ipc::Transform;
-use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tracing::{info, warn};
@@ -35,6 +34,10 @@ pub fn spawn(
         let mut form = *ff_rx.borrow();
         let mut locked = false;
         let mut claimed = false;
+        // Claim 必须绑定在一个**持续存活**的 D-Bus 连接上。此前用 `busctl call`
+        // 每次新建连接，busctl 一退出 iio-sensor-proxy 就认为 client 消失并停止轮询，
+        // 导致 orientation 永远停在初始值 normal。现在持有 Connection 直到释放。
+        let mut connection: Option<zbus::Connection> = None;
         let mut orientation = ScreenOrientation::Normal;
         let mut pending: Option<(ScreenOrientation, Instant)> = None;
         let mut degraded = false;
@@ -57,8 +60,9 @@ pub fn spawn(
                     info!(?form, "OrientationEngine 收到 FormFactor 变化");
                     if form == FormFactor::Desktop {
                         if claimed {
-                            release_accelerometer().await;
+                            release_accelerometer(&connection).await;
                             claimed = false;
+                            connection = None;
                         }
                         if restore_portrait_on_desktop && orientation != ScreenOrientation::Normal {
                             match niri::set_output_transform(OUTPUT_NAME, Transform::Normal).await {
@@ -82,8 +86,9 @@ pub fn spawn(
                         Some(SensorCommand::SetRotationLock { locked: next }) => {
                             locked = next;
                             if locked && claimed {
-                                release_accelerometer().await;
+                                release_accelerometer(&connection).await;
                                 claimed = false;
+                                connection = None;
                             }
                             pending = None;
                             let _ = events.send(AppEvent::OrientationChanged {
@@ -101,7 +106,8 @@ pub fn spawn(
                     if want_claimed != claimed && Instant::now() >= next_claim_attempt {
                         if want_claimed {
                             match claim_accelerometer().await {
-                                Ok(()) => {
+                                Ok(new_connection) => {
+                                    connection = Some(new_connection);
                                     claimed = true;
                                     info!("已 ClaimAccelerometer");
                                     if degraded {
@@ -119,13 +125,14 @@ pub fn spawn(
                                 }
                             }
                         } else {
-                            release_accelerometer().await;
+                            release_accelerometer(&connection).await;
                             claimed = false;
+                            connection = None;
                         }
                     }
 
                     if claimed {
-                        match read_orientation().await {
+                        match read_orientation(connection.as_ref()).await {
                             Ok(Some(reading)) => {
                                 if reading != orientation {
                                     match pending {
@@ -183,62 +190,58 @@ fn niri_transform(orientation: ScreenOrientation) -> Transform {
     }
 }
 
-async fn busctl(args: &[&str]) -> Result<String, String> {
-    let output = Command::new("busctl")
-        .args(args)
-        .output()
+const SENSOR_SERVICE: &str = "net.hadess.SensorProxy";
+const SENSOR_PATH: &str = "/net/hadess/SensorProxy";
+const SENSOR_INTERFACE: &str = "net.hadess.SensorProxy";
+
+async fn claim_accelerometer() -> Result<zbus::Connection, String> {
+    let connection = zbus::Connection::system()
         .await
-        .map_err(|error| format!("执行 busctl 失败：{error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "busctl 返回错误：{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .map_err(|error| format!("连接系统 D-Bus 失败：{error}"))?;
+    connection
+        .call_method(
+            Some(SENSOR_SERVICE),
+            SENSOR_PATH,
+            Some(SENSOR_INTERFACE),
+            "ClaimAccelerometer",
+            &(),
+        )
+        .await
+        .map_err(|error| format!("ClaimAccelerometer 失败：{error}"))?;
+    Ok(connection)
 }
 
-async fn claim_accelerometer() -> Result<(), String> {
-    busctl(&[
-        "call",
-        "net.hadess.SensorProxy",
-        "/net/hadess/SensorProxy",
-        "net.hadess.SensorProxy",
-        "ClaimAccelerometer",
-    ])
-    .await
-    .map(|_| ())
-}
-
-async fn release_accelerometer() {
-    // 释放失败不影响主流程；下次进入平板模式会重新 claim。
-    if let Err(error) = busctl(&[
-        "call",
-        "net.hadess.SensorProxy",
-        "/net/hadess/SensorProxy",
-        "net.hadess.SensorProxy",
-        "ReleaseAccelerometer",
-    ])
-    .await
+async fn release_accelerometer(connection: &Option<zbus::Connection>) {
+    let Some(connection) = connection else {
+        return;
+    };
+    // 释放失败不影响主流程；连接随后丢弃，iio-sensor-proxy 也会按 client 消失处理。
+    if let Err(error) = connection
+        .call_method(
+            Some(SENSOR_SERVICE),
+            SENSOR_PATH,
+            Some(SENSOR_INTERFACE),
+            "ReleaseAccelerometer",
+            &(),
+        )
+        .await
     {
         warn!(%error, "ReleaseAccelerometer 失败");
     }
 }
 
-async fn read_orientation() -> Result<Option<ScreenOrientation>, String> {
-    let text = busctl(&[
-        "get-property",
-        "net.hadess.SensorProxy",
-        "/net/hadess/SensorProxy",
-        "net.hadess.SensorProxy",
-        "AccelerometerOrientation",
-    ])
-    .await?;
-    let raw = text
-        .split('"')
-        .nth(1)
-        .ok_or_else(|| format!("无法解析 AccelerometerOrientation 输出：{text}"))?;
-    Ok(ScreenOrientation::from_iio(raw))
+async fn read_orientation(
+    connection: Option<&zbus::Connection>,
+) -> Result<Option<ScreenOrientation>, String> {
+    let connection = connection.ok_or_else(|| "尚未持有加速计 D-Bus 连接".to_string())?;
+    let proxy = zbus::Proxy::new(connection, SENSOR_SERVICE, SENSOR_PATH, SENSOR_INTERFACE)
+        .await
+        .map_err(|error| format!("创建传感器代理失败：{error}"))?;
+    let raw: String = proxy
+        .get_property("AccelerometerOrientation")
+        .await
+        .map_err(|error| format!("读取 AccelerometerOrientation 失败：{error}"))?;
+    Ok(ScreenOrientation::from_iio(&raw))
 }
 
 #[cfg(test)]

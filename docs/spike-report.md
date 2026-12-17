@@ -68,6 +68,11 @@
 - `brightnessctl -d intel_backlight set 60%` 以 tomdan 运行 → `Failed to set brightness: Operation not permitted`；它不能当无条件兜底。
 - **实现选择**：BrightnessAdapter 写亮度时先尝试 `/session/auto`，失败则枚举 `loginctl list-sessions` 中 seat0、active、wayland 的会话并构造其 logind 对象路径；再失败才回退 brightnessctl。由 niri `spawn` 拉起的 PaPaPad 属于 seat 会话，`/session/auto` 可用；从 SSH 直接启动的调试进程不属于 seat 会话（传感器 `ClaimAccelerometer` 也会被拒绝），因此真机测试必须用 niri spawn/自启方式。
 
+### 旋转补充（同日实测）
+
+- `ClaimAccelerometer` 必须绑定在**持续存活**的 D-Bus 连接上。用 `busctl call` 获取 Claim 时，busctl 进程退出后 iio-sensor-proxy 会立即按 client vanished 停止轮询，导致 `AccelerometerOrientation` 永远停在 `normal`；原始加速度计读数仍在变化。
+- 修复为 zbus 持久连接持有 Claim 后，真机旋转日志依次更新 `Rotate90 → Rotate180 → Rotate270 → Normal`，`niri msg outputs` 的 transform 同步变化。证据见 `docs/acceptance/phase-1.md` §7。
+
 ## 提醒 / 未解决的阻塞
 
 - `tomdan` 当前不在 `input` 组（`uid=1000(tomdan) gid=1000(tomdan) 组=...983(video),998(wheel)`），`/dev/input/event19` 打不开，`SW_TABLET_MODE` 读不到；需要 `sudo usermod -aG input tomdan` 并重新进入 niri 会话。当前 udev 键盘枚举路径仍可用于「Type Cover 拔插」。

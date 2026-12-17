@@ -1,0 +1,56 @@
+# AGENTS.md
+
+## 项目概览
+
+**PaPaPad（帕帕平板）** 是专为 Surface Pro 7+（Arch Linux + `linux-surface` + `niri`）打造的**双态自适应原生桌面外壳（Desktop Shell & System UI）**。
+
+核心设计真相源见 [docs/design.md](docs/design.md)，硬件安装实测见 [docs/install.md](docs/install.md)。
+
+技术栈：**Rust (edition 2024)** + **`gtk4-rs`** + **`gtk4-layer-shell`** + **`tokio`** + **`niri-ipc`** + **`zbus`** + 独立 CSS 热重载。
+
+---
+
+## 核心产品基调（开发任何模块前必须遵守）
+
+1. **全局双态变量（`FormFactor::Desktop | FormFactor::Tablet`）**：
+   - 全系统共享唯一的双态状态（支持 `Auto` 自动感知键盘插拔 / `SW_TABLET_MODE` / 蓝牙键盘，以及手动锁定）。
+   - 根节点 CSS 动态挂载 `.mode-desktop` / `.mode-tablet`。
+   - **标题栏双态联动**：桌面模式显示应用原生标题栏（去掉 `prefer-no-csd`，默认 `0.5` 列宽）；平板模式隐藏标题栏（开启 `prefer-no-csd`，默认 `1.0` 列宽），通过生成 `~/.config/niri/papapad-mode.kdl` 并调用 `niri-ipc` 热重载实现。
+2. **中性磨砂玻璃视觉语言**：
+   - 类似 Windows 11 Mica / iPadOS 半透明毛玻璃，支持亮/暗双色自动或手动切换。
+   - 所有颜色、圆角、尺寸间距必须定义在独立 CSS 文件（`style/main.css`）中并支持热重载，禁止在 Rust 代码里硬编码颜色值。
+3. **外壳布局架构**：
+   - **顶部极细常驻状态栏 + 中央灵动岛（Dynamic Island）**：承载时间、系统状态、OSD（音量/亮度/双态切换）、MPRIS 媒体卡片与通知横幅。
+   - **独立可自定义停靠位置（上/下/左/右）的 Dock**：桌面模式常驻（设置 `exclusive_zone`）；平板模式缩出屏幕外（`exclusive_zone = 0`），通过停靠边缘向内滑动手势呼出。
+   - **懂 `niri` 的窗口模型**：Dock 窗口区严格按 `niri` 当前工作区从左到右的列顺序排列；由于 `niri` 无原生最小化，通过专用暂存工作区（`papapad-minimized`）模拟最小化与恢复。
+4. **平板核心交互**：
+   - **五指向内捏合**触发 `niri` `ToggleOverview`。
+   - **iPad 级虚拟键盘**：平板模式下输入框获焦自动弹出、失焦自动收起；桌面模式绝不自动弹出。
+
+---
+
+## 关键架构约束与 Wayland / `niri` 避坑（严禁违反）
+
+1. **GTK4 主线程与 `tokio` 严格隔离**：
+   - 所有 GTK4 / `gtk4-layer-shell` 控件操作**必须在 GLib 主线程执行**。
+   - 所有阻塞/异步 I/O（`niri-ipc`、`zbus`、`evdev`/`udev`、子进程调用）运行在独立 `tokio` 运行时线程中。
+   - 线程间仅通过单向通道通信：`async_channel::Sender<AppEvent>`（后台 → UI）与 `tokio::sync::mpsc::Sender<AppCommand>`（UI → 后台）。禁止在 GTK4 回调中执行阻塞调用。
+2. **禁止与 `fcitx5` 抢占 `input-method-v2`**：
+   - Wayland 单 seat 仅允许一个 `input-method-v2` 客户端，`fcitx5` 已占用该协议用于中文输入。
+   - 自动弹出虚拟键盘必须通过 `zbus` 监听 `fcitx5` 焦点/输入上下文信号来驱动 `wvkbd-mobintl`（或后续抽象实现），严禁再引入另一个抢占 `input-method-v2` 的守护进程。
+3. **复用成熟系统守护进程，不重复造轮子**：
+   - 网络（`NetworkManager`）、蓝牙（`BlueZ`）、音频（`PipeWire`/`WirePlumber`）、电量（`UPower`）、电源模式（`power-profiles-daemon`）、重力感应（`iio-sensor-proxy`）、背光（`intel_backlight`）一律通过 D-Bus (`zbus`) 或轻量 CLI 封装。
+   - 壁纸守护进程在当前 Arch 源中已更名为 **`awww` / `awww-daemon`**（非旧名 `swww`）。
+4. **触摸屏手势权限与容错**：
+   - 若读取 `/dev/input/event*` 需用户加入 `input` 组；设备缺失或权限不足时必须优雅降级（记录警告日志，不得 panic 导致整个 Shell 崩溃）。
+5. **优雅降级与单进程稳定性**：
+   - 任何一个后端（如蓝牙关闭、`iio-sensor-proxy` 未启动、`niri` 重连）出错时，必须自动重连或降级显示，严禁 `unwrap()` 导致桌面外壳闪退。
+
+---
+
+## 开发节奏与验收原则
+
+严格按 [docs/design.md](docs/design.md) 中的 **Phase 0 → Phase 4** 顺序推进：
+- 每个 Phase 完成后必须满足对应验收标准，且保证 `cargo check` / `cargo test` 通过。
+- 修改 `niri` 相关配置生成逻辑时，优先使用 `niri validate` 校验生成结果。
+- 本仓库当前位于 Windows 同步开发目录，Linux 真机编译与图形验证在 Surface Pro 7+（Arch Linux + `niri 26.04`）上进行。

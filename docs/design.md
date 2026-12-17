@@ -1,0 +1,302 @@
+# PaPaPad 产品设计与技术架构规格书
+
+> 本文档是 **PaPaPad（帕帕平板）** 的核心产品设计真相源，面向 Surface Pro 7+（Arch Linux + `niri` + Rust / GTK4 Layer Shell），用于指导后续分阶段开发与模块演进。
+
+---
+
+## 一、产品定位与核心基调
+
+`PaPaPad` 是专为 **Surface Pro 7+ 二合一平板**打造的原生桌面外壳与系统交互层（Desktop Shell & System UI）。
+
+### 核心设计原则
+1. **全局双态自适应（Global Form-Factor）**：整个系统维护统一的全局形态变量 `FormFactor`（`Desktop` / `Tablet`），像现代二合一系统一样根据键盘连接/平板姿态自动识别并实时广播，所有 UI 组件、窗口规则、手势与虚拟键盘行为统一响应。
+2. **顺应 `niri` 基因，而非硬搬 Windows**：借鉴 Windows 任务栏/开始菜单的直观心智与 iPadOS/Android 的平板交互，但底层深度贴合 `niri` 的 **纵向动态工作区 + 横向无限滚动列 + 原生 Overview** 空间模型。
+3. **中性磨砂玻璃视觉语言**：采用类似 Windows 11 Mica / iPadOS 的半透明磨砂玻璃质感，支持亮色 / 暗色双主题自动或手动切换，所有视觉样式通过独立 CSS 热重载。
+4. **单进程、事件驱动、极低占用**：后台守护全部复用成熟 Linux 服务（`NetworkManager`、`PipeWire/WirePlumber`、`BlueZ`、`UPower`、`iio-sensor-proxy`、`power-profiles-daemon`、`fcitx5`），前台外壳与平板联动收敛进单个 Rust 进程。
+
+---
+
+## 二、视觉与设计系统（中性磨砂玻璃）
+
+### 1. 色彩与材质 Token（独立 CSS 变量，支持热重载）
+
+| 语义 | 亮色模式（Light） | 暗色模式（Dark） | 用途 |
+|---|---|---|---|
+| **Surface Glass** | `rgba(248, 250, 252, 0.78)` | `rgba(22, 25, 32, 0.78)` | 状态栏、Dock、控制中心、浮窗底色 |
+| **Card Glass** | `rgba(255, 255, 255, 0.65)` | `rgba(38, 42, 52, 0.68)` | 内部卡片、滑块轨道、快捷磁贴 |
+| **Border Hairline** | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.12)` | 1px 细腻玻璃描边 |
+| **Text Primary** | `#0F172A` | `#F8FAFC` | 主标题、时间、当前状态 |
+| **Text Secondary** | `#475569` | `#94A3B8` | 副标题、非活动工作区、辅助信息 |
+| **Accent Active** | `#3B82F6`（克制中性蓝） | `#60A5FA` | 激活状态、开关开启、滑块进度 |
+| **Semantic Success** | `#10B981` | `#34D399` | 充电中、已连接 |
+| **Semantic Warning** | `#F59E0B` | `#FBBF24` | 低电量警告（≤25%） |
+| **Semantic Danger** | `#E11D48` | `#FB7185` | 极低电量（≤12%）、关闭/关机确认 |
+
+### 2. 圆角、字体与动效规范
+- **字体**：中文 `Noto Sans CJK SC`，等宽/图标 `CaskaydiaCove Nerd Font Propo` + `Noto Color Emoji`。
+- **圆角**：状态栏胶囊/灵动岛 `999px`（全圆角）；悬浮 Dock `18px`；控制中心/开始菜单面板 `20px`；内部磁贴 `12px`。
+- **动效**：轻快阻尼过渡（`150ms–220ms cubic-bezier(0.2, 0.8, 0.2, 1)`），包括 Dock 滑入/滑出、灵动岛胶囊展开/收起、OSD 淡入淡出。
+- **CSS 模式类**：根节点根据全局双态自动挂载 `.mode-desktop` 或 `.mode-tablet`，CSS 可直接按模式切换热区尺寸与间距。
+
+---
+
+## 三、核心机制：全局双态引擎（Form-Factor Engine）
+
+### 1. 状态模型
+```rust
+pub enum ModePolicy {
+    Auto,          // 自动识别（默认）
+    ForceDesktop,  // 手动锁定桌面模式
+    ForceTablet,   // 手动锁定平板模式
+}
+
+pub enum FormFactor {
+    Desktop,
+    Tablet,
+}
+```
+
+### 2. 自动识别优先级（`ModePolicy::Auto`）
+1. **硬件开关 / Type Cover 检测**：通过 `udev` / `evdev` 监听 `SW_TABLET_MODE` 开关事件，以及 Surface Type Cover 键盘设备的连接/断开。
+2. **外接/蓝牙键盘检测**：通过 `udev` / `BlueZ` 检测外接 USB 或蓝牙键盘接入（接入视为 `Desktop`，断开且无 Type Cover 时切回 `Tablet`）。
+3. **防抖处理**：状态变化做 `300ms` 防抖，避免翻折键盘盖瞬间频繁抖动。
+4. **切换反馈**：形态发生实际变化时，通过顶部**灵动岛**弹出简短胶囊提示（如「已切换至平板模式」/「已切换至桌面模式」）。
+
+### 3. 双态全局行为对照表
+
+| 维度 | 桌面模式（`Desktop`） | 平板模式（`Tablet`） |
+|---|---|---|
+| **窗口标题栏（CSD）** | **显示**（移除 `prefer-no-csd`，鼠标点关闭/最大化/拖拽更顺手） | **隐藏**（启用 `prefer-no-csd`，把 3:2 屏幕全部让给内容） |
+| **`niri` 默认列宽** | `proportion 0.5`（方便双窗对比/开发） | `proportion 1.0`（单应用满宽沉浸体验） |
+| **顶部状态栏** | 常驻，紧凑高度（`28–30px`） | 常驻，极细高度（`32–34px`），支持下拉手势 |
+| **可自定义位置 Dock** | **常驻显示**，预留 `exclusive_zone` 不遮挡窗口 | **缩回屏幕外**（`exclusive_zone = 0`），从停靠边缘向内滑呼出，操作后自动缩回（可选图钉锁定） |
+| **开始菜单（Launcher）** | 贴近开始按钮弹出紧凑搜索浮窗（键鼠优先） | 居中大图标网格抽屉（手指点选优先） |
+| **屏幕重力旋转** | 默认锁定横屏（避免敲代码误转） | 自动开启重力感应旋转（受控于旋转锁） |
+| **虚拟键盘** | **永不自动弹出** | iPad 体验：点输入框自动弹出、失焦自动收起、支持手动收起 |
+| **多指触控手势** | 保留基础手势，不干扰键鼠 | 全面开启（五指捏合进 Overview、边缘滑呼出 Dock 等） |
+
+### 4. `niri` 标题栏与列宽双态联动实现
+`~/.config/niri/config.kdl` 通过 `include "papapad-mode.kdl"` 引入动态模式文件。`PaPaPad` 切换 `FormFactor` 时覆写 `~/.config/niri/papapad-mode.kdl` 并通过 `niri-ipc` 触发配置热重载：
+- **Desktop 模式生成内容**：不写 `prefer-no-csd`，设置 `layout { default-column-width { proportion 0.5; } }`。
+- **Tablet 模式生成内容**：写入 `prefer-no-csd`，设置 `layout { default-column-width { proportion 1.0; } }`。
+
+> [!NOTE]
+> 部分桌面应用只在启动时协商一次 `xdg-decoration`（CSD），对已打开的窗口可能不会立即显隐标题栏；平板模式下仍可通过 Dock 窗口操作气泡、Overview 和手势完整控制任意窗口。
+
+---
+
+## 四、模块架构与功能规格
+
+### 模块 1：顶部状态栏 + 灵动岛（Top Bar & Dynamic Island）
+- **形态**：`Layer::Top`，锚定顶部，全天候常驻（平板模式下也保持极细，不遮挡主要内容）。
+- **三段式布局**：
+  - **左侧**：日期与时间（点击展开通知中心 + 迷你日历）。
+  - **中央 — 灵动岛（Dynamic Island）**：
+    - 默认空闲时保持隐形或极简小药丸（可配置为完全隐藏）。
+    - **动态事件承载**：
+      1. **OSD 反馈**：按 Surface 侧边音量键、调节亮度、插拔键盘切换桌面/平板模式、开关旋转锁时，平滑展开进度条/状态胶囊，1.5s 后自动收缩。
+      2. **媒体播放（MPRIS）**：有音乐/视频播放时显示专辑小图标与音波状态；点击展开成紧凑播放控制卡片（上一首 / 播放暂停 / 下一首）。
+      3. **通知聚合**：新通知到来时先从灵动岛滑出预览（替代传统死板弹窗），支持上滑/点击忽略或展开。
+      4. **系统实时状态**：录屏中、低电量提醒、计时器等后续可扩展为灵动岛胶囊。
+  - **右侧**：当前形态小图标（桌面/平板）、Wi-Fi、蓝牙、电量（百分比 + 充电状态）；点击或从右上角下滑展开「快捷控制中心」。
+
+### 模块 2：快捷控制中心（Control Center）
+- **触发**：点击状态栏右侧区域，或平板模式下从屏幕右上角向下滑动。
+- **层级**：`Layer::Overlay`，点击空白处或再次点击自动收起。
+- **核心控件（大热区圆角卡片网格）**：
+  - **双滑块**：屏幕亮度滑块（`intel_backlight`）、主音量滑块（`WirePlumber` + 一键静音）。
+  - **状态磁贴（点击开关，长按/点箭头展开子列表或打开兜底设置）**：
+    - Wi-Fi（显示当前 SSID）
+    - 蓝牙（显示已连设备数）
+    - 电源模式（省电 / 均衡 / 性能，`power-profiles-daemon`）
+    - 屏幕旋转锁（锁定当前方向 / 自动旋转）
+    - 形态切换（自动 / 桌面 / 平板三态循环）
+    - 主题切换（自动 / 亮色 / 暗色）
+    - 勿扰模式（DND）
+    - 虚拟键盘手动开关（兜底入口）
+  - **底部会话条**：锁屏（`gtklock`）、休眠、重启、关机（带二次确认防误触）。
+
+### 模块 3：懂 `niri` 的可自定义位置 Dock（Smart `niri` Dock）
+- **停靠位置**：用户在 `config.toml` 或控制中心/右键菜单自定义停靠在 **底部（默认）/ 左侧 / 右侧 / 顶部（避开状态栏）**。
+- **双态显隐**：
+  - `Desktop`：常驻显示，设置 `exclusive_zone`。
+  - `Tablet`：默认缩出屏幕外（`exclusive_zone = 0`），通过停靠边缘向内滑呼出，覆盖在应用上方（`Layer::Overlay`）；点选完成或点击空白处自动缩回，支持一个「图钉」按钮临时锁定常驻。
+- **区域划分（自动适配横向/纵向布局）**：
+  1. **开始按钮**：呼出「双态开始菜单」。
+  2. **工作区与总览区**：
+     - 紧凑工作区指示器（直连 `niri-ipc` 动态工作区；Dock 在左右两侧时天然竖排，与 `niri` 纵向工作区方向一致）。
+     - **Overview 按钮**：一键进入 `niri` 全局总览。
+  3. **固定常用应用 + `niri` 窗口条带（核心特色）**：
+     - 正在运行的窗口**严格按当前工作区从左到右的 `niri` 列顺序排列**（同列上下堆叠窗口带叠层角标），保留空间感。
+     - 支持配置「仅显示当前工作区窗口（默认）」或「显示全部工作区窗口（按工作区分组）」。
+     - **点击交互**：
+       - 点击**未聚焦窗口** → `niri` 平滑滚动并聚焦该窗口（跨工作区自动切换）。
+       - 点击**已聚焦窗口** → 切换列宽（50% ↔ 100%），或长按/右键弹出快捷气泡：**「满宽 / 居中 / 最小化(暂存) / 移到新工作区 / 关闭」**。
+- **「最小化」的 `niri` 模拟机制（Scratchpad Workspace）**：
+  - 由于 `niri` 无原生最小化协议，`PaPaPad` 维护一个逻辑暂存集合（将窗口移至专用末尾工作区或命名工作区 `papapad-minimized`）。
+  - 暂存窗口在 Dock 中保留图标并显示「已收起」视觉状态；再次点击即通过 `niri-ipc` 移回当前工作区并聚焦。
+
+### 模块 4：双态开始菜单 / 应用启动器（Start Menu）
+- **数据源**：扫描 XDG `.desktop` 文件（`/usr/share/applications`、`~/.local/share/applications`），读取图标、本地化中文名、分类与执行命令，支持按使用频率排序。
+- **双态变形**：
+  - **`Desktop` 模式**：贴近 Dock 的开始按钮弹出紧凑磨砂面板——顶部聚焦搜索框（支持拼音/英文模糊过滤）+ 固定常用应用网格 + 底部电源按钮，全程键盘上下键 + 回车完成。
+  - **`Tablet` 模式**：居中大尺寸网格面板（4×4 或 5×4 大图标 + 清晰文字标签），顶部提供常用/全部/分类标签，手指直接点选；点搜索框才会自动拉起虚拟键盘。
+
+### 模块 5：触控手势引擎（Touch Gesture Engine）
+- **实现方式**：在后台 `tokio` 线程中监听触摸屏设备（`evdev` / `libinput` 多点触控帧），不依赖外部重型脚本，直接通过通道触发 Shell 动作或 `niri-ipc`。
+- **核心手势清单**：
+  1. **五指向内捏合（5-finger pinch-in）** → 调用 `niri-ipc` 触发 `ToggleOverview`（总览）。
+  2. **Dock 停靠边缘向内滑**（平板模式下从距边缘 `<16px` 区域向内滑动 `>32px`）→ 呼出隐藏的 Dock。
+  3. **顶部右上角向下滑** → 展开快捷控制中心。
+  4. **顶部左上角向下滑** → 展开通知中心。
+  5. **（可选）四指左右/上下滑** → 辅助切换 `niri` 列与工作区（与 `niri` 原生手势互补，可配置开关避免冲突）。
+
+### 模块 6：iPad 级虚拟键盘桥接（Auto-Popup VKBD Bridge）
+- **Wayland 避坑约束（关键）**：
+  - Wayland 同一时刻只允许一个 `input-method-v2` 客户端；为了保留 **`fcitx5` 原生中文输入**，虚拟键盘不得抢占 `input-method-v2`。
+- **实现方案**：
+  - 后台 `zbus` 监听 `fcitx5` 的 D-Bus 输入上下文（InputContext）激活/失活状态（及/或 Wayland 文本输入状态变化）。
+  - **策略规则**：
+    - `FormFactor::Desktop`：**禁止自动弹出**（用户手动点控制中心按钮除外）。
+    - `FormFactor::Tablet`：检测到输入框获焦 → 自动拉起 `wvkbd-mobintl`（根据当前屏幕横竖方向自动计算合适高度，如横屏 `280px`、竖屏 `340px`）；检测到失焦或点击键盘收起键 → 自动收起。
+  - **演进预留**：通过抽象 `VirtualKeyboardBackend` trait，前期封装 `wvkbd-mobintl`，后期可无缝替换为自研 GTK4 Layer Shell 虚拟键盘。
+
+### 模块 7：重力自动旋转引擎（Orientation Daemon）
+- 后台 `zbus` 监听 `net.hadess.SensorProxy`（`iio-sensor-proxy`）的 `AccelerometerOrientation` 属性变化。
+- 仅在 **`FormFactor::Tablet` 且未开启旋转锁** 时响应，经 `400ms` 防抖后通过 `niri-ipc` 旋转 `eDP-1` 输出（`normal` / `90` / `180` / `270`）。
+- 切换回 `FormFactor::Desktop` 时，自动恢复 `normal` 横屏（可配置开关）。
+
+### 模块 8：通知服务与通知中心（Notifications，替换 `mako`）
+- 通过 `zbus` 注册并实现标准桌面通知协议 `org.freedesktop.Notifications`。
+- 收到通知时：
+  - 若未开启勿扰模式，通过顶部**灵动岛**展示短暂横幅预览；
+  - 同步写入内存历史列表，点击状态栏左侧时间或左上角下滑可打开通知中心查看、单条清除或一键清空。
+
+---
+
+## 五、技术架构与目录规划
+
+### 1. 线程与事件总线模型（严禁阻塞 GTK4 主线程）
+```mermaid
+flowchart LR
+    subgraph TOKIO["Tokio 异步运行时 (后台线程)"]
+        NIRI["niri-ipc 事件流 & 指令执行"]
+        DBUS["zbus (NM / BlueZ / UPower / IIO / PPD / fcitx5 / MPRIS / Notify)"]
+        INPUT["evdev / udev (双态检测 + 多指触控手势)"]
+        AUDIO["WirePlumber / brightnessctl"]
+    end
+
+    TOKIO -- "async_channel::Sender<AppEvent>" --> GTK_LOOP
+    subgraph GTK["GLib / GTK4 主线程 (UI 渲染)"]
+        GTK_LOOP["glib::spawn_future_local 接收事件"]
+        STORE["AppState (含全局 FormFactor)"]
+        SURFACES["Layer Shell Surfaces: TopBar+Island / Dock / ControlCenter / StartMenu / Notifications"]
+        GTK_LOOP --> STORE --> SURFACES
+    end
+    SURFACES -- "tokio::sync::mpsc::Sender<AppCommand>" --> TOKIO
+```
+
+### 2. 推荐工程目录结构
+```text
+PaPaPad/
+├── AGENTS.md                 # 面向 AI 协作开发（DeepSeek 等）的工程铁律
+├── Cargo.toml
+├── docs/
+│   ├── design.md             # 本文档：完整产品设计与规格
+│   ├── plan.md               # 早期底座规划
+│   └── install.md            # Surface Pro 7+ 实测安装指南
+├── config/
+│   └── config.example.toml   # 默认配置模板
+├── style/
+│   └── main.css              # 中性磨砂玻璃亮/暗主题（支持热重载）
+└── src/
+    ├── main.rs               # 启动 tokio 线程 + GTK4 Application + CSS 热重载
+    ├── config.rs             # config.toml 解析与热监听
+    ├── state.rs              # AppState / FormFactor / AppEvent / AppCommand
+    ├── backend/
+    │   ├── mod.rs
+    │   ├── mode.rs           # 双态感知（udev/SW_TABLET_MODE/蓝牙键盘）+ papapad-mode.kdl 生成
+    │   ├── niri.rs           # niri-ipc 事件流、窗口/工作区同步、暂存最小化、输出旋转
+    │   ├── gesture.rs        # 触摸屏多点触控（五指捏合 Overview + 边缘滑出 Dock）
+    │   ├── vkbd.rs           # fcitx5 D-Bus 焦点监听 + wvkbd 横竖屏自动拉起/收起
+    │   ├── sensor.rs         # iio-sensor-proxy 重力感应
+    │   ├── network.rs        # NetworkManager (zbus)
+    │   ├── bluetooth.rs      # BlueZ (zbus)
+    │   ├── battery.rs        # UPower + power-profiles-daemon (zbus)
+    │   ├── audio.rs          # WirePlumber 音量/静音 + MPRIS 媒体状态
+    │   ├── brightness.rs     # intel_backlight 亮度读写
+    │   └── notifications.rs  # org.freedesktop.Notifications D-Bus 服务端
+    └── ui/
+        ├── mod.rs
+        ├── topbar.rs         # 顶部常驻状态栏 + 中央灵动岛
+        ├── dock.rs           # 可自定义四边停靠、双态显隐、懂 niri 的 Dock
+        ├── start_menu.rs     # 双态开始菜单（桌面搜索 / 平板图标网格）
+        ├── control_center.rs # 右上角下拉快捷控制中心
+        └── notify_center.rs  # 左上角通知中心 + 日历
+```
+
+### 3. 核心配置文件规划（`~/.config/papapad/config.toml`）
+```toml
+[mode]
+policy = "auto"                # "auto" | "desktop" | "tablet"
+desktop_restore_landscape = true
+
+[theme]
+scheme = "auto"                # "auto" | "light" | "dark"
+css_hot_reload = true
+
+[topbar]
+desktop_height = 30
+tablet_height = 34
+dynamic_island = true
+
+[dock]
+position = "bottom"            # "bottom" | "left" | "right" | "top"
+window_scope = "current_workspace"  # "current_workspace" | "all_workspaces"
+pinned_apps = ["firefox.desktop", "com.mitchellh.ghostty.desktop", "org.gnome.Nautilus.desktop", "com.github.flxzt.rnote.desktop"]
+tablet_edge_threshold_px = 16
+
+[gestures]
+enable_five_finger_overview = true
+enable_edge_swipe_dock = true
+
+[vkbd]
+auto_popup_in_tablet = true
+landscape_height = 280
+portrait_height = 340
+```
+
+---
+
+## 六、分阶段实施路线与验收标准（面向 DeepSeek 逐步落地）
+
+> 每一阶段完成后，均可直接替换掉对应的过渡组件，确保系统随时处于可日常使用的状态。
+
+### Phase 0：工程骨架与事件总线
+- 初始化 Cargo 工程（`gtk4`、`gtk4-layer-shell`、`tokio`、`niri-ipc`、`zbus`、`async-channel`、`serde`/`toml`、`notify`）。
+- 跑通 `tokio ↔ async_channel ↔ GTK4 主线程` 双向通道、`config.toml` 读取、`style/main.css` 文件监听热重载。
+- **验收**：启动单进程无报错，修改 `style/main.css` 颜色后界面无需重启即时刷新。
+
+### Phase 1：全局双态引擎 + 顶部状态栏 & 灵动岛 + 重力旋转（替换 `waybar` 基础功能）
+- 实现 `backend/mode.rs`（双态自动检测 + 手动覆写 + `papapad-mode.kdl` 生成并触发 `niri` 热重载）。
+- 实现 `backend/sensor.rs`（平板模式自动旋转 + 桌面模式自动回横屏）。
+- 实现 `backend/battery.rs`、`network.rs`、`bluetooth.rs`、`audio.rs`、`brightness.rs`。
+- 实现 `ui/topbar.rs`：中性磨砂顶栏 + 中央灵动岛（承载音量/亮度/双态切换 OSD 与 MPRIS 媒体卡片）。
+- **验收**：拔掉键盘自动切平板模式并隐藏新窗口标题栏、允许重力旋转；插回键盘自动回桌面模式恢复横屏与标题栏；按侧边音量键灵动岛弹出平滑进度条；可撤掉 `waybar`。
+
+### Phase 2：懂 `niri` 的可自定义 Dock + 双态开始菜单（替换 `fuzzel`）
+- 实现 `backend/niri.rs` 实时同步工作区与列顺序窗口列表，实现暂存工作区模拟最小化。
+- 实现 `ui/dock.rs`：支持四边停靠、桌面常驻 / 平板隐藏、按 `niri` 列顺序展示窗口与叠层角标、开始按钮与 Overview 按钮。
+- 实现 `ui/start_menu.rs`：扫描 `.desktop` 文件，桌面模式紧凑搜索浮窗、平板模式大图标网格。
+- **验收**：桌面模式 Dock 常驻四边可调，点击窗口按 `niri` 逻辑聚焦/切列宽/暂存最小化；平板模式 Dock 自动隐藏；可撤掉 `fuzzel`。
+
+### Phase 3：触控手势引擎 + 快捷控制中心 + iPad 级虚拟键盘
+- 实现 `backend/gesture.rs`：识别**五指向内捏合**触发 `niri` Overview，识别 **Dock 停靠边缘向内滑**呼出平板 Dock，右上/左上边缘下滑展开控制/通知中心。
+- 实现 `ui/control_center.rs`：亮度/音量滑块、Wi-Fi/蓝牙/电源模式/旋转锁/双态切换/主题切换磁贴、电源会话条。
+- 实现 `backend/vkbd.rs`：监听 `fcitx5` 焦点状态，平板模式下点输入框自动弹出 `wvkbd-mobintl`、失焦自动收起，桌面模式不弹。
+- **验收**：拔掉键盘盖后，五指捏合顺畅进 Overview，底边上滑拉出 Dock，点浏览器地址栏自动弹虚拟键盘且能正常用 `fcitx5` 输入中文。
+
+### Phase 4：原生通知系统与细节打磨（替换 `mako`）
+- 实现 `backend/notifications.rs`（`org.freedesktop.Notifications`）与 `ui/notify_center.rs`，通知横幅接入顶部灵动岛。
+- 打磨亮/暗双色磨砂玻璃细节、动画曲线与无键盘开机体验（`greetd` 或自动登录 + `gtklock`）。
+- **验收**：可撤掉 `mako`，日常平板与桌面双态切换全流程闭环。

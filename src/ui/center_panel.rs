@@ -211,6 +211,26 @@ impl CenterPanelUi {
         tiles.attach(&power_button, 0, 4, 1, 1);
         tiles.attach(&vkbd_button, 1, 4, 1, 1);
 
+        let power_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        power_bar.add_css_class("center-power-bar");
+        for (label, command) in [
+            ("锁屏", AppCommand::LockSession),
+            ("休眠", AppCommand::Suspend),
+            ("重启", AppCommand::Reboot),
+            ("关机", AppCommand::PowerOff),
+        ] {
+            let button = gtk::Button::with_label(label);
+            button.add_css_class("center-tile");
+            button.set_hexpand(true);
+            let commands_for_button = commands.clone();
+            button.connect_clicked(move |_| {
+                if let Err(error) = commands_for_button.try_send(command.clone()) {
+                    warn!(%error, "电源栏命令发送失败");
+                }
+            });
+            power_bar.append(&button);
+        }
+
         let status_label = gtk::Label::new(Some("状态加载中…"));
         status_label.add_css_class("center-status");
         status_label.set_xalign(0.0);
@@ -224,6 +244,7 @@ impl CenterPanelUi {
         control_page.append(&volume_row);
         control_page.append(&brightness_row);
         control_page.append(&tiles);
+        control_page.append(&power_bar);
         control_page.append(&status_label);
         control_page.append(&control_hint);
         stack.add_named(&control_page, Some("control"));

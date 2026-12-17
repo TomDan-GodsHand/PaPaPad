@@ -110,4 +110,8 @@ pub enum AppCommand {
     SetBluetoothEnabled { enabled: bool },
     SetPowerProfile { profile: String },
     ToggleVkbd,
+    LockSession,
+    Suspend,
+    Reboot,
+    PowerOff,
 }

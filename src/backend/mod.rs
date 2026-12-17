@@ -209,6 +209,26 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         send_failure(&events, "ToggleVkbd", &error).await;
                     }
                 }
+                Some(AppCommand::LockSession) => {
+                    if let Err(error) = run_system_command("loginctl", &["lock-session"]).await {
+                        send_failure(&events, "LockSession", &error).await;
+                    }
+                }
+                Some(AppCommand::Suspend) => {
+                    if let Err(error) = run_system_command("systemctl", &["suspend"]).await {
+                        send_failure(&events, "Suspend", &error).await;
+                    }
+                }
+                Some(AppCommand::Reboot) => {
+                    if let Err(error) = run_system_command("systemctl", &["reboot"]).await {
+                        send_failure(&events, "Reboot", &error).await;
+                    }
+                }
+                Some(AppCommand::PowerOff) => {
+                    if let Err(error) = run_system_command("systemctl", &["poweroff"]).await {
+                        send_failure(&events, "PowerOff", &error).await;
+                    }
+                }
                 None => {
                     info!("命令通道关闭，后台事件总线停止");
                     break;
@@ -221,6 +241,22 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 }
             }
         }
+    }
+}
+
+async fn run_system_command(program: &str, args: &[&str]) -> Result<(), String> {
+    let output = tokio::process::Command::new(program)
+        .args(args)
+        .output()
+        .await
+        .map_err(|error| format!("执行 {program} 失败：{error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} 返回错误：{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
     }
 }
 

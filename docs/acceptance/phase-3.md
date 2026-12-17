@@ -67,6 +67,7 @@
 - 「蓝牙：开/关」→ `SetBluetoothEnabled`（`bluetoothctl power on|off`，轮询 3s）
 - 「电源：省电/均衡/性能」→ 循环 `SetPowerProfile`（`powerprofilesctl set power-saver|balanced|performance`）
 - 「VKBD 切换」→ `ToggleVkbd`，仅在 Tablet 下切换 wvkbd 可见（手动覆盖直到下一次焦点变化；Desktop 忽略）
+- 底部**电源栏**：锁屏（`loginctl lock-session`）、休眠（`systemctl suspend`）、重启（`systemctl reboot`）、关机（`systemctl poweroff`），失败走 `CommandFailed` toast
 - 状态文字：Wi‑Fi 连接 SSID/未连接、蓝牙连接数、电量、电源模式（目前只读）
 
 ![控制中心初版](phase-3-control-center.png)
@@ -79,7 +80,7 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 
 验证：构建 exit 0、无 warning；用临时环境变量 `PAPAPAD_SHOW_CENTER=control|notifications` 截图确认两页渲染、遮罩/标题/关闭按钮正常；打开时 `niri msg --json layers` 显示 `papapad-center-panel`（Overlay, OnDemand），关闭后 layer 消失；恢复 Auto/Desktop。
 
-第二轮控制中心截图（新增勿扰/Wi‑Fi/蓝牙/电源/VKBD 磁贴）：`phase-3-control-center.png` 已更新为当前版本。**新增磁贴只做了构建与截图，尚未实际点击验证**（尤其 Wi‑Fi/蓝牙切换会改动网络/外设状态，未在无人值守时点击）。
+当前控制中心截图（含勿扰/Wi‑Fi/蓝牙/电源/VKBD 磁贴 + 底部电源栏）：`phase-3-control-center.png` 已更新。**新增磁贴和电源栏只做了构建与截图，尚未实际点击验证**（尤其 Wi‑Fi/蓝牙切换、休眠/重启/关机在无人值守时没有点击；锁屏可能依赖当前运行的锁屏客户端）。
 
 未覆盖：用鼠标/触屏实际上下拉分支与左右滑切页；控制磁贴（Wi‑Fi/蓝牙开关、主题、勿扰、VKBD 手动）尚未实现；电源栏以后补。
 

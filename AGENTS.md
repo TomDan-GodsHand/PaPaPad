@@ -4,7 +4,12 @@
 
 **PaPaPad（帕帕平板）** 是专为 Surface Pro 7+（Arch Linux + `linux-surface` + `niri`）打造的**双态自适应原生桌面外壳（Desktop Shell & System UI）**。
 
-核心设计真相源见 [docs/design.md](docs/design.md)，硬件安装实测见 [docs/install.md](docs/install.md)。
+核心设计真相源体系：
+- [产品总体设计与分阶段路线](docs/design.md)
+- [系统底层与运行时底座设计](docs/system-foundation.md)
+- [全量组件清单、组件架构与交互协议](docs/component-architecture.md)
+- [组件界面规范与 GTK4 视觉设计稿](docs/ui-spec.md)（含 [SVG 矢量设计稿与可交互 HTML 原型](docs/mockups/interactive-prototype.html)）
+- [Surface Pro 7+ 硬件安装实测](docs/install.md)
 
 技术栈：**Rust (edition 2024)** + **`gtk4-rs`** + **`gtk4-layer-shell`** + **`tokio`** + **`niri-ipc`** + **`zbus`** + 独立 CSS 热重载。
 

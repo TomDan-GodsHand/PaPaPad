@@ -1,0 +1,244 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" font-family="system-ui, -apple-system, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="darkBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="50%" stop-color="#131C31"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <filter id="darkShadow" x="-10%" y="-10%" width="120%" height="124%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="800" fill="#F1F5F9"/>
+
+  <!-- Header Title -->
+  <text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A">平板模式（FormFactor::Tablet）双方向自适应设计稿 · 暗色磨砂玻璃（Dark Glass）</text>
+  <text x="28" y="56" font-size="12.5" fill="#475569">自动开启 prefer-no-csd（隐藏窗口标题栏）· 默认 1.0 满宽列 · 边缘滑出 Overlay Dock · 点击输入框自动唤起软键盘与 fcitx5 中文候选</text>
+
+  <!-- ==================== LEFT: TABLET LANDSCAPE (3:2, 810x540) ==================== -->
+  <g transform="translate(28, 76)">
+    <text x="0" y="-6" font-size="12" font-weight="600" fill="#334155">A. 横屏平板态 (3:2 · 居中 5×4 大图标抽屉 + 底边上滑呼出悬浮 Dock)</text>
+    <g filter="url(#darkShadow)">
+      <rect x="0" y="6" width="810" height="540" rx="18" fill="url(#darkBg)" stroke="#334155" stroke-width="2"/>
+    </g>
+
+    <!-- Ultra-thin Tablet TopBar (34px logical -> 26px scaled) -->
+    <rect x="2" y="8" width="806" height="28" rx="14" fill="#161920" fill-opacity="0.82"/>
+    <text x="16" y="26" font-size="11" font-weight="600" fill="#F8FAFC">12月17日  14:32</text>
+
+    <!-- Dynamic Island: Mode Switched Capsule -->
+    <rect x="272" y="11" width="266" height="22" rx="11" fill="#262A34" stroke="#60A5FA" stroke-opacity="0.55"/>
+    <text x="290" y="26" font-size="11" font-weight="600" fill="#60A5FA">📱 已切换至平板模式 · 自动旋转开启</text>
+
+    <!-- TopBar Right -->
+    <text x="646" y="26" font-size="11" font-weight="600" fill="#60A5FA">📱 平板</text>
+    <text x="698" y="26" font-size="11" fill="#E2E8F0">📶 ᛒ</text>
+    <text x="738" y="26" font-size="11" font-weight="600" fill="#34D399">⚡ 86%</text>
+
+    <!-- Full-Width 1.0 Borderless App Window (Rnote, NO CSD Titlebar!) -->
+    <rect x="8" y="42" width="794" height="496" rx="12" fill="#1A1F2C" stroke="#FFFFFF" stroke-opacity="0.08"/>
+    <!-- Rnote Internal Floating Pen Toolbar (No bulky OS titlebar!) -->
+    <rect x="280" y="52" width="250" height="28" rx="14" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="298" y="70" font-size="11" fill="#CBD5E1">✒ 钢笔   🖍 荧光笔   ⌫ 橡皮   ↶ 撤销</text>
+    <!-- Faint Grid & Handwriting Curve -->
+    <path d="M 80 150 Q 150 120 220 155 T 360 145" stroke="#60A5FA" stroke-width="2.5" fill="none" stroke-opacity="0.35"/>
+    <text x="26" y="524" font-size="10.5" fill="#64748B">Rnote 全宽沉浸画布 (prefer-no-csd 隐藏系统标题栏 · proportion 1.0)</text>
+
+    <!-- Centered Tablet Start Menu (5x3 Large Touch Grid Drawer, Layer::Overlay) -->
+    <g transform="translate(135, 100)" filter="url(#darkShadow)">
+      <rect x="0" y="0" width="540" height="356" rx="22" fill="#161920" fill-opacity="0.88" stroke="#FFFFFF" stroke-opacity="0.15"/>
+
+      <!-- Search Bar (Unfocused by default in Tablet Mode so VKBD won't block icons!) -->
+      <rect x="20" y="18" width="310" height="36" rx="12" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.12"/>
+      <text x="34" y="40" font-size="12" fill="#94A3B8">🔍 点此搜索应用 (点击时自动弹起软键盘)...</text>
+
+      <!-- Category Pills -->
+      <rect x="344" y="20" width="54" height="32" rx="10" fill="#60A5FA"/>
+      <text x="359" y="40" font-size="11.5" font-weight="700" fill="#0F172A">常用</text>
+      <rect x="404" y="20" width="54" height="32" rx="10" fill="#262A34"/>
+      <text x="419" y="40" font-size="11.5" fill="#CBD5E1">全部</text>
+      <rect x="464" y="20" width="56" height="32" rx="10" fill="#262A34"/>
+      <text x="480" y="40" font-size="11.5" fill="#CBD5E1">创作</text>
+
+      <!-- 5x3 Large Finger-Friendly App Grid (Touch target >= 64x64) -->
+      <g transform="translate(24, 72)">
+        <!-- Row 1 -->
+        <g transform="translate(0, 0)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#2563EB"/><text x="32" y="38" font-size="24">🌐</text>
+          <text x="24" y="78" font-size="11.5" fill="#F8FAFC">Firefox</text>
+        </g>
+        <g transform="translate(102, 0)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#334155"/><text x="32" y="38" font-size="24">👻</text>
+          <text x="22" y="78" font-size="11.5" fill="#F8FAFC">Ghostty</text>
+        </g>
+        <g transform="translate(204, 0)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#0EA5E9"/><text x="34" y="38" font-size="24" fill="#FFF">✎</text>
+          <text x="27" y="78" font-size="11.5" fill="#F8FAFC">Rnote</text>
+        </g>
+        <g transform="translate(306, 0)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#D97706"/><text x="32" y="38" font-size="24">🗂️</text>
+          <text x="22" y="78" font-size="11.5" fill="#F8FAFC">文件管理</text>
+        </g>
+        <g transform="translate(408, 0)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#E11D48"/><text x="32" y="38" font-size="24">📄</text>
+          <text x="20" y="78" font-size="11.5" fill="#F8FAFC">PDF 阅读</text>
+        </g>
+
+        <!-- Row 2 -->
+        <g transform="translate(0, 96)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#7C3AED"/><text x="32" y="38" font-size="24">🖼️</text>
+          <text x="22" y="78" font-size="11.5" fill="#F8FAFC">图像查看</text>
+        </g>
+        <g transform="translate(102, 96)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#059669"/><text x="32" y="38" font-size="24">🎵</text>
+          <text x="22" y="78" font-size="11.5" fill="#F8FAFC">音乐媒体</text>
+        </g>
+        <g transform="translate(204, 96)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#475569"/><text x="32" y="38" font-size="24">⌨️</text>
+          <text x="17" y="78" font-size="11.5" fill="#F8FAFC">Fcitx5 配置</text>
+        </g>
+        <g transform="translate(306, 96)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#475569"/><text x="32" y="38" font-size="24">📶</text>
+          <text x="22" y="78" font-size="11.5" fill="#F8FAFC">网络设置</text>
+        </g>
+        <g transform="translate(408, 96)">
+          <rect x="14" y="0" width="60" height="60" rx="16" fill="#3B82F6"/><text x="32" y="38" font-size="24">⚙️</text>
+          <text x="22" y="78" font-size="11.5" fill="#F8FAFC">外壳偏好</text>
+        </g>
+
+        <!-- Page Dots -->
+        <circle cx="236" cy="200" r="4" fill="#60A5FA"/>
+        <circle cx="252" cy="200" r="3.5" fill="#475569"/>
+      </g>
+    </g>
+
+    <!-- Tablet Edge-Swiped Overlay Dock (exclusive_zone=0, with Pin Toggle Button!) -->
+    <g transform="translate(148, 476)" filter="url(#darkShadow)">
+      <rect x="0" y="0" width="514" height="54" rx="18" fill="#161920" fill-opacity="0.90" stroke="#FFFFFF" stroke-opacity="0.16"/>
+      <rect x="10" y="7" width="44" height="40" rx="12" fill="#60A5FA"/>
+      <text x="25" y="32" font-size="16" font-weight="700" fill="#0F172A">✦</text>
+
+      <!-- Workspace & Overview -->
+      <rect x="62" y="8" width="58" height="38" rx="12" fill="#262A34"/>
+      <text x="74" y="31" font-size="12" font-weight="600" fill="#60A5FA">1●  2</text>
+      <rect x="126" y="8" width="54" height="38" rx="12" fill="#262A34"/>
+      <text x="137" y="31" font-size="11.5" fill="#F8FAFC">⊞ 总览</text>
+
+      <line x1="190" y1="12" x2="190" y2="42" stroke="#FFFFFF" stroke-opacity="0.14"/>
+
+      <!-- Large Touch Window Icons -->
+      <rect x="200" y="7" width="48" height="40" rx="12" fill="#60A5FA" fill-opacity="0.22" stroke="#60A5FA"/>
+      <text x="216" y="32" font-size="18" fill="#FFF">✎</text>
+      <rect x="256" y="7" width="48" height="40" rx="12" fill="#262A34"/>
+      <text x="270" y="32" font-size="18">🌐</text>
+      <rect x="312" y="7" width="48" height="40" rx="12" fill="#262A34"/>
+      <text x="326" y="32" font-size="18">👻</text>
+      <rect x="368" y="7" width="48" height="40" rx="12" fill="#262A34" opacity="0.6"/>
+      <text x="382" y="32" font-size="18">📄</text>
+
+      <line x1="426" y1="12" x2="426" y2="42" stroke="#FFFFFF" stroke-opacity="0.14"/>
+
+      <!-- Tablet Pin Button (Lock Dock On-Screen Temporarily) -->
+      <rect x="436" y="8" width="68" height="38" rx="12" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.12"/>
+      <text x="447" y="31" font-size="11.5" fill="#CBD5E1">📌 固定</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT: TABLET PORTRAIT (2:3, 396x594) + AUTO VKBD ==================== -->
+  <g transform="translate(862, 76)">
+    <text x="0" y="-6" font-size="12" font-weight="600" fill="#334155">B. 竖屏旋转 (90°) + 输入框获焦自动弹软键盘</text>
+    <g filter="url(#darkShadow)">
+      <rect x="0" y="6" width="390" height="585" rx="18" fill="url(#darkBg)" stroke="#334155" stroke-width="2"/>
+    </g>
+
+    <!-- Portrait TopBar -->
+    <rect x="2" y="8" width="386" height="28" rx="14" fill="#161920" fill-opacity="0.85"/>
+    <text x="14" y="26" font-size="11" font-weight="600" fill="#F8FAFC">14:35</text>
+    <rect x="146" y="13" width="98" height="18" rx="9" fill="#262A34"/>
+    <text x="162" y="26" font-size="10" fill="#94A3B8">🎵 晴天 · 播放中</text>
+    <text x="302" y="26" font-size="10.5" fill="#34D399">📶 ⚡85%</text>
+
+    <!-- Full-Width Portrait Browser (Viewport automatically shrunk above VKBD!) -->
+    <rect x="8" y="42" width="374" height="346" rx="12" fill="#1E2433" stroke="#FFFFFF" stroke-opacity="0.10"/>
+    <!-- Focused Input Box -->
+    <rect x="20" y="56" width="350" height="38" rx="10" fill="#0F172A" stroke="#60A5FA" stroke-width="1.8"/>
+    <text x="32" y="80" font-size="12.5" fill="#F8FAFC">🔍 帕帕平板 papapad|</text>
+
+    <!-- fcitx5 Native Pinyin Candidate Popup (Works because VKBD never steals input-method-v2!) -->
+    <g transform="translate(24, 100)">
+      <rect x="0" y="0" width="318" height="34" rx="10" fill="#262A34" stroke="#60A5FA" stroke-opacity="0.5"/>
+      <text x="12" y="21" font-size="12" font-weight="600" fill="#60A5FA">1. 帕帕平板</text>
+      <text x="90" y="21" font-size="12" fill="#E2E8F0">2. 平板</text>
+      <text x="146" y="21" font-size="12" fill="#E2E8F0">3. 排版</text>
+      <text x="202" y="21" font-size="12" fill="#94A3B8">4. 品牌  ▸</text>
+    </g>
+
+    <rect x="20" y="152" width="350" height="96" rx="10" fill="#262A34" fill-opacity="0.65"/>
+    <text x="34" y="180" font-size="13" font-weight="600" fill="#F8FAFC">fcitx5 + wvkbd-mobintl 零冲突桥接</text>
+    <text x="34" y="204" font-size="11" fill="#94A3B8">• zbus 监听焦点 -&gt; SIGUSR1 &lt;10ms 热唤醒</text>
+    <text x="34" y="224" font-size="11" fill="#94A3B8">• 失焦或点右下角收起键 -&gt; SIGUSR2 自动隐藏</text>
+
+    <!-- Auto-Popped Virtual Keyboard (Bottom Layer::Overlay, Portrait Height = 340px -> scaled 194px) -->
+    <g transform="translate(4, 394)">
+      <rect x="0" y="0" width="382" height="193" rx="14" fill="#161920" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <!-- VKBD Top Suggestion / Utility Strip -->
+      <text x="16" y="20" font-size="10.5" fill="#94A3B8">中文 / EN · Surface 触控布局</text>
+      <rect x="326" y="6" width="46" height="20" rx="6" fill="#262A34"/>
+      <text x="336" y="20" font-size="10.5" fill="#CBD5E1">⌨↓</text>
+
+      <!-- Row 1 Keys (Q-P) -->
+      <g transform="translate(8, 30)" fill="#262A34" font-size="12" font-weight="600">
+        <rect x="0" y="0" width="33" height="34" rx="6"/><text x="12" y="22" fill="#F8FAFC">Q</text>
+        <rect x="37" y="0" width="33" height="34" rx="6"/><text x="48" y="22" fill="#F8FAFC">W</text>
+        <rect x="74" y="0" width="33" height="34" rx="6"/><text x="87" y="22" fill="#F8FAFC">E</text>
+        <rect x="111" y="0" width="33" height="34" rx="6"/><text x="123" y="22" fill="#F8FAFC">R</text>
+        <rect x="148" y="0" width="33" height="34" rx="6"/><text x="161" y="22" fill="#F8FAFC">T</text>
+        <rect x="185" y="0" width="33" height="34" rx="6"/><text x="198" y="22" fill="#F8FAFC">Y</text>
+        <rect x="222" y="0" width="33" height="34" rx="6"/><text x="234" y="22" fill="#F8FAFC">U</text>
+        <rect x="259" y="0" width="33" height="34" rx="6"/><text x="273" y="22" fill="#F8FAFC">I</text>
+        <rect x="296" y="0" width="33" height="34" rx="6"/><text x="308" y="22" fill="#F8FAFC">O</text>
+        <rect x="333" y="0" width="33" height="34" rx="6"/><text x="346" y="22" fill="#F8FAFC">P</text>
+      </g>
+      <!-- Row 2 Keys (A-L) -->
+      <g transform="translate(24, 70)" fill="#262A34" font-size="12" font-weight="600">
+        <rect x="0" y="0" width="34" height="34" rx="6"/><text x="13" y="22" fill="#F8FAFC">A</text>
+        <rect x="38" y="0" width="34" height="34" rx="6"/><text x="51" y="22" fill="#F8FAFC">S</text>
+        <rect x="76" y="0" width="34" height="34" rx="6"/><text x="89" y="22" fill="#F8FAFC">D</text>
+        <rect x="114" y="0" width="34" height="34" rx="6"/><text x="128" y="22" fill="#F8FAFC">F</text>
+        <rect x="152" y="0" width="34" height="34" rx="6"/><text x="164" y="22" fill="#F8FAFC">G</text>
+        <rect x="190" y="0" width="34" height="34" rx="6"/><text x="203" y="22" fill="#F8FAFC">H</text>
+        <rect x="228" y="0" width="34" height="34" rx="6"/><text x="242" y="22" fill="#F8FAFC">J</text>
+        <rect x="266" y="0" width="34" height="34" rx="6"/><text x="279" y="22" fill="#F8FAFC">K</text>
+        <rect x="304" y="0" width="34" height="34" rx="6"/><text x="318" y="22" fill="#F8FAFC">L</text>
+      </g>
+      <!-- Row 3 Keys (Shift, Z-M, Backspace) -->
+      <g transform="translate(8, 110)" font-size="12" font-weight="600">
+        <rect x="0" y="0" width="46" height="34" rx="6" fill="#334155"/><text x="17" y="22" fill="#CBD5E1">⇧</text>
+        <rect x="52" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="65" y="22" fill="#F8FAFC">Z</text>
+        <rect x="90" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="103" y="22" fill="#F8FAFC">X</text>
+        <rect x="128" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="141" y="22" fill="#F8FAFC">C</text>
+        <rect x="166" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="179" y="22" fill="#F8FAFC">V</text>
+        <rect x="204" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="217" y="22" fill="#F8FAFC">B</text>
+        <rect x="242" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="255" y="22" fill="#F8FAFC">N</text>
+        <rect x="280" y="0" width="34" height="34" rx="6" fill="#262A34"/><text x="292" y="22" fill="#F8FAFC">M</text>
+        <rect x="320" y="0" width="46" height="34" rx="6" fill="#334155"/><text x="336" y="22" fill="#CBD5E1">⌫</text>
+      </g>
+      <!-- Row 4 Space & Enter -->
+      <g transform="translate(8, 150)" font-size="11.5" font-weight="600">
+        <rect x="0" y="0" width="52" height="34" rx="6" fill="#334155"/><text x="13" y="21" fill="#CBD5E1">?123</text>
+        <rect x="58" y="0" width="46" height="34" rx="6" fill="#334155"/><text x="71" y="21" fill="#CBD5E1">🌐</text>
+        <rect x="110" y="0" width="176" height="34" rx="6" fill="#262A34"/><text x="172" y="21" fill="#94A3B8">空 格</text>
+        <rect x="292" y="0" width="74" height="34" rx="6" fill="#3B82F6"/><text x="316" y="21" fill="#FFFFFF">回车 ↵</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Bottom Specification Callout Strip -->
+  <g transform="translate(28, 690)">
+    <rect x="0" y="0" width="1224" height="86" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="22" y="28" font-size="13" font-weight="700" fill="#0F172A">平板态核心交互工程要点：</text>
+    <text x="22" y="50" font-size="12" fill="#334155">1. 无标题栏沉浸视口：切入 Tablet 自动重写 ~/.config/niri/papapad-mode.kdl 启用 prefer-no-csd 与 proportion 1.0，把 3:2 屏幕 100% 留给手写与阅读。</text>
+    <text x="22" y="70" font-size="12" fill="#334155">2. 手势与软键盘零干扰：Dock 默认隐藏 (exclusive_zone=0)，底边上滑呼出并可点「📌固定」临时常驻；开始菜单默认不抢输入框焦点，点搜索框才拉起软键盘。</text>
+  </g>
+</svg>

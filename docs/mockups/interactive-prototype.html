@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaPaPad · 双态自适应原生桌面交互原型 (Surface Pro 7+)</title>
+  <style>
+    /* ==================== PAPAPAD CSS DESIGN TOKENS (对齐 style/main.css) ==================== */
+    :root, .theme-light {
+      --surface-glass: rgba(248, 250, 252, 0.80);
+      --surface-glass-strong: rgba(248, 250, 252, 0.92);
+      --card-glass: rgba(255, 255, 255, 0.68);
+      --card-hover: rgba(255, 255, 255, 0.90);
+      --border-hairline: rgba(15, 23, 42, 0.11);
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+      --accent-active: #3B82F6;
+      --accent-soft: rgba(59, 130, 246, 0.15);
+      --semantic-success: #10B981;
+      --semantic-warning: #F59E0B;
+      --semantic-danger: #E11D48;
+      --wall-bg: radial-gradient(circle at 20% 25%, rgba(147, 197, 253, 0.55), transparent 48%),
+                 radial-gradient(circle at 82% 76%, rgba(165, 180, 252, 0.45), transparent 50%),
+                 linear-gradient(135deg, #CFE0F5 0%, #E7EEF8 52%, #D5DFEE 100%);
+      --win-bg: #FFFFFF;
+      --win-header: #F1F5F9;
+      --shadow-panel: 0 14px 34px rgba(15, 23, 42, 0.16);
+    }
+
+    .theme-dark {
+      --surface-glass: rgba(22, 25, 32, 0.80);
+      --surface-glass-strong: rgba(22, 25, 32, 0.92);
+      --card-glass: rgba(38, 42, 52, 0.72);
+      --card-hover: rgba(51, 57, 70, 0.88);
+      --border-hairline: rgba(255, 255, 255, 0.13);
+      --text-primary: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --text-muted: #64748B;
+      --accent-active: #60A5FA;
+      --accent-soft: rgba(96, 165, 250, 0.20);
+      --semantic-success: #34D399;
+      --semantic-warning: #FBBF24;
+      --semantic-danger: #FB7185;
+      --wall-bg: radial-gradient(circle at 18% 22%, rgba(37, 99, 235, 0.28), transparent 48%),
+                 radial-gradient(circle at 80% 78%, rgba(79, 70, 229, 0.24), transparent 50%),
+                 linear-gradient(135deg, #0B1120 0%, #131C31 55%, #0F172A 100%);
+      --win-bg: #1B202C;
+      --win-header: #242A38;
+      --shadow-panel: 0 16px 38px rgba(0, 0, 0, 0.48);
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      padding: 18px;
+      min-height: 100vh;
+      background: #0F172A;
+      color: #F8FAFC;
+      font-family: system-ui, -apple-system, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* 顶部原型调试控制台 */
+    .proto-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 10px 16px;
+      border-radius: 14px;
+      max-width: 1180px;
+    }
+    .proto-toolbar .group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding-right: 10px;
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .proto-toolbar .group:last-child { border-right: none; padding-right: 0; }
+    .proto-toolbar span.lbl { font-size: 11.5px; color: #94A3B8; font-weight: 600; margin-right: 2px; }
+    .tbtn {
+      background: #334155;
+      color: #E2E8F0;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .tbtn:hover { background: #475569; }
+    .tbtn.active { background: #3B82F6; color: #FFFFFF; border-color: #60A5FA; }
+
+    /* Surface Pro 7+ 3:2 屏幕外框 */
+    .surface-bezel {
+      position: relative;
+      width: 1110px;
+      height: 740px; /* 标准 3:2 比例 */
+      border-radius: 22px;
+      border: 10px solid #1E293B;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      background: var(--wall-bg);
+      color: var(--text-primary);
+      transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1), height 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .surface-bezel.portrait {
+      width: 560px;
+      height: 840px; /* 2:3 竖屏比例 */
+    }
+    .brightness-dimmer {
+      position: absolute;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 900;
+      transition: opacity 120ms;
+    }
+
+    /* 通用毛玻璃类 */
+    .glass {
+      background: var(--surface-glass);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid var(--border-hairline);
+    }
+    .glass-strong {
+      background: var(--surface-glass-strong);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-panel);
+    }
+
+    /* ==================== 1. TOP BAR & DYNAMIC ISLAND ==================== */
+    .topbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      z-index: 500;
+      border-top: none; border-left: none; border-right: none;
+      transition: height 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .mode-tablet .topbar { height: 34px; }
+
+    .tb-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--card-glass);
+      cursor: pointer;
+      transition: background 150ms;
+    }
+    .tb-pill:hover { background: var(--card-hover); }
+    .unread-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent-active);
+      display: inline-block;
+    }
+
+    /* 灵动岛胶囊 */
+    .dynamic-island {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      height: 24px;
+      min-width: 66px;
+      max-width: 350px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: #14171F;
+      color: #F8FAFC;
+      border: 1px solid rgba(255,255,255,0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .dynamic-island.idle {
+      width: 64px; height: 8px; padding: 0;
+      background: var(--text-muted); opacity: 0.35;
+    }
+    .dynamic-island.alert {
+      background: #2D121B; border-color: #FB7185; color: #FFE4E6;
+    }
+    .osd-bar {
+      width: 96px; height: 5px; border-radius: 99px;
+      background: rgba(255,255,255,0.2); overflow: hidden;
+    }
+    .osd-fill { height: 100%; background: #60A5FA; border-radius: 99px; transition: width 120ms; }
+    .eq-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+    .eq-bars i {
+      width: 2.5px; background: #60A5FA; border-radius: 2px; display: block;
+      animation: eq 0.8s ease-in-out infinite alternate;
+    }
+    .eq-bars i:nth-child(1) { height: 6px; animation-delay: 0s; }
+    .eq-bars i:nth-child(2) { height: 12px; animation-delay: 0.2s; }
+    .eq-bars i:nth-child(3) { height: 8px; animation-delay: 0.4s; }
+    @keyframes eq { from { height: 4px; } to { height: 12px; } }
+
+    /* ==================== 2. NIRI WORKSPACE VIEWPORT ==================== */
+    .niri-viewport {
+      position: absolute;
+      top: 38px; left: 12px; right: 12px; bottom: 70px;
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      scroll-behavior: smooth;
+      transition: all 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .niri-viewport::-webkit-scrollbar { display: none; }
+    /* 平板模式且未固定 Dock 时，exclusive_zone = 0，窗口占满底部！ */
+    .mode-tablet:not(.dock-pinned) .niri-viewport { bottom: 12px !important; left: 12px !important; right: 12px !important; }
+    /* 桌面模式左/右停靠时避让 exclusive_zone */
+    .mode-desktop.dock-left .niri-viewport, .dock-pinned.dock-left .niri-viewport { left: 76px; bottom: 12px; }
+    .mode-desktop.dock-right .niri-viewport, .dock-pinned.dock-right .niri-viewport { right: 76px; bottom: 12px; }
+    /* 软键盘弹起时缩减视口高度 */
+    .vkbd-open .niri-viewport { bottom: 236px !important; }
+
+    /* Overview 缩放态 */
+    .overview-mode .niri-viewport {
+      transform: scale(0.82);
+      padding: 18px;
+      background: rgba(15, 23, 42, 0.24);
+      border-radius: 20px;
+      border: 1px dashed var(--accent-active);
+    }
+
+    .niri-col {
+      flex: 0 0 calc(50% - 6px);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: flex-basis 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    /* 平板模式默认 1.0 满宽列，或者窗口手动切满宽 */
+    .mode-tablet .niri-col, .niri-col.full-width {
+      flex: 0 0 100%;
+    }
+
+    .app-win {
+      flex: 1;
+      background: var(--win-bg);
+      border-radius: 14px;
+      border: 1.5px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+      transition: border-color 150ms;
+    }
+    .app-win.focused { border-color: var(--accent-active); box-shadow: 0 0 0 1px var(--accent-active), 0 10px 26px rgba(0,0,0,0.16); }
+
+    /* CSD 原生标题栏：桌面模式显示，平板模式 (prefer-no-csd) 自动隐藏！ */
+    .win-csd {
+      height: 34px;
+      background: var(--win-header);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .mode-tablet .win-csd { display: none; }
+    .csd-btns { display: flex; gap: 6px; }
+    .csd-btns i { width: 11px; height: 11px; border-radius: 50%; background: #94A3B8; display: inline-block; cursor: pointer; }
+    .csd-btns i.close { background: #E11D48; }
+    .win-body { flex: 1; padding: 14px; overflow: auto; font-size: 12.5px; line-height: 1.55; }
+
+    .demo-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-hairline);
+      background: var(--card-glass);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      outline: none;
+      user-select: text;
+    }
+    .demo-input:focus { border-color: var(--accent-active); }
+
+    /* ==================== 3. SMART NIRI DOCK ==================== */
+    .smart-dock {
+      position: absolute;
+      z-index: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 18px;
+      transition: all 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .dock-bottom .smart-dock { bottom: 10px; left: 50%; transform: translateX(-50%); }
+    .dock-left .smart-dock { left: 10px; top: 50%; transform: translateY(-50%); flex-direction: column; }
+    .dock-right .smart-dock { right: 10px; top: 50%; transform: translateY(-50%); flex-direction: column; }
+
+    /* 平板模式默认滑出屏幕外 (exclusive_zone = 0) */
+    .mode-tablet:not(.dock-pinned):not(.dock-peek) .smart-dock {
+      opacity: 0; pointer-events: none;
+    }
+    .mode-tablet.dock-bottom:not(.dock-pinned):not(.dock-peek) .smart-dock { transform: translate(-50%, 74px); }
+    .mode-tablet.dock-left:not(.dock-pinned):not(.dock-peek) .smart-dock { transform: translate(-74px, -50%); }
+    .mode-tablet.dock-right:not(.dock-pinned):not(.dock-peek) .smart-dock { transform: translate(74px, -50%); }
+
+    /* 平板边缘滑入手势热区提示条 */
+    .edge-swipe-zone {
+      position: absolute;
+      z-index: 590;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .mode-tablet:not(.dock-pinned) .edge-swipe-zone { display: flex; }
+    .dock-bottom .edge-swipe-zone { bottom: 0; left: 25%; right: 25%; height: 18px; }
+    .dock-left .edge-swipe-zone { left: 0; top: 25%; bottom: 25%; width: 18px; }
+    .dock-right .edge-swipe-zone { right: 0; top: 25%; bottom: 25%; width: 18px; }
+    .edge-bar {
+      width: 110px; height: 5px; border-radius: 99px;
+      background: var(--text-muted); opacity: 0.45;
+      transition: all 150ms;
+    }
+    .dock-left .edge-bar, .dock-right .edge-bar { width: 5px; height: 110px; }
+    .edge-swipe-zone:hover .edge-bar { opacity: 0.9; background: var(--accent-active); transform: scale(1.08); }
+
+    .dock-sep { width: 1px; height: 26px; background: var(--border-hairline); }
+    .dock-left .dock-sep, .dock-right .dock-sep { width: 26px; height: 1px; }
+
+    .dock-btn {
+      position: relative;
+      height: 38px;
+      min-width: 38px;
+      padding: 0 10px;
+      border-radius: 12px;
+      background: var(--card-glass);
+      border: 1px solid transparent;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 150ms;
+    }
+    .mode-tablet .dock-btn { height: 42px; min-width: 44px; }
+    .dock-btn:hover { background: var(--card-hover); transform: translateY(-1px); }
+    .dock-btn.primary { background: var(--accent-active); color: #FFF; }
+    .dock-btn.focused { background: var(--accent-soft); border-color: var(--accent-active); }
+    .dock-btn.minimized { opacity: 0.62; border: 1px dashed var(--text-muted); }
+    .stack-badge {
+      background: #0F172A; color: #FFF; font-size: 10px; font-weight: 700;
+      padding: 1px 5px; border-radius: 99px;
+    }
+    .pin-btn { display: none; }
+    .mode-tablet .pin-btn { display: inline-flex; }
+
+    /* ==================== 4. OVERLAYS & BACKDROP CATCHER ==================== */
+    .backdrop-catcher {
+      position: absolute;
+      inset: 0;
+      z-index: 650;
+      display: none;
+    }
+    .backdrop-catcher.show { display: block; }
+
+    .overlay-panel {
+      position: absolute;
+      z-index: 700;
+      border-radius: 20px;
+      padding: 16px;
+      display: none;
+      animation: popIn 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .overlay-panel.show { display: block; }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* 灵动岛展开卡片 */
+    .island-card {
+      top: 38px; left: 50%; transform: translateX(-50%);
+      width: 330px;
+    }
+    @keyframes popCenter {
+      from { opacity: 0; transform: translateX(-50%) scale(0.95); }
+      to { opacity: 1; transform: translateX(-50%) scale(1); }
+    }
+    .island-card.show { animation: popCenter 170ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+    /* 通知中心 (左上) */
+    .notify-center { top: 42px; left: 12px; width: 356px; max-height: 560px; overflow-y: auto; }
+    .cal-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr);
+      gap: 4px; text-align: center; font-size: 11.5px; margin-top: 8px;
+    }
+    .cal-grid span { padding: 5px 0; border-radius: 7px; }
+    .cal-grid span.today { background: var(--accent-active); color: #FFF; font-weight: 700; }
+    .notif-item {
+      background: var(--card-glass); border: 1px solid var(--border-hairline);
+      border-radius: 13px; padding: 10px 12px; margin-top: 8px; font-size: 12px;
+    }
+
+    /* 快捷控制中心 (右上) */
+    .control-center { top: 42px; right: 12px; width: 368px; }
+    .slider-row {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--card-glass); padding: 9px 12px; border-radius: 13px; margin-bottom: 8px;
+    }
+    .slider-row input[type=range] { flex: 1; accent-color: var(--accent-active); cursor: pointer; }
+    .tile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .cc-tile {
+      background: var(--card-glass); border: 1px solid var(--border-hairline);
+      border-radius: 14px; padding: 10px 12px; cursor: pointer; transition: 150ms;
+    }
+    .cc-tile:hover { background: var(--card-hover); }
+    .cc-tile.on { background: var(--accent-active); color: #FFFFFF; border-color: transparent; }
+    .cc-tile .t-title { font-size: 12.5px; font-weight: 700; display: flex; justify-content: space-between; }
+    .cc-tile .t-sub { font-size: 11px; opacity: 0.82; margin-top: 3px; }
+    .wifi-drawer {
+      background: var(--card-glass); border: 1px solid var(--accent-active);
+      border-radius: 13px; padding: 10px; margin-top: 8px; display: none; font-size: 12px;
+    }
+    .wifi-drawer.show { display: block; }
+    .power-bar {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px;
+    }
+
+    /* 双态开始菜单：Desktop 贴角紧凑搜索 vs Tablet 居中大图标抽屉 */
+    .start-menu { bottom: 72px; left: 50%; transform: translateX(-50%); width: 340px; }
+    .mode-tablet .start-menu {
+      bottom: auto; top: 50%; left: 50%;
+      transform: translate(-50%, -52%);
+      width: 500px; padding: 20px;
+    }
+    .vkbd-open.mode-tablet .start-menu { top: 34%; }
+    .app-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+    .mode-tablet .app-grid { grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    .app-cell {
+      background: var(--card-glass); border-radius: 13px; padding: 10px 6px;
+      text-align: center; cursor: pointer; transition: 140ms;
+    }
+    .app-cell:hover { background: var(--card-hover); transform: translateY(-2px); }
+    .app-cell .ico { font-size: 22px; }
+    .mode-tablet .app-cell .ico { font-size: 28px; }
+    .app-cell .nm { font-size: 11px; font-weight: 600; margin-top: 5px; }
+
+    /* 窗口操作气泡 */
+    .win-popover { bottom: 72px; left: 50%; transform: translateX(-50%); display: none; gap: 6px; padding: 8px; border-radius: 14px; }
+    .win-popover.show { display: flex; }
+
+    /* 模态弹窗 (Wi-Fi 密码 / 关机二次确认) */
+    .center-modal {
+      top: 45%; left: 50%; transform: translate(-50%, -50%);
+      width: 340px; z-index: 820;
+    }
+
+    /* ==================== 5. TABLET VIRTUAL KEYBOARD (wvkbd + fcitx5) ==================== */
+    .vkbd-panel {
+      position: absolute;
+      left: 8px; right: 8px; bottom: 8px;
+      height: 218px;
+      border-radius: 16px;
+      padding: 8px 10px;
+      z-index: 800;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .vkbd-open .vkbd-panel { display: flex; }
+    .fcitx-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--card-glass); padding: 5px 12px; border-radius: 10px; font-size: 12px;
+    }
+    .kb-row { display: flex; gap: 5px; justify-content: center; }
+    .kb-key {
+      flex: 1; height: 35px; border-radius: 8px;
+      background: var(--card-glass); border: 1px solid var(--border-hairline);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .kb-key:active { background: var(--accent-active); color: #FFF; }
+    .kb-key.wide { flex: 1.6; }
+    .kb-key.space { flex: 4.5; }
+  </style>
+</head>
+<body>
+
+  <!-- 原型外部硬件模拟器开关栏 -->
+  <div class="proto-toolbar">
+    <div class="group">
+      <span class="lbl">硬件双态 (SW_TABLET_MODE):</span>
+      <button class="tbtn active" id="btnDesktop" onclick="setFormFactor('desktop')">⌨️ 桌面模式</button>
+      <button class="tbtn" id="btnTablet" onclick="setFormFactor('tablet')">📱 平板模式</button>
+    </div>
+    <div class="group">
+      <span class="lbl">磨砂主题:</span>
+      <button class="tbtn active" id="btnLight" onclick="setTheme('light')">☀️ 亮色</button>
+      <button class="tbtn" id="btnDark" onclick="setTheme('dark')">🌙 暗色</button>
+    </div>
+    <div class="group">
+      <span class="lbl">重力方向:</span>
+      <button class="tbtn active" id="btnLand" onclick="setOrient(false)">3:2 横屏</button>
+      <button class="tbtn" id="btnPort" onclick="setOrient(true)">2:3 竖屏</button>
+    </div>
+    <div class="group">
+      <span class="lbl">Dock 停靠:</span>
+      <button class="tbtn active" id="btnDockB" onclick="setDockPos('bottom')">底部</button>
+      <button class="tbtn" onclick="setDockPos('left')">左侧</button>
+      <button class="tbtn" onclick="setDockPos('right')">右侧</button>
+    </div>
+    <div class="group">
+      <span class="lbl">灵动岛模拟:</span>
+      <button class="tbtn" onclick="triggerIsland('mpris')">🎵 媒体</button>
+      <button class="tbtn" onclick="triggerIsland('vol')">🔊 音量</button>
+      <button class="tbtn" onclick="triggerIsland('notif')">💬 来通知</button>
+      <button class="tbtn" onclick="triggerIsland('alert')">🪫 低电量</button>
+      <button class="tbtn" onclick="toggleOverview()">🖐 五指总览</button>
+    </div>
+  </div>
+
+  <!-- ==================== SURFACE PRO 7+ 3:2 屏幕容器 ==================== -->
+  <div id="screen" class="surface-bezel theme-light mode-desktop dock-bottom">
+    <div id="dimmer" class="brightness-dimmer"></div>
+
+    <!-- 1. 顶部常驻状态栏 + 中央灵动岛 -->
+    <header class="topbar glass">
+      <div class="tb-pill" onclick="toggleOverlay('notifyCenter')">
+        <span>12月17日 周四 14:28</span>
+        <span id="unreadDot" class="unread-dot"></span>
+      </div>
+
+      <div id="island" class="dynamic-island" onclick="onIslandClick()">
+        <span class="eq-bars"><i></i><i></i><i></i></span>
+        <span id="islandText">晴天 · 周杰伦</span>
+      </div>
+
+      <div class="tb-pill" onclick="toggleOverlay('controlCenter')">
+        <span id="tbModeBadge" style="color:var(--accent-active)">⌨ 桌面</span>
+        <span id="tbWifi">📶 Home-5G</span>
+        <span>ᛒ 2</span>
+        <span style="color:var(--semantic-success)">⚡86%</span>
+      </div>
+    </header>
+
+    <!-- 2. niri 横向无限滚动列视口 -->
+    <main id="viewport" class="niri-viewport">
+      <!-- Column 1: Ghostty -->
+      <section class="niri-col" id="col-ghostty" onclick="focusCol('ghostty')">
+        <div class="app-win focused" id="win-ghostty">
+          <div class="win-csd">
+            <span>👻 Ghostty — ~/PaPaPad (Column #1)</span>
+            <div class="csd-btns"><i onclick="minimizeCol('ghostty', event)" title="暂存最小化"></i><i onclick="toggleColWidth('ghostty', event)" title="切换列宽"></i><i class="close"></i></div>
+          </div>
+          <div class="win-body" style="background:#151922; color:#E2E8F0; font-family:Consolas,monospace;">
+            <div style="color:#60A5FA">surface@papapad <span style="color:#34D399">~/PaPaPad (main)</span> $ cargo run</div>
+            <div style="color:#94A3B8; margin-top:8px;">[INFO] Wayland Layer Shell surfaces initialized</div>
+            <div id="termLog" style="color:#A7F3D0; margin-top:6px;">[INFO] Mode: Desktop (CSD shown, default-column-width: 0.5)</div>
+            <div style="margin-top:14px; color:#94A3B8;">提示：点击上方切换「📱 平板模式」，观察原生标题栏自动隐藏、列宽变 1.0、Dock 自动缩回底部边缘（悬停底边呼出），且点击右侧输入框自动唤起软键盘！</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column 2: Firefox + Nautilus (Stacked x2) -->
+      <section class="niri-col" id="col-firefox" onclick="focusCol('firefox')">
+        <div class="app-win" id="win-firefox">
+          <div class="win-csd">
+            <span>🌐 Firefox — PaPaPad 交互测试 (Column #2 · 1/2)</span>
+            <div class="csd-btns"><i onclick="minimizeCol('firefox', event)"></i><i onclick="toggleColWidth('firefox', event)"></i><i class="close"></i></div>
+          </div>
+          <div class="win-body">
+            <input class="demo-input" placeholder="🔍 在平板模式下点此输入框，自动触发 fcitx5 + 底部虚拟键盘..." onfocus="onInputFocus()" />
+            <div style="margin-top:12px; padding:12px; border-radius:12px; background:var(--accent-soft);">
+              <strong>懂 niri 的空间窗口模型</strong><br/>
+              <span style="color:var(--text-secondary); font-size:12px;">• Dock 图标严格对应当前工作区从左到右的列顺序<br/>• 点击 Dock 上<strong>已聚焦</strong>窗口一键切换 50% ↔ 100% 列宽<br/>• 右键点击 Dock 图标打开「满宽 / 暂存最小化」快捷气泡</span>
+            </div>
+          </div>
+        </div>
+        <div class="app-win" style="flex:0.65;">
+          <div class="win-csd">
+            <span>🗂️ Nautilus — ~/Documents (Column #2 · 2/2 同列堆叠)</span>
+            <div class="csd-btns"><i></i><i></i><i class="close"></i></div>
+          </div>
+          <div class="win-body" style="display:flex; gap:10px; align-items:center;">
+            <div class="dock-btn">📁 docs</div>
+            <div class="dock-btn">📁 mockups</div>
+            <div class="dock-btn">📄 design.md</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column 3: Rnote -->
+      <section class="niri-col" id="col-rnote" onclick="focusCol('rnote')">
+        <div class="app-win" id="win-rnote">
+          <div class="win-csd">
+            <span>✎ Rnote — Surface Pen 手写画布 (Column #3)</span>
+            <div class="csd-btns"><i onclick="minimizeCol('rnote', event)"></i><i onclick="toggleColWidth('rnote', event)"></i><i class="close"></i></div>
+          </div>
+          <div class="win-body">
+            <div style="display:inline-flex; gap:8px; padding:5px 12px; border-radius:99px; background:var(--card-glass); border:1px solid var(--border-hairline); font-size:11.5px;">
+              <span>✒ 压感钢笔</span><span>🖍 荧光笔</span><span>⌫ 橡皮擦</span>
+            </div>
+            <p style="color:var(--text-secondary); margin-top:16px;">横向无限滚动第 3 列 —— 点击下方 Dock 中的「✎ Rnote」平滑滚动聚焦至此列。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 平板模式边缘向内滑呼出热区 -->
+    <div class="edge-swipe-zone" onmouseenter="peekTabletDock()" onclick="peekTabletDock()" title="平板边缘向内滑呼出 Dock">
+      <div class="edge-bar"></div>
+    </div>
+
+    <!-- 3. 懂 niri 的四边可停靠 Smart Dock -->
+    <nav class="smart-dock glass-strong" onmouseleave="unpeekTabletDock()">
+      <button class="dock-btn primary" onclick="toggleOverlay('startMenu')">✦ 开始</button>
+      <div class="dock-btn" onclick="switchWorkspace()" title="点击切换 niri 动态工作区"><span id="wsBadge">1●  2</span></div>
+      <div class="dock-btn" onclick="toggleOverview()" title="niri 全局总览">⊞ 总览</div>
+      <div class="dock-sep"></div>
+
+      <!-- 动态渲染的 niri 列序窗口条带 -->
+      <div id="dockStrip" style="display:flex; gap:6px; flex-direction:inherit;"></div>
+
+      <button class="dock-btn pin-btn" id="pinBtn" onclick="toggleTabletPin()" title="平板模式下临时固定常驻">📌 固定</button>
+    </nav>
+
+    <!-- 4. BackdropCatcher (点击外部空白处自动关闭一切浮层与软键盘) -->
+    <div id="backdrop" class="backdrop-catcher" onclick="closeAllOverlays()"></div>
+
+    <!-- 5A. 灵动岛展开媒体卡片 -->
+    <div id="islandCard" class="overlay-panel island-card glass-strong">
+      <div style="display:flex; gap:12px; align-items:center;">
+        <div style="width:50px;height:50px;border-radius:13px;background:var(--accent-active);color:#FFF;display:flex;align-items:center;justify-content:center;font-size:22px;">♪</div>
+        <div style="flex:1">
+          <div style="font-weight:700; font-size:14px;" id="mprisTitle">晴天 (Sunny Day)</div>
+          <div style="font-size:12px; color:var(--text-secondary);">周杰伦 · PipeWire 高清输出</div>
+        </div>
+      </div>
+      <div style="height:5px;border-radius:99px;background:var(--border-hairline);margin:14px 0 6px;overflow:hidden;">
+        <div style="width:52%;height:100%;background:var(--accent-active);"></div>
+      </div>
+      <div style="display:flex; justify-content:center; gap:12px; margin-top:8px;">
+        <button class="dock-btn" onclick="nextTrack()">⏮</button>
+        <button class="dock-btn primary" id="playBtn" onclick="togglePlay()">⏸</button>
+        <button class="dock-btn" onclick="nextTrack()">⏭</button>
+      </div>
+    </div>
+
+    <!-- 5B. 左上角通知中心 + 迷你日历 -->
+    <div id="notifyCenter" class="overlay-panel notify-center glass-strong">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-size:15px;">通知与日历</strong>
+        <div style="display:flex; gap:6px;">
+          <button class="dock-btn" style="height:28px;font-size:11px;" onclick="toggleDnd()" id="dndHeaderBtn">🌙 勿扰关</button>
+          <button class="dock-btn" style="height:28px;font-size:11px;" onclick="clearNotifs()">清空</button>
+        </div>
+      </div>
+      <div style="background:var(--card-glass); border-radius:14px; padding:10px; margin-top:10px; border:1px solid var(--border-hairline);">
+        <div style="font-size:12.5px; font-weight:700;">2026年 12月</div>
+        <div class="cal-grid">
+          <b>一</b><b>二</b><b>三</b><b>四</b><b>五</b><b>六</b><b>日</b>
+          <span></span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span>
+          <span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span>
+          <span>14</span><span>15</span><span>16</span><span class="today">17</span><span>18</span><span>19</span><span>20</span>
+          <span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span>
+        </div>
+      </div>
+      <div id="notifList">
+        <div class="notif-item"><b>✂️ 屏幕截图已保存</b> <span style="float:right;color:var(--text-muted)">2m</span><br/><span style="color:var(--text-secondary)">已复制至 wl-clipboard 并存入 ~/Pictures</span></div>
+        <div class="notif-item"><b>✎ Rnote 导出完成</b> <span style="float:right;color:var(--text-muted)">18m</span><br/><span style="color:var(--text-secondary)">架构设计手稿.pdf 已保存</span></div>
+      </div>
+    </div>
+
+    <!-- 5C. 右上角快捷控制中心 -->
+    <div id="controlCenter" class="overlay-panel control-center glass-strong">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div>
+          <strong style="font-size:14.5px;">快捷控制中心</strong>
+          <div style="font-size:11px; color:var(--text-secondary);">⚡ 86% 正在充电 · Surface Pro 7+</div>
+        </div>
+        <button class="dock-btn" onclick="doScreenshot()">✂️ 截图</button>
+      </div>
+
+      <div class="slider-row">
+        <span>☀️</span>
+        <input type="range" min="15" max="100" value="88" oninput="onBrightChange(this.value)" />
+        <span id="brightVal" style="font-size:12px;width:34px;text-align:right;">88%</span>
+      </div>
+      <div class="slider-row">
+        <span>🔊</span>
+        <input type="range" min="0" max="100" value="68" oninput="onVolChange(this.value)" />
+        <span id="volVal" style="font-size:12px;width:34px;text-align:right;">68%</span>
+      </div>
+
+      <div class="tile-grid">
+        <div class="cc-tile on" id="tileWifi" onclick="toggleWifiDrawer()">
+          <div class="t-title"><span>📶 Wi-Fi</span><span>▾</span></div>
+          <div class="t-sub">Home-5G · 点击展开</div>
+        </div>
+        <div class="cc-tile on" id="tileBt" onclick="this.classList.toggle('on')">
+          <div class="t-title"><span>ᛒ 蓝牙</span></div>
+          <div class="t-sub">已连接 2 台</div>
+        </div>
+        <div class="cc-tile" onclick="cyclePowerProfile(this)">
+          <div class="t-title"><span>⚡ 电源档位</span></div>
+          <div class="t-sub" id="ppSub">均衡模式</div>
+        </div>
+        <div class="cc-tile on" onclick="this.classList.toggle('on')">
+          <div class="t-title"><span>🔄 自动旋转</span></div>
+          <div class="t-sub">平板重力感应开启</div>
+        </div>
+        <div class="cc-tile" onclick="setFormFactor(state.mode === 'desktop' ? 'tablet' : 'desktop')">
+          <div class="t-title"><span>📱 形态切换</span></div>
+          <div class="t-sub" id="ccModeSub">当前：桌面模式</div>
+        </div>
+        <div class="cc-tile" onclick="setTheme(state.theme === 'light' ? 'dark' : 'light')">
+          <div class="t-title"><span>🌗 外观主题</span></div>
+          <div class="t-sub" id="ccThemeSub">亮色磨砂玻璃</div>
+        </div>
+        <div class="cc-tile" id="tileDnd" onclick="toggleDnd()">
+          <div class="t-title"><span>🌙 勿扰模式</span></div>
+          <div class="t-sub" id="dndSub">已关闭</div>
+        </div>
+        <div class="cc-tile" onclick="toggleManualVkbd()">
+          <div class="t-title"><span>⌨️ 虚拟键盘</span></div>
+          <div class="t-sub">手动唤起 / 收起</div>
+        </div>
+      </div>
+
+      <!-- 内联 Wi-Fi 二级列表 -->
+      <div id="wifiDrawer" class="wifi-drawer">
+        <div style="font-weight:700; margin-bottom:6px;">可用无线网络 (NetworkManager)</div>
+        <div style="padding:5px 8px; border-radius:8px; background:var(--accent-soft); font-weight:600;">✓ Home-5G (已连接)</div>
+        <div style="padding:6px 8px; cursor:pointer; display:flex; justify-content:space-between;" onclick="openWifiModal('Surface-Hotspot')">
+          <span>🔒 Surface-Hotspot (iPhone)</span><span style="color:var(--accent-active)">连接 ▸</span>
+        </div>
+      </div>
+
+      <div class="power-bar">
+        <button class="dock-btn" onclick="openPowerConfirm('锁屏 (gtklock)')">🔒 锁屏</button>
+        <button class="dock-btn" onclick="openPowerConfirm('休眠 (Suspend)')">💤 休眠</button>
+        <button class="dock-btn" onclick="openPowerConfirm('重启系统')">🔄 重启</button>
+        <button class="dock-btn" style="color:var(--semantic-danger)" onclick="openPowerConfirm('关闭电源')">⏻ 关机</button>
+      </div>
+    </div>
+
+    <!-- 5D. 双态开始菜单 (Desktop 搜索浮窗 / Tablet 居中大网格) -->
+    <div id="startMenu" class="overlay-panel start-menu glass-strong">
+      <input id="appSearch" class="demo-input" placeholder="🔍 搜索应用名称或拼音..." oninput="renderApps(this.value)" onfocus="onInputFocus()" />
+      <div id="appGrid" class="app-grid"></div>
+    </div>
+
+    <!-- 5E. Dock 窗口右键快捷气泡 -->
+    <div id="winPopover" class="overlay-panel win-popover glass-strong">
+      <button class="dock-btn" onclick="popAction('width')">↔ 满宽/半宽</button>
+      <button class="dock-btn" onclick="popAction('min')">📥 暂存最小化</button>
+      <button class="dock-btn" style="color:var(--semantic-danger)" onclick="closeAllOverlays()">✕ 取消</button>
+    </div>
+
+    <!-- 5F. Wi-Fi 密码弹窗 & 电源二次确认弹窗 -->
+    <div id="wifiModal" class="overlay-panel center-modal glass-strong">
+      <strong id="wifiModalTitle">连接加密 Wi-Fi</strong>
+      <p style="font-size:12px; color:var(--text-secondary);">输入 WPA2/WPA3 密码（平板模式自动唤醒软键盘）：</p>
+      <input class="demo-input" type="password" value="papapad2026" onfocus="onInputFocus()" />
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button class="dock-btn" style="flex:1" onclick="closeAllOverlays()">取消</button>
+        <button class="dock-btn primary" style="flex:1" onclick="confirmWifi()">连接</button>
+      </div>
+    </div>
+
+    <div id="powerModal" class="overlay-panel center-modal glass-strong">
+      <strong id="powerModalTitle" style="font-size:15px;">确认执行操作？</strong>
+      <p style="font-size:12px; color:var(--text-secondary);">防平板手持误触二次确认，按取消或点外部遮罩安全返回。</p>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button class="dock-btn" style="flex:1" onclick="closeAllOverlays()">取消</button>
+        <button class="dock-btn primary" style="flex:1; background:var(--semantic-danger);" onclick="confirmPower()">确认执行</button>
+      </div>
+    </div>
+
+    <!-- 6. 平板模式自动虚拟键盘 (fcitx5 + wvkbd-mobintl) -->
+    <div class="vkbd-panel glass-strong" onclick="event.stopPropagation()">
+      <div class="fcitx-bar">
+        <span><b style="color:var(--accent-active)">1. 帕帕平板</b> &nbsp; 2. 平板 &nbsp; 3. 排版 &nbsp; <small style="color:var(--text-muted)">(fcitx5 原生中文候选)</small></span>
+        <button class="dock-btn" style="height:24px;font-size:11px;" onclick="setVkbd(false)">⌨↓ 收起</button>
+      </div>
+      <div class="kb-row"><div class="kb-key">Q</div><div class="kb-key">W</div><div class="kb-key">E</div><div class="kb-key">R</div><div class="kb-key">T</div><div class="kb-key">Y</div><div class="kb-key">U</div><div class="kb-key">I</div><div class="kb-key">O</div><div class="kb-key">P</div></div>
+      <div class="kb-row"><div class="kb-key">A</div><div class="kb-key">S</div><div class="kb-key">D</div><div class="kb-key">F</div><div class="kb-key">G</div><div class="kb-key">H</div><div class="kb-key">J</div><div class="kb-key">K</div><div class="kb-key">L</div></div>
+      <div class="kb-row"><div class="kb-key wide">⇧</div><div class="kb-key">Z</div><div class="kb-key">X</div><div class="kb-key">C</div><div class="kb-key">V</div><div class="kb-key">B</div><div class="kb-key">N</div><div class="kb-key">M</div><div class="kb-key wide">⌫</div></div>
+      <div class="kb-row"><div class="kb-key wide">?123</div><div class="kb-key wide">中/EN</div><div class="kb-key space">空 格</div><div class="kb-key wide" style="background:var(--accent-active);color:#FFF;" onclick="setVkbd(false)">回车 ↵</div></div>
+    </div>
+  </div>
+
+  <script>
+    const APPS = [
+      { name: 'Firefox', py: 'liulanqi', ico: '🌐' },
+      { name: 'Ghostty', py: 'zhongduan', ico: '👻' },
+      { name: 'Rnote', py: 'shouxiebiji', ico: '✎' },
+      { name: '文件管理', py: 'wenjian nautilus', ico: '🗂️' },
+      { name: 'PDF 阅读', py: 'papers pdf', ico: '📄' },
+      { name: '图像查看', py: 'loupe tupian', ico: '🖼️' },
+      { name: '输入法', py: 'fcitx5 pinyin', ico: '⌨️' },
+      { name: '音频矩阵', py: 'pipewire yinpin', ico: '🎵' },
+      { name: '蓝牙设备', py: 'bluez lanya', ico: 'ᛒ' },
+      { name: '外壳设置', py: 'papapad config', ico: '⚙️' }
+    ];
+
+    const state = {
+      mode: 'desktop',
+      theme: 'light',
+      dockPos: 'bottom',
+      pinned: false,
+      dnd: false,
+      playing: true,
+      ws: 1,
+      focusedCol: 'ghostty',
+      popoverTarget: 'ghostty',
+      cols: [
+        { id: 'ghostty', title: 'Ghostty', ico: '👻', stack: 1, full: false, min: false },
+        { id: 'firefox', title: 'Firefox', ico: '🌐', stack: 2, full: false, min: false },
+        { id: 'rnote',   title: 'Rnote',   ico: '✎', stack: 1, full: false, min: false }
+      ]
+    };
+
+    const screenEl = document.getElementById('screen');
+    let osdTimer = null;
+
+    function renderDock() {
+      const strip = document.getElementById('dockStrip');
+      strip.innerHTML = '';
+      state.cols.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'dock-btn' + (state.focusedCol === c.id && !c.min ? ' focused' : '') + (c.min ? ' minimized' : '');
+        btn.title = c.min ? '已暂存至 papapad-minimized (点击恢复)' : '左键聚焦/切列宽 · 右键打开窗口菜单';
+        btn.innerHTML = `<span>${c.ico}</span><span>${c.title}</span>` +
+                        (c.stack > 1 ? `<span class="stack-badge">×${c.stack}</span>` : '') +
+                        (c.min ? `<span>⤓</span>` : '');
+        btn.onclick = () => {
+          if (c.min) {
+            c.min = false;
+            document.getElementById('col-' + c.id).style.display = 'flex';
+            focusCol(c.id);
+          } else if (state.focusedCol === c.id) {
+            toggleColWidth(c.id);
+          } else {
+            focusCol(c.id);
+          }
+          if (state.mode === 'tablet' && !state.pinned) screenEl.classList.remove('dock-peek');
+        };
+        btn.oncontextmenu = (e) => {
+          e.preventDefault();
+          state.popoverTarget = c.id;
+          toggleOverlay('winPopover');
+        };
+        strip.appendChild(btn);
+      });
+    }
+
+    function focusCol(id) {
+      state.focusedCol = id;
+      document.querySelectorAll('.app-win').forEach(w => w.classList.remove('focused'));
+      const win = document.getElementById('win-' + id);
+      if (win) win.classList.add('focused');
+      const colEl = document.getElementById('col-' + id);
+      if (colEl) colEl.scrollIntoView({ behavior: 'smooth', inline: 'start' });
+      renderDock();
+    }
+
+    function toggleColWidth(id, ev) {
+      if (ev) ev.stopPropagation();
+      const c = state.cols.find(x => x.id === id);
+      c.full = !c.full;
+      document.getElementById('col-' + id).classList.toggle('full-width', c.full);
+      showTransientOsd(`↔ ${c.title} 列宽切换为 ${c.full ? '100%' : '50%'}`);
+    }
+
+    function minimizeCol(id, ev) {
+      if (ev) ev.stopPropagation();
+      const c = state.cols.find(x => x.id === id);
+      c.min = true;
+      document.getElementById('col-' + id).style.display = 'none';
+      showTransientOsd(`📥 已暂存至 papapad-minimized 工作区`);
+      renderDock();
+    }
+
+    function popAction(act) {
+      closeAllOverlays();
+      if (act === 'width') toggleColWidth(state.popoverTarget);
+      if (act === 'min') minimizeCol(state.popoverTarget);
+    }
+
+    function setFormFactor(mode) {
+      state.mode = mode;
+      screenEl.classList.toggle('mode-desktop', mode === 'desktop');
+      screenEl.classList.toggle('mode-tablet', mode === 'tablet');
+      document.getElementById('btnDesktop').classList.toggle('active', mode === 'desktop');
+      document.getElementById('btnTablet').classList.toggle('active', mode === 'tablet');
+      document.getElementById('tbModeBadge').textContent = mode === 'desktop' ? '⌨ 桌面' : '📱 平板';
+      document.getElementById('ccModeSub').textContent = mode === 'desktop' ? '当前：桌面模式' : '当前：平板模式';
+      document.getElementById('termLog').textContent = mode === 'desktop'
+        ? '[INFO] Mode: Desktop -> wrote papapad-mode.kdl (CSD: on, col: 0.5)'
+        : '[INFO] Mode: Tablet -> wrote papapad-mode.kdl (prefer-no-csd, col: 1.0)';
+      if (mode === 'desktop') setVkbd(false);
+      showTransientOsd(mode === 'tablet' ? '📱 已切换至平板模式 · 隐藏标题栏' : '⌨️ 已切换至桌面模式 · 双列并排');
+    }
+
+    function setTheme(th) {
+      state.theme = th;
+      screenEl.classList.toggle('theme-light', th === 'light');
+      screenEl.classList.toggle('theme-dark', th === 'dark');
+      document.getElementById('btnLight').classList.toggle('active', th === 'light');
+      document.getElementById('btnDark').classList.toggle('active', th === 'dark');
+      document.getElementById('ccThemeSub').textContent = th === 'light' ? '亮色磨砂玻璃' : '暗色磨砂玻璃';
+    }
+
+    function setOrient(portrait) {
+      screenEl.classList.toggle('portrait', portrait);
+      document.getElementById('btnLand').classList.toggle('active', !portrait);
+      document.getElementById('btnPort').classList.toggle('active', portrait);
+      showTransientOsd(portrait ? '🔄 eDP-1 重力旋转：90° 竖屏' : '🔄 eDP-1 重力旋转：Normal 横屏');
+    }
+
+    function setDockPos(pos) {
+      screenEl.classList.remove('dock-bottom', 'dock-left', 'dock-right');
+      screenEl.classList.add('dock-' + pos);
+    }
+
+    function peekTabletDock() { screenEl.classList.add('dock-peek'); }
+    function unpeekTabletDock() { screenEl.classList.remove('dock-peek'); }
+    function toggleTabletPin() {
+      state.pinned = !state.pinned;
+      screenEl.classList.toggle('dock-pinned', state.pinned);
+      document.getElementById('pinBtn').textContent = state.pinned ? '📌 已固定' : '📌 固定';
+    }
+
+    function toggleOverlay(id) {
+      const target = document.getElementById(id);
+      const wasOpen = target.classList.contains('show');
+      closeAllOverlays();
+      if (!wasOpen) {
+        document.getElementById('backdrop').classList.add('show');
+        target.classList.add('show');
+        if (id === 'startMenu' && state.mode === 'desktop') {
+          setTimeout(() => document.getElementById('appSearch').focus(), 40);
+        }
+      }
+    }
+
+    function closeAllOverlays() {
+      document.querySelectorAll('.overlay-panel').forEach(p => p.classList.remove('show'));
+      document.getElementById('backdrop').classList.remove('show');
+      setVkbd(false);
+    }
+
+    function onInputFocus() {
+      if (state.mode === 'tablet') {
+        setVkbd(true);
+        document.getElementById('backdrop').classList.add('show');
+      }
+    }
+    function setVkbd(visible) { screenEl.classList.toggle('vkbd-open', visible); }
+    function toggleManualVkbd() {
+      closeAllOverlays();
+      setVkbd(!screenEl.classList.contains('vkbd-open'));
+    }
+
+    function showTransientOsd(html, pct) {
+      const el = document.getElementById('island');
+      el.className = 'dynamic-island';
+      el.innerHTML = pct !== undefined
+        ? `<span>${html}</span><div class="osd-bar"><div class="osd-fill" style="width:${pct}%"></div></div><span>${pct}%</span>`
+        : `<span>${html}</span>`;
+      clearTimeout(osdTimer);
+      osdTimer = setTimeout(() => restorePersistentIsland(), 1800);
+    }
+
+    function restorePersistentIsland() {
+      const el = document.getElementById('island');
+      if (state.playing) {
+        el.className = 'dynamic-island';
+        el.innerHTML = `<span class="eq-bars"><i></i><i></i><i></i></span><span>晴天 · 周杰伦</span>`;
+      } else {
+        el.className = 'dynamic-island idle';
+        el.innerHTML = '';
+      }
+    }
+
+    function triggerIsland(kind) {
+      if (kind === 'mpris') { state.playing = true; restorePersistentIsland(); }
+      if (kind === 'vol') showTransientOsd('🔊 音量', 72);
+      if (kind === 'notif') {
+        if (state.dnd) { showTransientOsd('🌙 勿扰已开启，通知已静默入库'); return; }
+        showTransientOsd('💬 GitHub CI：PaPaPad cargo test 通过 ✓');
+        document.getElementById('unreadDot').style.display = 'inline-block';
+      }
+      if (kind === 'alert') {
+        clearTimeout(osdTimer);
+        const el = document.getElementById('island');
+        el.className = 'dynamic-island alert';
+        el.innerHTML = '🪫 电量仅剩 9% · 点击开启省电模式';
+      }
+    }
+
+    function onIslandClick() { toggleOverlay('islandCard'); }
+    function togglePlay() {
+      state.playing = !state.playing;
+      document.getElementById('playBtn').textContent = state.playing ? '⏸' : '▶';
+      restorePersistentIsland();
+    }
+    function nextTrack() {
+      document.getElementById('mprisTitle').textContent = '七里香 (Common Jasmin Orange)';
+      showTransientOsd('🎵 切歌：七里香 · 周杰伦');
+    }
+
+    function onBrightChange(v) {
+      document.getElementById('brightVal').textContent = v + '%';
+      document.getElementById('dimmer').style.opacity = ((100 - v) / 140).toFixed(2);
+      showTransientOsd('☀️ 亮度', v);
+    }
+    function onVolChange(v) {
+      document.getElementById('volVal').textContent = v + '%';
+      showTransientOsd('🔊 音量', v);
+    }
+    function toggleWifiDrawer() { document.getElementById('wifiDrawer').classList.toggle('show'); }
+    function openWifiModal(ssid) {
+      closeAllOverlays();
+      document.getElementById('backdrop').classList.add('show');
+      document.getElementById('wifiModalTitle').textContent = '连接 ' + ssid;
+      document.getElementById('wifiModal').classList.add('show');
+    }
+    function confirmWifi() {
+      document.getElementById('tbWifi').textContent = '📶 Surface-Hotspot';
+      closeAllOverlays();
+      showTransientOsd('📶 已连接至 Surface-Hotspot');
+    }
+    function openPowerConfirm(label) {
+      closeAllOverlays();
+      document.getElementById('backdrop').classList.add('show');
+      document.getElementById('powerModalTitle').textContent = '确认执行：' + label + '？';
+      document.getElementById('powerModal').classList.add('show');
+    }
+    function confirmPower() {
+      closeAllOverlays();
+      showTransientOsd('✓ 已向 systemd-logind 发送会话指令');
+    }
+    function toggleDnd() {
+      state.dnd = !state.dnd;
+      document.getElementById('tileDnd').classList.toggle('on', state.dnd);
+      document.getElementById('dndSub').textContent = state.dnd ? '已开启（拦截弹窗）' : '已关闭';
+      document.getElementById('dndHeaderBtn').textContent = state.dnd ? '🌙 勿扰开' : '🌙 勿扰关';
+    }
+    function clearNotifs() {
+      document.getElementById('notifList').innerHTML = '<div style="text-align:center;padding:26px;color:var(--text-muted);font-size:12px;">暂无未读通知</div>';
+      document.getElementById('unreadDot').style.display = 'none';
+    }
+    function cyclePowerProfile(el) {
+      const modes = ['均衡模式', '高性能模式', '省电模式'];
+      const sub = document.getElementById('ppSub');
+      const idx = (modes.indexOf(sub.textContent) + 1) % modes.length;
+      sub.textContent = modes[idx];
+      el.classList.toggle('on', idx !== 0);
+      showTransientOsd('⚡ 电源档位：' + modes[idx]);
+    }
+    function doScreenshot() {
+      closeAllOverlays();
+      setTimeout(() => showTransientOsd('✂️ 截图已保存至剪贴板与 ~/Pictures'), 220);
+    }
+    function toggleOverview() {
+      closeAllOverlays();
+      screenEl.classList.toggle('overview-mode');
+    }
+    function switchWorkspace() {
+      state.ws = state.ws === 1 ? 2 : 1;
+      document.getElementById('wsBadge').textContent = state.ws === 1 ? '1●  2' : '1  2●';
+      showTransientOsd(`⊞ 已切换至 niri 工作区 #${state.ws}`);
+    }
+
+    function renderApps(q = '') {
+      const grid = document.getElementById('appGrid');
+      const kw = q.trim().toLowerCase();
+      grid.innerHTML = '';
+      APPS.filter(a => !kw || a.name.toLowerCase().includes(kw) || a.py.includes(kw)).forEach(a => {
+        const div = document.createElement('div');
+        div.className = 'app-cell';
+        div.innerHTML = `<div class="ico">${a.ico}</div><div class="nm">${a.name}</div>`;
+        div.onclick = () => { closeAllOverlays(); showTransientOsd(`🚀 正在启动 ${a.name}...`); };
+        grid.appendChild(div);
+      });
+    }
+
+    renderDock();
+    renderApps();
+  </script>
+</body>
+</html>

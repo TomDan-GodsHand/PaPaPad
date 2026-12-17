@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" width="1200" height="740" font-family="system-ui, -apple-system, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <filter id="drop" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="740" fill="#F8FAFC"/>
+  <text x="32" y="38" font-size="19" font-weight="700" fill="#0F172A">四边自适应 Dock、触控手势热区图与模态确认弹窗设计稿</text>
+  <text x="32" y="60" font-size="12.5" fill="#475569">涵盖左侧竖排 Dock（天然对齐 niri 纵向工作区）、平板边缘手势触发热区、以及防误触电源确认框 / Wi-Fi 密码连接框</text>
+
+  <!-- ==================== 1. LEFT VERTICAL DOCK VARIANT ==================== -->
+  <g transform="translate(32, 86)" filter="url(#drop)">
+    <rect width="276" height="618" rx="18" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="28" font-size="13" font-weight="700" fill="#0F172A">1. 左/右侧竖排 Dock 变体</text>
+    <text x="18" y="48" font-size="11" fill="#64748B">position = "left" | "right"</text>
+
+    <!-- Simulated Screen Left Edge + Vertical Dock -->
+    <rect x="20" y="64" width="236" height="534" rx="14" fill="#E2E8F0"/>
+    <g transform="translate(30, 82)" filter="url(#drop)">
+      <rect width="58" height="498" rx="18" fill="#F8FAFC" fill-opacity="0.92" stroke="#0F172A" stroke-opacity="0.12"/>
+      <!-- Start -->
+      <rect x="8" y="10" width="42" height="42" rx="12" fill="#3B82F6"/>
+      <text x="21" y="37" font-size="17" font-weight="700" fill="#FFF">✦</text>
+
+      <!-- Vertical Workspaces (100% aligns with niri vertical workspace axis!) -->
+      <rect x="10" y="64" width="38" height="96" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+      <rect x="15" y="70" width="28" height="24" rx="7" fill="#3B82F6"/>
+      <text x="25" y="86" font-size="11.5" font-weight="700" fill="#FFF">1</text>
+      <text x="25" y="116" font-size="11.5" font-weight="600" fill="#475569">2</text>
+      <text x="25" y="144" font-size="11.5" font-weight="600" fill="#94A3B8">3</text>
+
+      <!-- Overview -->
+      <rect x="10" y="168" width="38" height="38" rx="11" fill="#FFFFFF" stroke="#CBD5E1"/>
+      <text x="21" y="192" font-size="15" fill="#0F172A">⊞</text>
+
+      <line x1="12" y1="218" x2="46" y2="218" stroke="#CBD5E1"/>
+
+      <!-- Niri Column Windows (Top-to-Bottom maps Left-to-Right columns) -->
+      <rect x="8" y="230" width="42" height="42" rx="12" fill="#3B82F6" fill-opacity="0.16" stroke="#3B82F6"/>
+      <rect x="2" y="241" width="3" height="20" rx="1.5" fill="#3B82F6"/>
+      <text x="20" y="257" font-size="17">👻</text>
+
+      <g transform="translate(8, 280)">
+        <rect width="42" height="42" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+        <text x="12" y="27" font-size="17">🌐</text>
+        <rect x="22" y="-4" width="22" height="16" rx="8" fill="#0F172A"/>
+        <text x="26" y="8" font-size="9.5" font-weight="700" fill="#FFF">×2</text>
+      </g>
+
+      <rect x="8" y="330" width="42" height="42" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+      <text x="21" y="357" font-size="17">✎</text>
+
+      <line x1="12" y1="388" x2="46" y2="388" stroke="#CBD5E1"/>
+
+      <!-- Scratchpad Minimized -->
+      <g transform="translate(8, 400)" opacity="0.65">
+        <rect width="42" height="42" rx="12" fill="#E2E8F0" stroke="#94A3B8" stroke-dasharray="3 2"/>
+        <text x="12" y="27" font-size="16">📄</text>
+      </g>
+
+      <!-- Pin Button -->
+      <rect x="10" y="450" width="38" height="36" rx="10" fill="#F1F5F9"/>
+      <text x="21" y="473" font-size="13">📌</text>
+    </g>
+
+    <!-- Callout annotations -->
+    <text x="102" y="130" font-size="11" font-weight="600" fill="#1D4ED8">← 纵向工作区指示器</text>
+    <text x="102" y="146" font-size="10.5" fill="#475569">与 niri 上下切工作区直觉一致</text>
+    <text x="102" y="256" font-size="11" font-weight="600" fill="#0F172A">← 当前聚焦列高亮条</text>
+    <text x="102" y="306" font-size="11" font-weight="600" fill="#0F172A">← 同列双窗 ×2 角标</text>
+    <text x="102" y="424" font-size="11" font-weight="600" fill="#475569">← 暂存最小化槽位</text>
+  </g>
+
+  <!-- ==================== 2. TOUCH GESTURE HOTZONES DIAGRAM ==================== -->
+  <g transform="translate(332, 86)" filter="url(#drop)">
+    <rect width="836" height="316" rx="18" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="20" y="28" font-size="13" font-weight="700" fill="#0F172A">2. Surface Pro 7+ 触控手势热区与旋转坐标归一化（TouchGestureEngine）</text>
+
+    <!-- Tablet Screen Frame -->
+    <g transform="translate(24, 46)">
+      <rect width="430" height="248" rx="14" fill="#0F172A" stroke="#334155" stroke-width="2"/>
+
+      <!-- Top-Left Hotzone (<38% X, Top 18px) -->
+      <rect x="6" y="6" width="154" height="24" rx="8" fill="#3B82F6" fill-opacity="0.35" stroke="#60A5FA" stroke-dasharray="4 2"/>
+      <text x="22" y="22" font-size="10.5" font-weight="700" fill="#BFDBFE">↙ 左上角下滑：通知与日历</text>
+
+      <!-- Top-Right Hotzone (>62% X, Top 18px) -->
+      <rect x="270" y="6" width="154" height="24" rx="8" fill="#10B981" fill-opacity="0.35" stroke="#34D399" stroke-dasharray="4 2"/>
+      <text x="284" y="22" font-size="10.5" font-weight="700" fill="#A7F3D0">↘ 右上角下滑：快捷控制中心</text>
+
+      <!-- Center 5-Finger Pinch-In -->
+      <circle cx="215" cy="126" r="54" fill="#60A5FA" fill-opacity="0.12" stroke="#60A5FA" stroke-dasharray="4 3"/>
+      <circle cx="215" cy="76" r="6" fill="#60A5FA"/>
+      <circle cx="262" cy="106" r="6" fill="#60A5FA"/>
+      <circle cx="246" cy="162" r="6" fill="#60A5FA"/>
+      <circle cx="184" cy="162" r="6" fill="#60A5FA"/>
+      <circle cx="168" cy="106" r="6" fill="#60A5FA"/>
+      <text x="171" y="129" font-size="11" font-weight="700" fill="#F8FAFC">五指向内捏合</text>
+      <text x="170" y="144" font-size="10" fill="#93C5FD">ToggleOverview</text>
+
+      <!-- Bottom Dock Edge Swipe Hotzone (Bottom 16px -> Swipe Up >32px) -->
+      <rect x="64" y="222" width="302" height="20" rx="8" fill="#F59E0B" fill-opacity="0.32" stroke="#FBBF24" stroke-dasharray="4 2"/>
+      <text x="116" y="236" font-size="10.5" font-weight="700" fill="#FDE68A">↑ 停靠边 &lt;16px 向内滑 &gt;32px：呼出平板 Dock</text>
+    </g>
+
+    <!-- Gesture Rules Text -->
+    <g transform="translate(476, 58)" font-size="12" fill="#334155">
+      <text x="0" y="16" font-weight="700" fill="#0F172A">非抢占式手势识别规格：</text>
+      <text x="0" y="44">• 只读打开 /dev/input/event*，绝不 EVIOCGRAB</text>
+      <text x="0" y="70">• 屏幕旋转 90°/180°/270° 时先变换触点矩阵</text>
+      <text x="0" y="96">• 五指捏合：5 触点到质心平均距离缩小 ≥ 35%</text>
+      <text x="0" y="122">• 顶角下拉：起点距顶边 ≤ 18px，垂直位移 ≥ 36px</text>
+      <text x="0" y="148">• Dock 边滑入：跟随手指展示 EdgeSwipeIndicator</text>
+      <text x="0" y="174">• Desktop 模式下默认停用边缘滑 Dock 防误触</text>
+    </g>
+  </g>
+
+  <!-- ==================== 3. MODALS: WIFI AUTH & SESSION POWER CONFIRM ==================== -->
+  <g transform="translate(332, 422)" filter="url(#drop)">
+    <!-- Wi-Fi Password Modal -->
+    <rect x="0" y="0" width="406" height="282" rx="18" fill="#161920" stroke="#334155"/>
+    <text x="22" y="34" font-size="14" font-weight="700" fill="#F8FAFC">3A. WifiAuthModal · 连接加密无线网络</text>
+    <text x="22" y="56" font-size="12" fill="#94A3B8">SSID：Surface-Hotspot (WPA2 / WPA3)</text>
+
+    <rect x="22" y="76" width="362" height="44" rx="12" fill="#0F172A" stroke="#60A5FA" stroke-width="1.5"/>
+    <text x="36" y="103" font-size="13" fill="#F8FAFC">••••••••••••|</text>
+    <text x="336" y="103" font-size="12" fill="#94A3B8">👁</text>
+
+    <text x="22" y="144" font-size="11" fill="#64748B">平板模式下弹出时自动唤醒底部虚拟键盘，面板上移避让</text>
+
+    <rect x="22" y="218" width="174" height="44" rx="12" fill="#262A34"/>
+    <text x="95" y="245" font-size="13" font-weight="600" fill="#CBD5E1">取消</text>
+    <rect x="210" y="218" width="174" height="44" rx="12" fill="#3B82F6"/>
+    <text x="283" y="245" font-size="13" font-weight="700" fill="#FFFFFF">连接</text>
+
+    <!-- Session Power 2-Step Confirmation Modal -->
+    <g transform="translate(430, 0)">
+      <rect x="0" y="0" width="406" height="282" rx="18" fill="#161920" stroke="#FB7185" stroke-opacity="0.45"/>
+      <circle cx="44" cy="44" r="20" fill="#E11D48" fill-opacity="0.22"/>
+      <text x="36" y="51" font-size="18" fill="#FB7185">⏻</text>
+      <text x="76" y="40" font-size="15" font-weight="700" fill="#F8FAFC">3B. SessionConfirmModal · 确认关机？</text>
+      <text x="76" y="60" font-size="12" fill="#94A3B8">当前还有 3 个运行中窗口（Rnote 含未保存更改风险）</text>
+
+      <rect x="22" y="88" width="362" height="96" rx="14" fill="#262A34"/>
+      <text x="38" y="118" font-size="12" fill="#CBD5E1">• 防平板手持误触二次确认（KeyboardMode::Exclusive）</text>
+      <text x="38" y="142" font-size="12" fill="#CBD5E1">• 按 Esc 或点击遮罩空白处立即取消</text>
+      <text x="38" y="166" font-size="12" fill="#CBD5E1">• 确认后调用 logind.Manager.PowerOff(true)</text>
+
+      <rect x="22" y="218" width="174" height="44" rx="12" fill="#262A34"/>
+      <text x="95" y="245" font-size="13" font-weight="600" fill="#CBD5E1">取消</text>
+      <rect x="210" y="218" width="174" height="44" rx="12" fill="#E11D48"/>
+      <text x="271" y="245" font-size="13" font-weight="700" fill="#FFFFFF">立即关机</text>
+    </g>
+  </g>
+</svg>

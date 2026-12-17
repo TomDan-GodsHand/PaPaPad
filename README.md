@@ -45,8 +45,30 @@
 
 ---
 
-## 文档
+## 界面预览（双态自适应设计稿）
 
-- [完整产品设计与技术架构规格书](docs/design.md)
-- [架构底座与分阶段落地计划](docs/plan.md)
-- [Surface Pro 7+ 完整安装与上手指南（实测验证）](docs/install.md)
+| 桌面模式（`FormFactor::Desktop` · 亮色磨砂） | 平板模式（`FormFactor::Tablet` · 暗色磨砂 + 横竖屏软键盘） |
+|---|---|
+| ![Desktop Mode](docs/mockups/01-desktop-mode.svg) | ![Tablet Mode](docs/mockups/02-tablet-mode.svg) |
+
+> 本地用任意浏览器打开 [`docs/mockups/interactive-prototype.html`](docs/mockups/interactive-prototype.html) 即可直接交互体验双态切换、亮暗主题、横竖屏旋转、四边 Dock、灵动岛多状态、开始菜单与虚拟键盘弹出联动。
+
+---
+
+## 文档与设计稿体系
+
+- **总体规划**
+  - [产品总体设计与分阶段路线规格书](docs/design.md)
+  - [早期底座与阶段演进草案](docs/plan.md)
+  - [Surface Pro 7+ 完整安装与上手指南（实测验证）](docs/install.md)
+- **底层、架构与界面深度设计**
+  - [系统底层与运行时底座设计（内核设备 / Wayland Layer Shell / `niri-ipc` / D-Bus 全契约）](docs/system-foundation.md)
+  - [全量组件清单、组件架构与组件间交互协议（26 组件 / `AppState` / 6 大交互时序与状态机）](docs/component-architecture.md)
+  - [组件界面与 GTK4 视觉交互设计规范（尺寸栅格 / Widget 树 / CSS 规范 / 全套 SVG 设计稿）](docs/ui-spec.md)
+- **视觉设计稿与交互原型（`docs/mockups/`）**
+  - [`01-desktop-mode.svg`](docs/mockups/01-desktop-mode.svg) — 桌面模式全景（双列 0.5 + 原生标题栏 + 常驻 Dock + 紧凑搜索菜单）
+  - [`02-tablet-mode.svg`](docs/mockups/02-tablet-mode.svg) — 平板模式全景（横屏大图标抽屉 + 边缘悬浮 Dock + 竖屏 `fcitx5` 虚拟键盘）
+  - [`03-dynamic-island-states.svg`](docs/mockups/03-dynamic-island-states.svg) — 顶部状态栏与中央灵动岛 6 级优先级全状态稿
+  - [`04-control-and-notify-center.svg`](docs/mockups/04-control-and-notify-center.svg) — 快捷控制中心与通知日历中心双主题设计稿
+  - [`05-dock-variants-and-gestures.svg`](docs/mockups/05-dock-variants-and-gestures.svg) — 四边竖排 Dock 变体、触控手势热区与二次确认模态框
+  - [`interactive-prototype.html`](docs/mockups/interactive-prototype.html) — 零依赖可交互双态桌面原型

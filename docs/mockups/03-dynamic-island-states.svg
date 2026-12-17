@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" font-family="system-ui, -apple-system, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <filter id="cardDrop" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="720" fill="#F8FAFC"/>
+  <text x="32" y="38" font-size="19" font-weight="700" fill="#0F172A">顶部状态栏与中央灵动岛（Dynamic Island）全状态设计稿</text>
+  <text x="32" y="60" font-size="12.5" fill="#475569">6 级抢占优先级：CriticalAlert (P1) &gt; ExpandedCard (P2) &gt; TransientOsd (P3, 1.5s) &gt; IncomingToast (P4, 4.0s) &gt; PersistentActivity (P5) &gt; Idle (P6)</text>
+
+  <!-- ==================== STATE 1: IDLE ==================== -->
+  <g transform="translate(32, 86)" filter="url(#cardDrop)">
+    <rect width="556" height="108" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="26" font-size="12" font-weight="700" fill="#475569">P6 · Idle 空闲态（极简呼吸细胶囊，可在 config.toml 设为完全隐藏）</text>
+    <!-- Simulated TopBar Strip -->
+    <rect x="18" y="44" width="520" height="32" rx="10" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="32" y="64" font-size="11.5" font-weight="600" fill="#0F172A">12月17日 14:28</text>
+    <!-- Idle Pill: 64x8px -->
+    <rect x="246" y="56" width="64" height="8" rx="4" fill="#0F172A" fill-opacity="0.22"/>
+    <text x="418" y="64" font-size="11" fill="#334155">⌨ 📶 86%</text>
+    <text x="18" y="96" font-size="11" fill="#64748B">尺寸：64 × 8 px · 圆角 999px · KeyboardMode::None</text>
+  </g>
+
+  <!-- ==================== STATE 2: TRANSIENT OSD (VOLUME & BRIGHTNESS) ==================== -->
+  <g transform="translate(612, 86)" filter="url(#cardDrop)">
+    <rect width="556" height="108" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="26" font-size="12" font-weight="700" fill="#2563EB">P3 · TransientOsd 瞬态硬件反馈（音量 / 亮度 / 静音 · 1.5s 自动收缩）</text>
+    <!-- Volume Pill -->
+    <rect x="18" y="42" width="252" height="32" rx="16" fill="#161920"/>
+    <text x="32" y="62" font-size="12" fill="#F8FAFC">🔊</text>
+    <rect x="56" y="55" width="144" height="6" rx="3" fill="#334155"/>
+    <rect x="56" y="55" width="102" height="6" rx="3" fill="#60A5FA"/>
+    <circle cx="158" cy="58" r="5" fill="#FFFFFF"/>
+    <text x="212" y="62" font-size="11.5" font-weight="600" fill="#F8FAFC">68%</text>
+
+    <!-- Brightness Pill -->
+    <rect x="284" y="42" width="252" height="32" rx="16" fill="#161920"/>
+    <text x="298" y="62" font-size="12" fill="#FBBF24">☀️</text>
+    <rect x="322" y="55" width="144" height="6" rx="3" fill="#334155"/>
+    <rect x="322" y="55" width="120" height="6" rx="3" fill="#FBBF24"/>
+    <circle cx="442" cy="58" r="5" fill="#FFFFFF"/>
+    <text x="478" y="62" font-size="11.5" font-weight="600" fill="#F8FAFC">82%</text>
+    <text x="18" y="96" font-size="11" fill="#64748B">尺寸：252 × 32 px · 过渡曲线 180ms cubic-bezier(0.2, 0.8, 0.2, 1)</text>
+  </g>
+
+  <!-- ==================== STATE 3: FORM-FACTOR & ORIENTATION TOAST ==================== -->
+  <g transform="translate(32, 214)" filter="url(#cardDrop)">
+    <rect width="556" height="114" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="26" font-size="12" font-weight="700" fill="#2563EB">P3 · 双态切换与重力旋转胶囊（插拔键盘 / 旋转锁定反馈）</text>
+
+    <rect x="18" y="44" width="256" height="34" rx="17" fill="#161920" stroke="#60A5FA" stroke-width="1.2"/>
+    <circle cx="37" cy="61" r="10" fill="#3B82F6" fill-opacity="0.25"/>
+    <text x="31" y="65" font-size="12">📱</text>
+    <text x="54" y="65" font-size="12" font-weight="600" fill="#F8FAFC">已切换至平板模式 · 满宽无边框</text>
+
+    <rect x="288" y="44" width="248" height="34" rx="17" fill="#161920" stroke="#34D399" stroke-width="1.2"/>
+    <circle cx="307" cy="61" r="10" fill="#10B981" fill-opacity="0.25"/>
+    <text x="301" y="65" font-size="12">⌨️</text>
+    <text x="324" y="65" font-size="12" font-weight="600" fill="#F8FAFC">已切换至桌面模式 · 双列并排</text>
+
+    <text x="18" y="98" font-size="11" fill="#64748B">防抖 300ms 生效后弹出 · 展示 1.8s 后平滑退回前一持久态</text>
+  </g>
+
+  <!-- ==================== STATE 4: CRITICAL BATTERY / SYSTEM ALERT ==================== -->
+  <g transform="translate(612, 214)" filter="url(#cardDrop)">
+    <rect width="556" height="114" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="26" font-size="12" font-weight="700" fill="#E11D48">P1 · CriticalAlert 高优告警态（极低电量 ≤10% / CSS 热重载语法报错）</text>
+
+    <rect x="18" y="44" width="318" height="34" rx="17" fill="#2A1219" stroke="#FB7185" stroke-width="1.5"/>
+    <text x="34" y="65" font-size="13">🪫</text>
+    <text x="56" y="65" font-size="12" font-weight="600" fill="#FFE4E6">电量仅剩 9%（约 18 分钟）· 请连接电源</text>
+    <rect x="272" y="51" width="54" height="20" rx="10" fill="#E11D48"/>
+    <text x="282" y="65" font-size="10.5" font-weight="700" fill="#FFFFFF">省电档</text>
+
+    <text x="18" y="98" font-size="11" fill="#64748B">最高优先级常驻呼吸提醒，插上充电器或点击「省电档」后解除</text>
+  </g>
+
+  <!-- ==================== STATE 5: MPRIS MINI PILL + EXPANDED MEDIA CARD ==================== -->
+  <g transform="translate(32, 348)" filter="url(#cardDrop)">
+    <rect width="556" height="340" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="28" font-size="12" font-weight="700" fill="#0F172A">P5 → P2 · MPRIS 媒体常驻小胶囊 &amp; 点击展开 IslandCardSurface 播放控制卡</text>
+
+    <!-- Collapsed Mini Pill -->
+    <text x="18" y="56" font-size="11" font-weight="600" fill="#64748B">1. 顶栏常驻态 (220 × 24 px)：</text>
+    <g transform="translate(190, 40)">
+      <rect width="220" height="24" rx="12" fill="#161920"/>
+      <circle cx="14" cy="12" r="7" fill="#3B82F6"/>
+      <rect x="28" y="8" width="2.5" height="8" rx="1" fill="#60A5FA"/>
+      <rect x="33" y="5" width="2.5" height="14" rx="1" fill="#60A5FA"/>
+      <rect x="38" y="9" width="2.5" height="7" rx="1" fill="#60A5FA"/>
+      <text x="48" y="16" font-size="11.5" font-weight="500" fill="#F8FAFC">晴天 · 周杰伦</text>
+      <text x="182" y="16" font-size="10.5" fill="#94A3B8">点击▾</text>
+    </g>
+
+    <!-- Expanded IslandCardSurface -->
+    <text x="18" y="96" font-size="11" font-weight="600" fill="#64748B">2. 点击展开态 IslandCardSurface (Layer::Overlay · 360 × 176 px · margin-top: 38px)：</text>
+    <g transform="translate(98, 112)" filter="url(#cardDrop)">
+      <rect width="360" height="176" rx="22" fill="#161920" fill-opacity="0.94" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <!-- Album Cover -->
+      <rect x="18" y="18" width="60" height="60" rx="14" fill="#2563EB"/>
+      <text x="37" y="56" font-size="26" fill="#FFFFFF">♪</text>
+      <!-- Track Metadata -->
+      <text x="92" y="40" font-size="15" font-weight="700" fill="#F8FAFC">晴天 (Sunny Day)</text>
+      <text x="92" y="60" font-size="12" fill="#94A3B8">周杰伦 · 叶惠美</text>
+      <!-- Output Sink Badge -->
+      <rect x="248" y="22" width="94" height="24" rx="12" fill="#262A34"/>
+      <text x="259" y="38" font-size="10.5" fill="#60A5FA">🎧 扬声器</text>
+
+      <!-- Progress Bar -->
+      <rect x="18" y="96" width="324" height="5" rx="2.5" fill="#334155"/>
+      <rect x="18" y="96" width="168" height="5" rx="2.5" fill="#60A5FA"/>
+      <circle cx="186" cy="98.5" r="4.5" fill="#FFFFFF"/>
+      <text x="18" y="116" font-size="10.5" fill="#94A3B8">02:14</text>
+      <text x="312" y="116" font-size="10.5" fill="#94A3B8">04:29</text>
+
+      <!-- Media Transport Buttons (Touch >= 40px) -->
+      <rect x="96" y="124" width="44" height="38" rx="12" fill="#262A34"/>
+      <text x="110" y="148" font-size="15" fill="#F8FAFC">⏮</text>
+      <rect x="154" y="122" width="52" height="42" rx="14" fill="#3B82F6"/>
+      <text x="173" y="148" font-size="16" fill="#FFFFFF">⏸</text>
+      <rect x="220" y="124" width="44" height="38" rx="12" fill="#262A34"/>
+      <text x="234" y="148" font-size="15" fill="#F8FAFC">⏭</text>
+    </g>
+
+    <text x="18" y="318" font-size="11" fill="#64748B">注：展开卡片为独立 Overlay 窗口，配合透明 BackdropCatcher 实现点击外部空白处立即平滑收起。</text>
+  </g>
+
+  <!-- ==================== STATE 6: INCOMING NOTIFICATION TOAST ==================== -->
+  <g transform="translate(612, 348)" filter="url(#cardDrop)">
+    <rect width="556" height="340" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="28" font-size="12" font-weight="700" fill="#0F172A">P4 · IncomingToast 新通知灵动横幅（原生替代 mako 弹窗）</text>
+
+    <!-- Single-line Compact Toast -->
+    <text x="18" y="58" font-size="11" font-weight="600" fill="#64748B">1. 轻量系统通知（截图 / 下载完成 · 360 × 40 px）：</text>
+    <g transform="translate(98, 72)">
+      <rect width="360" height="40" rx="20" fill="#161920"/>
+      <circle cx="22" cy="20" r="12" fill="#10B981" fill-opacity="0.25"/>
+      <text x="16" y="24" font-size="12">✂️</text>
+      <text x="42" y="24" font-size="12" font-weight="600" fill="#F8FAFC">截图已保存至剪贴板与 ~/Pictures</text>
+      <rect x="292" y="9" width="56" height="22" rx="11" fill="#262A34"/>
+      <text x="308" y="24" font-size="10.5" fill="#60A5FA">查看</text>
+    </g>
+
+    <!-- Rich Actionable Notification Card -->
+    <text x="18" y="142" font-size="11" font-weight="600" fill="#64748B">2. 带操作按钮的应用消息横幅（380 × 116 px · 展示 4.0s 或上滑收起）：</text>
+    <g transform="translate(88, 158)" filter="url(#cardDrop)">
+      <rect width="380" height="118" rx="20" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+      <rect x="16" y="16" width="38" height="38" rx="10" fill="#3B82F6"/>
+      <text x="27" y="41" font-size="18" fill="#FFFFFF">💬</text>
+      <text x="66" y="31" font-size="13" font-weight="700" fill="#0F172A">Firefox · GitHub Actions</text>
+      <text x="318" y="30" font-size="10.5" fill="#64748B">刚刚</text>
+      <text x="66" y="51" font-size="12" fill="#334155">PaPaPad CI 构建与 cargo test 已全部通过 ✓</text>
+
+      <!-- Action Buttons -->
+      <rect x="66" y="68" width="138" height="34" rx="10" fill="#3B82F6"/>
+      <text x="98" y="89" font-size="11.5" font-weight="600" fill="#FFFFFF">打开详情页</text>
+      <rect x="214" y="68" width="148" height="34" rx="10" fill="#E2E8F0"/>
+      <text x="262" y="89" font-size="11.5" font-weight="600" fill="#334155">忽略</text>
+    </g>
+
+    <text x="18" y="318" font-size="11" fill="#64748B">注：开启勿扰模式（DND）后，非 Critical 通知跳过灵动岛横幅，静默归档进左上角通知中心。</text>
+  </g>
+</svg>

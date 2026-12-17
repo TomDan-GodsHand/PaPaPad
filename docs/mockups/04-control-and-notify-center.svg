@@ -1,0 +1,194 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" width="1200" height="790" font-family="system-ui, -apple-system, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <filter id="panelShadow" x="-10%" y="-8%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="790" fill="#E2E8F0"/>
+  <text x="36" y="38" font-size="19" font-weight="700" fill="#0F172A">左上角「通知中心 + 日历」与右上角「快捷控制中心」双主题界面设计稿</text>
+  <text x="36" y="60" font-size="12.5" fill="#475569">左：亮色磨砂玻璃（Light Glass · 宽度 380px） · 右：暗色磨砂玻璃（Dark Glass · 宽度 388px · 含内联 Wi-Fi 展开抽屉与二次确认会话栏）</text>
+
+  <!-- ==================== LEFT PANEL: NOTIFY CENTER + MINI CALENDAR (LIGHT THEME) ==================== -->
+  <g transform="translate(86, 84)" filter="url(#panelShadow)">
+    <rect width="416" height="670" rx="22" fill="#F8FAFC" fill-opacity="0.92" stroke="#0F172A" stroke-opacity="0.12"/>
+
+    <!-- Header Row -->
+    <text x="22" y="36" font-size="16" font-weight="700" fill="#0F172A">通知与日历</text>
+    <!-- DND Pill -->
+    <rect x="222" y="16" width="92" height="30" rx="15" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="236" y="35" font-size="11.5" font-weight="600" fill="#334155">🌙 勿扰关</text>
+    <!-- Clear All -->
+    <rect x="322" y="16" width="74" height="30" rx="15" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="335" y="35" font-size="11.5" font-weight="600" fill="#475569">清空全部</text>
+
+    <!-- Mini Monthly Calendar Card -->
+    <g transform="translate(18, 60)">
+      <rect width="380" height="214" rx="16" fill="#FFFFFF" fill-opacity="0.80" stroke="#0F172A" stroke-opacity="0.08"/>
+      <text x="18" y="28" font-size="13.5" font-weight="700" fill="#0F172A">2026年 12月</text>
+      <text x="326" y="28" font-size="13" font-weight="600" fill="#475569">‹    ›</text>
+
+      <!-- Weekday Headers -->
+      <g transform="translate(22, 54)" font-size="11" font-weight="600" fill="#64748B">
+        <text x="0" y="0">一</text><text x="52" y="0">二</text><text x="104" y="0">三</text>
+        <text x="156" y="0">四</text><text x="208" y="0">五</text><text x="260" y="0">六</text><text x="312" y="0">日</text>
+      </g>
+      <!-- Calendar Days -->
+      <g transform="translate(22, 82)" font-size="12" fill="#334155">
+        <text x="52" y="0">1</text><text x="104" y="0">2</text><text x="156" y="0">3</text><text x="208" y="0">4</text><text x="260" y="0">5</text><text x="312" y="0">6</text>
+        <text x="0" y="30">7</text><text x="52" y="30">8</text><text x="104" y="30">9</text><text x="152" y="30">10</text><text x="204" y="30">11</text><text x="256" y="30">12</text><text x="308" y="30">13</text>
+        <text x="0" y="60">14</text><text x="48" y="60">15</text><text x="100" y="60">16</text>
+        <!-- Highlight Today: 17 -->
+        <rect x="145" y="43" width="28" height="24" rx="8" fill="#3B82F6"/>
+        <text x="152" y="60" font-weight="700" fill="#FFFFFF">17</text>
+        <text x="204" y="60">18</text><text x="256" y="60">19</text><text x="308" y="60">20</text>
+        <text x="0" y="90">21</text><text x="48" y="90">22</text><text x="100" y="90">23</text><text x="152" y="90">24</text><text x="204" y="90">25</text><text x="256" y="90">26</text><text x="308" y="90">27</text>
+        <text x="0" y="118">28</text><text x="48" y="118">29</text><text x="100" y="118">30</text><text x="152" y="118">31</text>
+      </g>
+    </g>
+
+    <!-- Notification List Section -->
+    <text x="22" y="300" font-size="12" font-weight="700" fill="#64748B">最近通知 (3)</text>
+
+    <!-- Notification Card 1 -->
+    <g transform="translate(18, 314)">
+      <rect width="380" height="104" rx="16" fill="#FFFFFF" fill-opacity="0.82" stroke="#0F172A" stroke-opacity="0.08"/>
+      <rect x="14" y="14" width="32" height="32" rx="9" fill="#3B82F6"/>
+      <text x="23" y="36" font-size="15" fill="#FFF">✂️</text>
+      <text x="56" y="28" font-size="13" font-weight="700" fill="#0F172A">屏幕截图已保存</text>
+      <text x="304" y="28" font-size="11" fill="#64748B">2 分钟前  ✕</text>
+      <text x="56" y="48" font-size="12" fill="#475569">Screenshot_2026-12-17_14-26.png</text>
+      <rect x="56" y="62" width="96" height="28" rx="8" fill="#EFF6FF"/>
+      <text x="74" y="80" font-size="11.5" font-weight="600" fill="#2563EB">在 Loupe 打开</text>
+    </g>
+
+    <!-- Notification Card 2 -->
+    <g transform="translate(18, 430)">
+      <rect width="380" height="92" rx="16" fill="#FFFFFF" fill-opacity="0.82" stroke="#0F172A" stroke-opacity="0.08"/>
+      <rect x="14" y="14" width="32" height="32" rx="9" fill="#0EA5E9"/>
+      <text x="24" y="36" font-size="15" fill="#FFF">✎</text>
+      <text x="56" y="28" font-size="13" font-weight="700" fill="#0F172A">Rnote · 手写笔记导出</text>
+      <text x="304" y="28" font-size="11" fill="#64748B">18 分钟前  ✕</text>
+      <text x="56" y="50" font-size="12" fill="#475569">已成功导出 PDF 至 ~/Documents/架构草图.pdf</text>
+    </g>
+
+    <!-- Notification Card 3 -->
+    <g transform="translate(18, 534)">
+      <rect width="380" height="92" rx="16" fill="#FFFFFF" fill-opacity="0.82" stroke="#0F172A" stroke-opacity="0.08"/>
+      <rect x="14" y="14" width="32" height="32" rx="9" fill="#10B981"/>
+      <text x="23" y="36" font-size="15" fill="#FFF">ᛒ</text>
+      <text x="56" y="28" font-size="13" font-weight="700" fill="#0F172A">蓝牙音频已连接</text>
+      <text x="312" y="28" font-size="11" fill="#64748B">13:50  ✕</text>
+      <text x="56" y="50" font-size="12" fill="#475569">AirPods Pro · PipeWire 高清 AAC 通道就绪</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT PANEL: CONTROL CENTER (DARK THEME) ==================== -->
+  <g transform="translate(682, 84)" filter="url(#panelShadow)">
+    <rect width="432" height="670" rx="22" fill="#161920" fill-opacity="0.92" stroke="#FFFFFF" stroke-opacity="0.14"/>
+
+    <!-- Header: Mode Summary + Quick Screenshot -->
+    <text x="22" y="34" font-size="15" font-weight="700" fill="#F8FAFC">快捷控制中心</text>
+    <text x="22" y="52" font-size="11" fill="#94A3B8">⚡ 86% 正在充电 · 预计 28 分钟充满</text>
+    <rect x="318" y="18" width="94" height="34" rx="12" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="334" y="39" font-size="12" font-weight="600" fill="#F8FAFC">✂️ 区域截图</text>
+
+    <!-- Wide Touch Sliders Card (Brightness & Volume, h=42px fat track!) -->
+    <g transform="translate(18, 68)">
+      <rect width="396" height="114" rx="16" fill="#262A34" fill-opacity="0.80" stroke="#FFFFFF" stroke-opacity="0.08"/>
+      <!-- Brightness Fat Slider -->
+      <rect x="14" y="14" width="368" height="38" rx="12" fill="#161920"/>
+      <rect x="14" y="14" width="294" height="38" rx="12" fill="#60A5FA"/>
+      <text x="28" y="38" font-size="13" font-weight="700" fill="#0F172A">☀️  屏幕亮度</text>
+      <text x="336" y="38" font-size="12" font-weight="700" fill="#F8FAFC">80%</text>
+
+      <!-- Volume Fat Slider + Mute Button -->
+      <rect x="14" y="62" width="320" height="38" rx="12" fill="#161920"/>
+      <rect x="14" y="62" width="212" height="38" rx="12" fill="#60A5FA"/>
+      <text x="28" y="86" font-size="13" font-weight="700" fill="#0F172A">🔊  主音量</text>
+      <text x="292" y="86" font-size="12" font-weight="700" fill="#F8FAFC">66%</text>
+      <!-- Mute Toggle -->
+      <rect x="342" y="62" width="40" height="38" rx="12" fill="#161920"/>
+      <text x="354" y="86" font-size="14" fill="#CBD5E1">🔇</text>
+    </g>
+
+    <!-- 2x4 Status Tiles Grid (Touch friendly 192x60px) -->
+    <g transform="translate(18, 196)">
+      <!-- Row 1: Wi-Fi (Active) & Bluetooth (Active) -->
+      <g transform="translate(0, 0)">
+        <rect width="192" height="60" rx="15" fill="#3B82F6"/>
+        <text x="16" y="26" font-size="13" font-weight="700" fill="#FFFFFF">📶  Wi-Fi</text>
+        <text x="16" y="45" font-size="11" fill="#DBEAFE">Home-5G · 已连接</text>
+        <text x="166" y="35" font-size="13" fill="#FFFFFF">▾</text>
+      </g>
+      <g transform="translate(204, 0)">
+        <rect width="192" height="60" rx="15" fill="#3B82F6"/>
+        <text x="16" y="26" font-size="13" font-weight="700" fill="#FFFFFF">ᛒ  蓝牙</text>
+        <text x="16" y="45" font-size="11" fill="#DBEAFE">已连接 2 台设备</text>
+        <text x="166" y="35" font-size="13" fill="#FFFFFF">▸</text>
+      </g>
+
+      <!-- Inline Expanded Wi-Fi Sub-Drawer (Opened when Wi-Fi arrow clicked!) -->
+      <g transform="translate(0, 68)">
+        <rect width="396" height="108" rx="14" fill="#1E232E" stroke="#60A5FA" stroke-opacity="0.40"/>
+        <text x="16" y="24" font-size="11" font-weight="600" fill="#94A3B8">附近可用无线网络 (点击连接 · 加密热点弹出密码框)</text>
+        <rect x="12" y="32" width="372" height="30" rx="8" fill="#3B82F6" fill-opacity="0.18"/>
+        <text x="24" y="51" font-size="12" font-weight="600" fill="#60A5FA">✓  Home-5G (5GHz · 信号满格)</text>
+        <text x="24" y="84" font-size="12" fill="#E2E8F0">🔒  Surface-Hotspot (iPhone)</text>
+        <text x="328" y="84" font-size="11" fill="#94A3B8">连接 ▸</text>
+      </g>
+
+      <!-- Row 2: Power Profile & Auto-Rotate -->
+      <g transform="translate(0, 188)">
+        <rect width="192" height="58" rx="15" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="16" y="25" font-size="12.5" font-weight="700" fill="#F8FAFC">⚡  电源档位</text>
+        <text x="16" y="44" font-size="11" fill="#94A3B8">均衡模式 (点击切性能)</text>
+      </g>
+      <g transform="translate(204, 188)">
+        <rect width="192" height="58" rx="15" fill="#3B82F6" fill-opacity="0.22" stroke="#60A5FA" stroke-opacity="0.6"/>
+        <text x="16" y="25" font-size="12.5" font-weight="700" fill="#60A5FA">🔄  重力旋转</text>
+        <text x="16" y="44" font-size="11" fill="#BFDBFE">平板自动旋转已开启</text>
+      </g>
+
+      <!-- Row 3: Form-Factor Policy & Theme Switch -->
+      <g transform="translate(0, 256)">
+        <rect width="192" height="58" rx="15" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="16" y="25" font-size="12.5" font-weight="700" fill="#F8FAFC">📱  双态策略</text>
+        <text x="16" y="44" font-size="11" fill="#60A5FA">自动感知 (当前: 平板)</text>
+      </g>
+      <g transform="translate(204, 256)">
+        <rect width="192" height="58" rx="15" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="16" y="25" font-size="12.5" font-weight="700" fill="#F8FAFC">🌗  外观主题</text>
+        <text x="16" y="44" font-size="11" fill="#94A3B8">暗色磨砂 (自动/亮/暗)</text>
+      </g>
+
+      <!-- Row 4: DND & Manual VKBD -->
+      <g transform="translate(0, 324)">
+        <rect width="192" height="58" rx="15" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="16" y="25" font-size="12.5" font-weight="700" fill="#F8FAFC">🌙  勿扰模式</text>
+        <text x="16" y="44" font-size="11" fill="#94A3B8">已关闭</text>
+      </g>
+      <g transform="translate(204, 324)">
+        <rect width="192" height="58" rx="15" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="16" y="25" font-size="12.5" font-weight="700" fill="#F8FAFC">⌨️  虚拟键盘</text>
+        <text x="16" y="44" font-size="11" fill="#94A3B8">点击强制唤起 / 收起</text>
+      </g>
+    </g>
+
+    <!-- Bottom Session Power Strip (4 Buttons, Reboot/PowerOff trigger 2-step SessionConfirmModal) -->
+    <g transform="translate(18, 598)">
+      <rect width="396" height="52" rx="16" fill="#262A34" stroke="#FFFFFF" stroke-opacity="0.08"/>
+      <rect x="8" y="8" width="90" height="36" rx="11" fill="#161920"/>
+      <text x="26" y="30" font-size="12" font-weight="600" fill="#F8FAFC">🔒 锁屏</text>
+
+      <rect x="104" y="8" width="90" height="36" rx="11" fill="#161920"/>
+      <text x="122" y="30" font-size="12" font-weight="600" fill="#F8FAFC">💤 休眠</text>
+
+      <rect x="200" y="8" width="90" height="36" rx="11" fill="#161920"/>
+      <text x="218" y="30" font-size="12" font-weight="600" fill="#FBBF24">🔄 重启</text>
+
+      <rect x="296" y="8" width="92" height="36" rx="11" fill="#3B121D"/>
+      <text x="315" y="30" font-size="12" font-weight="700" fill="#FB7185">⏻ 关机</text>
+    </g>
+  </g>
+</svg>

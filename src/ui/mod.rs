@@ -3,6 +3,7 @@
 pub mod center_panel;
 pub mod dock;
 pub mod metrics;
+pub mod rotation_fade;
 pub mod start_menu;
 pub mod topbar;
 

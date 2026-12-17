@@ -38,3 +38,9 @@
 ## 2. 后续
 
 - 完成 Phase 3 手势引擎与 VKBD 收尾；补齐控制中心磁贴与电源栏；通知动画/信号完善；最终 CP3/CP4 验收包。
+
+## 3. 旋转过渡（最简“旋转动画”原型）
+
+- 新增 `src/ui/rotation_fade.rs`：一个全屏 overlay 黑幕窗口（namespace `papapad-rotation-fade`，默认不 present，keyboard None，exclusive zone -1）。`TopBarUi` 在 `OrientationChanged` 且方向真的变化时调用 `play()`：全屏黑色不透明度从 0.92 按 16ms 一帧在约 320ms 内淡出到 0，然后隐藏 surface。
+- 这是输出 transform 切换后的**淡入淡出过渡**，不是真正的旋转位移动画。
+- 已构建，`cargo test` 23 passed；尚未用物理旋转确认视觉效果。控制中心也新增了「主题：跟随系统/亮色/暗色」循环磁贴（`ThemeChanged` → 重新套用 `.theme-light/.theme-dark` 到 TopBar/Dock/StartMenu/CenterPanel），已构建、截图展示了按钮，未实际点击验证。

@@ -16,12 +16,13 @@ use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
 use crate::core::config::Config;
-use crate::core::state::{AppState, FormFactor, MprisTrackState, ThemeScheme};
+use crate::core::state::{AppState, FormFactor, MprisTrackState, ScreenOrientation, ThemeScheme};
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::dock::DockUi;
+use crate::ui::rotation_fade::RotationFade;
 use crate::ui::start_menu::StartMenuUi;
 
 pub fn present(
@@ -76,6 +77,7 @@ pub fn present(
     let theme = ThemeManager::new(&display, style_path.clone());
     let theme_class = resolve_theme_class(config.theme.scheme);
     let center_panel = CenterPanelUi::new(app, commands.clone(), theme_class);
+    let rotation_fade = RotationFade::new(app);
     let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
     let dock = DockUi::new(
         app,
@@ -187,6 +189,7 @@ pub fn present(
     center_box.set_end_widget(Some(&control_button));
     window.set_child(Some(&center_box));
 
+    let initial_orientation = state.orientation;
     let ui = Rc::new(TopBarUi {
         window: window.clone(),
         root: center_box,
@@ -213,6 +216,8 @@ pub fn present(
         dock,
         start_menu,
         center_panel,
+        rotation_fade,
+        last_orientation: Cell::new(initial_orientation),
     });
 
     ui.refresh_status();
@@ -339,6 +344,8 @@ struct TopBarUi {
     dock: Rc<DockUi>,
     start_menu: Rc<StartMenuUi>,
     center_panel: Rc<CenterPanelUi>,
+    rotation_fade: Rc<RotationFade>,
+    last_orientation: Cell<ScreenOrientation>,
 }
 
 impl TopBarUi {
@@ -433,6 +440,9 @@ impl TopBarUi {
                 );
                 let state = self.store.borrow().state().clone();
                 self.center_panel.refresh(&state);
+                if self.last_orientation.replace(orientation) != orientation {
+                    self.rotation_fade.play();
+                }
             }
             AppEvent::WallpaperContrastChanged { light_text } => {
                 self.apply_contrast(light_text);

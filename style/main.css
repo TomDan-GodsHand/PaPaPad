@@ -446,3 +446,11 @@ window.papapad-surface {
   box-shadow: none;
   color: @papapad_text_secondary_light;
 }
+
+.rotation-fade-window {
+  background-color: transparent;
+}
+
+.rotation-fade-root {
+  background-color: #000000;
+}

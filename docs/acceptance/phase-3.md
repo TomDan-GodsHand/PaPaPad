@@ -68,6 +68,7 @@
 - 「电源：省电/均衡/性能」→ 循环 `SetPowerProfile`（`powerprofilesctl set power-saver|balanced|performance`）
 - 「VKBD 切换」→ `ToggleVkbd`，仅在 Tablet 下切换 wvkbd 可见（手动覆盖直到下一次焦点变化；Desktop 忽略）
 - 底部**电源栏**：锁屏（`loginctl lock-session`）、休眠（`systemctl suspend`）、重启（`systemctl reboot`）、关机（`systemctl poweroff`），失败走 `CommandFailed` toast
+- 「主题：跟随系统/亮色/暗色」循环按钮 → `SetThemeScheme` → `AppEvent::ThemeChanged` → 重新套用 `.theme-light/.theme-dark` 到 TopBar、Dock、全屏菜单、双页面板；Auto 用 GtkSettings 的 prefers-dark 判断。已构建，未实际点击验证。
 - 状态文字：Wi‑Fi 连接 SSID/未连接、蓝牙连接数、电量、电源模式（目前只读）
 
 ![控制中心初版](phase-3-control-center.png)

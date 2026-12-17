@@ -12,7 +12,7 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::warn;
 
-use crate::core::state::{AppState, ModePolicy, NotificationEntry};
+use crate::core::state::{AppState, ModePolicy, NotificationEntry, ThemeScheme};
 use crate::protocol::AppCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +61,7 @@ pub struct CenterPanelUi {
     bluetooth_button: gtk::Button,
     power_button: gtk::Button,
     vkbd_button: gtk::Button,
+    theme_button: gtk::Button,
     status_label: gtk::Label,
     updating_volume: Cell<bool>,
     updating_brightness: Cell<bool>,
@@ -70,6 +71,7 @@ pub struct CenterPanelUi {
     wifi_enabled: Cell<bool>,
     bluetooth_powered: Cell<bool>,
     power_profile: RefCell<String>,
+    theme_scheme: Cell<ThemeScheme>,
 
     commands: Sender<AppCommand>,
 }
@@ -197,6 +199,8 @@ impl CenterPanelUi {
         power_button.add_css_class("center-tile");
         let vkbd_button = gtk::Button::with_label("VKBD 切换");
         vkbd_button.add_css_class("center-tile");
+        let theme_button = gtk::Button::with_label("主题：跟随系统");
+        theme_button.add_css_class("center-tile");
         let tiles = gtk::Grid::new();
         tiles.add_css_class("center-tiles");
         tiles.set_column_homogeneous(true);
@@ -210,6 +214,7 @@ impl CenterPanelUi {
         tiles.attach(&bluetooth_button, 1, 3, 1, 1);
         tiles.attach(&power_button, 0, 4, 1, 1);
         tiles.attach(&vkbd_button, 1, 4, 1, 1);
+        tiles.attach(&theme_button, 0, 5, 2, 1);
 
         let power_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         power_bar.add_css_class("center-power-bar");
@@ -279,6 +284,7 @@ impl CenterPanelUi {
             bluetooth_button,
             power_button,
             vkbd_button,
+            theme_button,
             status_label,
             updating_volume: Cell::new(false),
             updating_brightness: Cell::new(false),
@@ -288,6 +294,7 @@ impl CenterPanelUi {
             wifi_enabled: Cell::new(false),
             bluetooth_powered: Cell::new(false),
             power_profile: RefCell::new(String::new()),
+            theme_scheme: Cell::new(ThemeScheme::Auto),
             commands,
         });
 
@@ -385,6 +392,17 @@ impl CenterPanelUi {
                 warn!(%error, "控制中心 ToggleVkbd 发送失败");
             }
         });
+        let p = Rc::clone(&ui);
+        ui.theme_button.connect_clicked(move |_| {
+            let next = match p.theme_scheme.get() {
+                ThemeScheme::Auto => ThemeScheme::Light,
+                ThemeScheme::Light => ThemeScheme::Dark,
+                ThemeScheme::Dark => ThemeScheme::Auto,
+            };
+            if let Err(error) = p.commands.try_send(AppCommand::SetThemeScheme(next)) {
+                warn!(%error, ?next, "控制中心 SetThemeScheme 发送失败");
+            }
+        });
 
         // 外部点击关闭 / 关闭按钮 / Esc。
         let weak = Rc::downgrade(&ui);
@@ -446,6 +464,12 @@ impl CenterPanelUi {
         }
     }
 
+    pub fn set_theme_class(&self, class: &str) {
+        self.window.remove_css_class("theme-light");
+        self.window.remove_css_class("theme-dark");
+        self.window.add_css_class(class);
+    }
+
     fn switch_page(&self, page: CenterPage) {
         self.page.set(page);
         self.stack.set_visible_child_name(page.stack_name());
@@ -504,6 +528,12 @@ impl CenterPanelUi {
             "勿扰：开"
         } else {
             "勿扰：关"
+        });
+        self.theme_scheme.set(state.theme_scheme);
+        self.theme_button.set_label(match state.theme_scheme {
+            ThemeScheme::Auto => "主题：跟随系统",
+            ThemeScheme::Light => "主题：亮色",
+            ThemeScheme::Dark => "主题：暗色",
         });
         self.wifi_enabled.set(state.wifi.enabled);
         self.wifi_button.set_label(if state.wifi.enabled {

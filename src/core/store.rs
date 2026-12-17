@@ -121,6 +121,10 @@ impl AppStore {
                 DirtyFlags::NOTIFICATIONS
             }
             AppEvent::FiveFingerPinch | AppEvent::DockEdgeSwipe => DirtyFlags::empty(),
+            AppEvent::ThemeChanged { scheme } => {
+                self.state.theme_scheme = *scheme;
+                DirtyFlags::THEME
+            }
             AppEvent::CommandFailed { .. } => DirtyFlags::empty(),
         }
     }

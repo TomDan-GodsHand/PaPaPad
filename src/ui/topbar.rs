@@ -16,7 +16,7 @@ use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
 use crate::core::config::Config;
-use crate::core::state::{AppState, FormFactor, MprisTrackState};
+use crate::core::state::{AppState, FormFactor, MprisTrackState, ThemeScheme};
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
@@ -500,6 +500,9 @@ impl TopBarUi {
                     self.dock.reveal_temporarily();
                 }
             }
+            AppEvent::ThemeChanged { scheme } => {
+                self.apply_theme(scheme);
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
                 let short: String = message.chars().take(48).collect();
@@ -540,6 +543,17 @@ impl TopBarUi {
         } else {
             "text-on-light"
         });
+    }
+
+    fn apply_theme(&self, scheme: ThemeScheme) {
+        let class = resolve_theme_class(scheme);
+        self.window.remove_css_class("theme-light");
+        self.window.remove_css_class("theme-dark");
+        self.window.add_css_class(class);
+        self.center_panel.set_theme_class(class);
+        self.start_menu.set_theme_class(class);
+        self.dock.set_theme_class(class);
+        info!(?scheme, class, "主题方案已切换");
     }
 
     fn refresh_status(&self) {

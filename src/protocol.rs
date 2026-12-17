@@ -4,7 +4,7 @@
 
 use crate::core::state::{
     AppEntry, BatteryState, BluetoothState, FormFactor, ModePolicy, MprisAction, MprisTrackState,
-    NiriState, NotificationEntry, ScreenOrientation, WifiState,
+    NiriState, NotificationEntry, ScreenOrientation, ThemeScheme, WifiState,
 };
 
 /// 后台发往 GTK 主线程的事件。
@@ -67,6 +67,9 @@ pub enum AppEvent {
     },
     FiveFingerPinch,
     DockEdgeSwipe,
+    ThemeChanged {
+        scheme: ThemeScheme,
+    },
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {
@@ -114,4 +117,5 @@ pub enum AppCommand {
     Suspend,
     Reboot,
     PowerOff,
+    SetThemeScheme(ThemeScheme),
 }

@@ -28,7 +28,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{error, info, warn};
 
 use crate::core::config::Config;
-use crate::core::state::{FormFactor, MprisAction};
+use crate::core::state::{FormFactor, MprisAction, ThemeScheme};
 use crate::protocol::{AppCommand, AppEvent};
 
 /// 在独立线程上启动 tokio 运行时，绝不占用 GTK 主线程。
@@ -227,6 +227,12 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 Some(AppCommand::PowerOff) => {
                     if let Err(error) = run_system_command("systemctl", &["poweroff"]).await {
                         send_failure(&events, "PowerOff", &error).await;
+                    }
+                }
+                Some(AppCommand::SetThemeScheme(scheme)) => {
+                    let scheme: ThemeScheme = scheme;
+                    if events.send(AppEvent::ThemeChanged { scheme }).await.is_err() {
+                        break;
                     }
                 }
                 None => {

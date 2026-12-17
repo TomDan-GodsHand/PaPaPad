@@ -180,6 +180,12 @@ impl DockUi {
         });
     }
 
+    pub fn set_theme_class(&self, class: &str) {
+        self.window.remove_css_class("theme-light");
+        self.window.remove_css_class("theme-dark");
+        self.window.add_css_class(class);
+    }
+
     /// Tablet 下 Dock 默认隐藏；从底边向内滑时临时显示 4 秒（不占用 exclusive zone）。
     pub fn reveal_temporarily(self: &Rc<Self>) {
         if self.visible.get() {

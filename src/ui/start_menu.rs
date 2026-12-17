@@ -168,6 +168,12 @@ impl StartMenuUi {
         }
     }
 
+    pub fn set_theme_class(&self, class: &str) {
+        self.window.remove_css_class("theme-light");
+        self.window.remove_css_class("theme-dark");
+        self.window.add_css_class(class);
+    }
+
     pub fn update_apps(self: &Rc<Self>, apps: &[AppEntry]) {
         *self.apps.borrow_mut() = apps.to_vec();
         self.rebuild();

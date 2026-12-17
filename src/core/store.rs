@@ -120,6 +120,7 @@ impl AppStore {
                 self.state.dnd = *enabled;
                 DirtyFlags::NOTIFICATIONS
             }
+            AppEvent::FiveFingerPinch | AppEvent::DockEdgeSwipe => DirtyFlags::empty(),
             AppEvent::CommandFailed { .. } => DirtyFlags::empty(),
         }
     }

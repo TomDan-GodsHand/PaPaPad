@@ -490,6 +490,16 @@ impl TopBarUi {
                 let state = self.store.borrow().state().clone();
                 self.center_panel.refresh(&state);
             }
+            AppEvent::FiveFingerPinch => {
+                if let Err(error) = self.commands.try_send(AppCommand::ToggleOverview) {
+                    warn!(%error, "五指捏合发送 ToggleOverview 失败");
+                }
+            }
+            AppEvent::DockEdgeSwipe => {
+                if self.store.borrow().state().form_factor == FormFactor::Tablet {
+                    self.dock.reveal_temporarily();
+                }
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
                 let short: String = message.chars().take(48).collect();

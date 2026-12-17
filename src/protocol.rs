@@ -65,6 +65,8 @@ pub enum AppEvent {
     DndChanged {
         enabled: bool,
     },
+    FiveFingerPinch,
+    DockEdgeSwipe,
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {

@@ -9,6 +9,7 @@ pub mod battery;
 pub mod bluetooth;
 pub mod brightness;
 pub mod focus;
+pub mod gesture;
 pub mod mode;
 pub mod network;
 pub mod niri;
@@ -87,6 +88,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     apps::spawn(events.clone());
     focus::spawn(events.clone(), focus_tx);
     notify::spawn(events.clone());
+    gesture::spawn(events.clone());
 
     battery::spawn(events.clone());
     network::spawn(events.clone());

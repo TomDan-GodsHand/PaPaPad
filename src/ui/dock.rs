@@ -35,6 +35,7 @@ pub struct DockUi {
     exclusive_zone: i32,
     layer_shell: bool,
     visible: Cell<bool>,
+    reveal_generation: Cell<u64>,
 }
 
 impl DockUi {
@@ -143,6 +144,7 @@ impl DockUi {
             exclusive_zone,
             layer_shell,
             visible: Cell::new(true),
+            reveal_generation: Cell::new(0),
         })
     }
 
@@ -175,6 +177,24 @@ impl DockUi {
             "text-on-dark"
         } else {
             "text-on-light"
+        });
+    }
+
+    /// Tablet 下 Dock 默认隐藏；从底边向内滑时临时显示 4 秒（不占用 exclusive zone）。
+    pub fn reveal_temporarily(self: &Rc<Self>) {
+        if self.visible.get() {
+            return;
+        }
+        let generation = self.reveal_generation.get() + 1;
+        self.reveal_generation.set(generation);
+        self.window.present();
+        let weak = Rc::downgrade(self);
+        let _ = gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
+            if let Some(ui) = weak.upgrade() {
+                if ui.reveal_generation.get() == generation && !ui.visible.get() {
+                    ui.window.set_visible(false);
+                }
+            }
         });
     }
 

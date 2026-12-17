@@ -75,3 +75,13 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 验证：构建 exit 0、无 warning；用临时环境变量 `PAPAPAD_SHOW_CENTER=control|notifications` 截图确认两页渲染、遮罩/标题/关闭按钮正常；打开时 `niri msg --json layers` 显示 `papapad-center-panel`（Overlay, OnDemand），关闭后 layer 消失；恢复 Auto/Desktop。
 
 未覆盖：用鼠标/触屏实际上下拉分支与左右滑切页；控制磁贴（Wi‑Fi/蓝牙开关、主题、勿扰、VKBD 手动）尚未实现；电源栏以后补。
+
+## 5. 触屏手势引擎（evdev，最简原型）
+
+新增 `src/backend/gesture.rs`：直接读取 `IPTSD Virtual Touchscreen 045E:0C1A`（真机 `/dev/input/event261`，ABS_MT_SLOT / POSITION_X/Y / TRACKING_ID；y 原始范围 0–7200），用 `poll` + `fetch_events` 在独立线程处理；不依赖合成器触摸通道，也不创建拦截全屏输入的 surface。
+
+- **五指向内捏合 → Overview**：滑块状态收集 5 个活动触点；到达 5 指时记下平均到质心距离 `initial_spread`；1.5 秒内平均距离缩小到初始的 72% 以下（且初始 >30）→ 发 `AppEvent::FiveFingerPinch` → `TopBarUi` 发 `AppCommand::ToggleOverview` → niri 切换 Overview。捏合后需全部抬指才重新武装。
+- **单指底边内滑 → 平板 Dock 呼出**：单指起点在 y 底部 6% 以内，800ms 内向上移动到超过起始值的 10% 高度 → 发 `AppEvent::DockEdgeSwipe`。`TopBarUi` 仅在 `FormFactor::Tablet` 时调用 `DockUi::reveal_temporarily()`：显示 Dock 4 秒，`exclusive_zone` 仍为 0，之后自动隐藏；桌面态忽略。
+- 启动日志：`手势引擎找到触屏设备 name=IPTSD Virtual Touchscreen 045E:0C1A path=/dev/input/event261`、`触屏手势引擎已启动 y_min=0 y_max=7200`。
+- 单元测试（新 2 个，共 23 passed）：用合成 5 触点位置从展开→收拢触发 `FiveFingerPinch`；单指 7000→6000 触发 `DockEdgeSwipe`。
+- **未做物理触屏验证**：从 SSH 无法真实触摸；需要用户实际五指向内捏合、Tablet 底边上滑确认。EdgeSwipe 的坐标假设为当前 normal 横屏（旋转后未校准）；五指点数/阈值可在真机调整。

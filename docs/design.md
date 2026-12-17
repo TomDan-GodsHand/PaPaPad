@@ -6,6 +6,7 @@
 > - **系统底层**：[系统底层与运行时底座设计（硬件/evdev/Wayland/niri-ipc/D-Bus/会话编排）](system-foundation.md)
 > - **组件与交互**：[全量 27 组件清单、微内核架构与事件协议（`AppEvent` / `AppCommand` / 时序状态机）](component-architecture.md)
 > - **界面与设计稿**：[组件界面与 GTK4 视觉交互规范](ui-spec.md) · [可交互双态 HTML 桌面原型](mockups/interactive-prototype.html)
+> - **执行计划**：[执行进度计划书（Spike Gate、Phase 0–4 排期与验收）](execution-plan.md)
 
 ---
 

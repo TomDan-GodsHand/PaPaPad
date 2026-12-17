@@ -59,6 +59,7 @@
 
 - **总体规划**
   - [产品总体设计与分阶段路线规格书](docs/design.md)
+  - [执行进度计划书（Spike Gate + Phase 0–4 排期、验收与风险）](docs/execution-plan.md)
   - [早期底座与阶段演进草案](docs/plan.md)
   - [Surface Pro 7+ 完整安装与上手指南（实测验证）](docs/install.md)
 - **底层、架构与界面深度设计**

@@ -47,3 +47,22 @@ Tablet 下 Dock 隐藏的验证截图：[phase-2-tablet-dock-hidden.png](phase-2
 - 尚未实现/验证：四边停靠（当前只底部）、Backdrop 点击外部关闭（V3）、开始菜单 OnDemand 实际键盘输入/焦点（V4）、应用图标、窗口分组/列宽切换、暂存工作区在 niri 重启后的恢复、样式细化。
 
 状态：待用户反馈后修 bug，再补四边停靠与 V3/V4 并填入最终 CP2 验收。
+
+## 4. 最小化修复（2026-12-17 17:32）
+
+用户点击「—」没有反应；niri 里也没有出现 `papapad-minimized` 工作区、没有错误日志。
+
+根因：**niri 的命名工作区必须先在配置里声明**。对不存在的工作区名调用 `MoveWindowToWorkspace`（甚至 `focus-workspace <name>`）会被 niri 静默忽略并返回成功；所以 UI 的点击命令其实发出去了，动作执行了但什么都没发生。
+
+修复：`mode.rs::kdl_content` 在 Desktop 与 Tablet 两份候选 kdl 中都加入：
+
+```kdl
+workspace "papapad-minimized" {
+}
+```
+
+验证：
+
+- `niri validate -c ~/.config/niri/config.kdl` exit 0；重载后 `niri msg --json workspaces` 出现 `(id=3, idx=1, name='papapad-minimized')`。
+- 用真实窗口手动测试：`move-window-to-workspace --window-id 9 --focus false papapad-minimized` → 窗口 workspace_id 变 3、焦点仍在原工作区；`move-window-to-workspace --window-id 9 --focus true 2` → 窗口回到原工作区 id 1 并恢复焦点，成功。
+- 已重启 PaPaPad 让新 kdl 生效；请用户重新测试「—」与 `↺` 的完整往返。

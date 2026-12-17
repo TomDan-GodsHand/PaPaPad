@@ -505,10 +505,10 @@ fn niri_config_dir() -> Option<PathBuf> {
 fn kdl_content(form: FormFactor) -> &'static str {
     match form {
         FormFactor::Desktop => {
-            "// Managed by PaPaPad - DO NOT EDIT\nprefer-no-csd false\nlayout {\n    default-column-width { proportion 0.5; }\n}\n"
+            "// Managed by PaPaPad - DO NOT EDIT\nprefer-no-csd false\nlayout {\n    default-column-width { proportion 0.5; }\n}\n// Dock 最小化暂存工作区（niri 要求命名 workspace 先在配置中声明，否则按名字移动窗口会静默无效）\nworkspace \"papapad-minimized\" {\n}\n"
         }
         FormFactor::Tablet => {
-            "// Managed by PaPaPad - DO NOT EDIT\nprefer-no-csd\nlayout {\n    default-column-width { proportion 1.0; }\n}\n"
+            "// Managed by PaPaPad - DO NOT EDIT\nprefer-no-csd\nlayout {\n    default-column-width { proportion 1.0; }\n}\n// Dock 最小化暂存工作区（niri 要求命名 workspace 先在配置中声明，否则按名字移动窗口会静默无效）\nworkspace \"papapad-minimized\" {\n}\n"
         }
     }
 }

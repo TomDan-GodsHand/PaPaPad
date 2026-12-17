@@ -77,6 +77,10 @@ impl AppStore {
                 self.state.rotation_locked = *rotation_locked;
                 DirtyFlags::ORIENTATION
             }
+            AppEvent::WallpaperContrastChanged { light_text } => {
+                self.state.use_light_text = *light_text;
+                DirtyFlags::THEME
+            }
             AppEvent::SubsystemDegraded { module, reason } => {
                 self.state
                     .degraded

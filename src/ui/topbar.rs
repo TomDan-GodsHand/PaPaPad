@@ -48,6 +48,11 @@ pub fn present(
     window.add_css_class("papapad-surface");
     window.add_css_class("topbar-window");
     window.add_css_class(resolve_theme_class(config.theme.scheme));
+    window.add_css_class(if state.use_light_text {
+        "text-on-dark"
+    } else {
+        "text-on-light"
+    });
     window.add_css_class(state.form_factor.css_class());
 
     let layer_shell = gtk4_layer_shell::is_supported();
@@ -137,10 +142,7 @@ pub fn present(
     island_button.set_tooltip_text(Some("灵动岛（展开卡片将在后续 Phase 实现）"));
     island_button.connect_clicked(|_| info!("点击灵动岛（IslandCard 将在后续 Phase 实现）"));
 
-    // ── 右簇：双态 + Wi-Fi + 蓝牙 + 电量 + 降级指示 ────────────────────
-    let mode_label = gtk::Label::new(Some("桌面"));
-    mode_label.add_css_class("status-item");
-    mode_label.add_css_class("mode-badge");
+    // ── 右簇：Wi-Fi + 蓝牙 + 电量（不显示形态文字，降级改为灵动岛通知） ──
     let wifi_label = gtk::Label::new(Some("Wi-Fi …"));
     wifi_label.add_css_class("status-item");
     wifi_label.add_css_class("wifi-indicator");
@@ -150,18 +152,11 @@ pub fn present(
     let battery_label = gtk::Label::new(Some("电量 …"));
     battery_label.add_css_class("status-item");
     battery_label.add_css_class("battery-indicator");
-    let degraded_label = gtk::Label::new(Some("⚠"));
-    degraded_label.add_css_class("status-item");
-    degraded_label.add_css_class("degraded-indicator");
-    degraded_label.set_visible(false);
-
     let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     right_box.add_css_class("status-cluster");
-    right_box.append(&mode_label);
     right_box.append(&wifi_label);
     right_box.append(&bluetooth_label);
     right_box.append(&battery_label);
-    right_box.append(&degraded_label);
 
     let control_button = gtk::Button::new();
     control_button.add_css_class("topbar-button");
@@ -189,12 +184,11 @@ pub fn present(
         config: config.clone(),
         layer_shell,
         clock_label,
-        mode_label,
         wifi_label,
         bluetooth_label,
         battery_label,
-        degraded_label,
         island_stack,
+        island_button: island_button.clone(),
         osd_label,
         osd_progress,
         toast_label,
@@ -251,12 +245,11 @@ struct TopBarUi {
     config: Config,
     layer_shell: bool,
     clock_label: gtk::Label,
-    mode_label: gtk::Label,
     wifi_label: gtk::Label,
     bluetooth_label: gtk::Label,
     battery_label: gtk::Label,
-    degraded_label: gtk::Label,
     island_stack: gtk::Stack,
+    island_button: gtk::Button,
     osd_label: gtk::Label,
     osd_progress: gtk::LevelBar,
     toast_label: gtk::Label,
@@ -353,14 +346,21 @@ impl TopBarUi {
                     rotation_locked, sensor_claimed, "方向状态更新"
                 );
             }
+            AppEvent::WallpaperContrastChanged { light_text } => {
+                self.apply_contrast(light_text);
+            }
             AppEvent::SubsystemDegraded { module, ref reason } => {
                 warn!(module, %reason, "子系统降级");
-                self.refresh_status();
-                self.show_transient("toast", format!("⚠ {module} 不可用"), None, 2500);
+                let count = self.store.borrow().state().degraded.len();
+                self.show_transient(
+                    "toast",
+                    format!("⚠ {module} 降级（共 {count} 项）"),
+                    None,
+                    2500,
+                );
             }
             AppEvent::SubsystemRecovered { module } => {
                 info!(module, "子系统恢复");
-                self.refresh_status();
             }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
@@ -383,10 +383,19 @@ impl TopBarUi {
         self.refresh_island();
     }
 
+    fn apply_contrast(&self, light_text: bool) {
+        self.window.remove_css_class("text-on-dark");
+        self.window.remove_css_class("text-on-light");
+        self.window.add_css_class(if light_text {
+            "text-on-dark"
+        } else {
+            "text-on-light"
+        });
+    }
+
     fn refresh_status(&self) {
         let state = self.store.borrow().state().clone();
-        self.mode_label.set_text(state.form_factor.label());
-        self.mode_label
+        self.island_button
             .set_tooltip_text(Some(&format!("形态策略：{}", state.mode_policy.label())));
 
         let wifi_text = if !state.wifi.enabled {
@@ -419,20 +428,6 @@ impl TopBarUi {
             "{} · {} · {}",
             state.battery.pct, state.battery.status, state.battery.power_profile
         )));
-
-        if state.degraded.is_empty() {
-            self.degraded_label.set_visible(false);
-            self.degraded_label.set_tooltip_text(None);
-        } else {
-            let summary = state
-                .degraded
-                .iter()
-                .map(|(module, reason)| format!("{module}: {reason}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            self.degraded_label.set_visible(true);
-            self.degraded_label.set_tooltip_text(Some(&summary));
-        }
     }
 
     fn update_alert(&self) {
@@ -451,22 +446,34 @@ impl TopBarUi {
         if self.alert_active.get() {
             let pct = self.store.borrow().state().battery.pct;
             self.alert_label.set_text(&format!("⚠ 电量极低 {pct}%"));
-            self.island_stack.set_visible_child_name("alert");
+            self.show_island(Some("alert"));
             return;
         }
         if let Some(page) = *self.transient_page.borrow() {
-            self.island_stack.set_visible_child_name(page);
+            self.show_island(Some(page));
             return;
         }
         let mpris = self.store.borrow().state().mpris.clone();
         if let Some(track) = mpris {
             if let Some(text) = mpris_text(&track) {
                 self.mpris_label.set_text(&text);
-                self.island_stack.set_visible_child_name("mpris");
+                self.show_island(Some("mpris"));
                 return;
             }
         }
-        self.island_stack.set_visible_child_name("idle");
+        self.show_island(None);
+    }
+
+    fn show_island(&self, page: Option<&str>) {
+        match page {
+            Some(page) => {
+                self.island_stack.set_visible_child_name(page);
+                self.island_button.set_visible(true);
+            }
+            None => {
+                self.island_button.set_visible(false);
+            }
+        }
     }
 
     fn show_transient(

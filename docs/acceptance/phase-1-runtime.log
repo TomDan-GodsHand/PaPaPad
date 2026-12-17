@@ -1,19 +1,22 @@
-[2m2026-12-17T08:32:54.744796Z[0m [32m INFO[0m 未找到配置文件，使用默认配置 [3mpath[0m[2m=[0m/home/tomdan/.config/papapad/config.toml
-[2m2026-12-17T08:32:54.744822Z[0m [32m INFO[0m 配置摘要 [3mpolicy[0m[2m=[0mAuto [3mrestore_landscape[0m[2m=[0mtrue [3mscheme[0m[2m=[0mAuto [3mcss_hot_reload[0m[2m=[0mtrue [3mtopbar_desktop[0m[2m=[0m30 [3mtopbar_tablet[0m[2m=[0m34 [3mdynamic_island[0m[2m=[0mtrue [3misland_idle_hidden[0m[2m=[0mfalse [3mdock[0m[2m=[0m"底部" [3mdock_scope[0m[2m=[0m"当前工作区" [3mpinned_apps[0m[2m=[0m4 [3mtablet_edge_threshold_px[0m[2m=[0m16 [3mfive_finger_overview[0m[2m=[0mtrue [3medge_swipe_dock[0m[2m=[0mtrue [3mvkbd_auto_popup[0m[2m=[0mtrue [3mvkbd_landscape[0m[2m=[0m280 [3mvkbd_portrait[0m[2m=[0m340 [3mwallpaper_enabled[0m[2m=[0mfalse [3mwallpaper_light[0m[2m=[0m [3mwallpaper_dark[0m[2m=[0m [3mwallpaper_transition[0m[2m=[0mfade
-[2m2026-12-17T08:32:54.745142Z[0m [32m INFO[0m CSS 热重载监听已启动 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T08:45:37.125051Z[0m [32m INFO[0m 未找到配置文件，使用默认配置 [3mpath[0m[2m=[0m/home/tomdan/.config/papapad/config.toml
+[2m2026-12-17T08:45:37.125077Z[0m [32m INFO[0m 配置摘要 [3mpolicy[0m[2m=[0mAuto [3mrestore_landscape[0m[2m=[0mtrue [3mscheme[0m[2m=[0mAuto [3mcss_hot_reload[0m[2m=[0mtrue [3mtopbar_desktop[0m[2m=[0m30 [3mtopbar_tablet[0m[2m=[0m34 [3mdynamic_island[0m[2m=[0mtrue [3misland_idle_hidden[0m[2m=[0mfalse [3mdock[0m[2m=[0m"底部" [3mdock_scope[0m[2m=[0m"当前工作区" [3mpinned_apps[0m[2m=[0m4 [3mtablet_edge_threshold_px[0m[2m=[0m16 [3mfive_finger_overview[0m[2m=[0mtrue [3medge_swipe_dock[0m[2m=[0mtrue [3mvkbd_auto_popup[0m[2m=[0mtrue [3mvkbd_landscape[0m[2m=[0m280 [3mvkbd_portrait[0m[2m=[0m340 [3mwallpaper_enabled[0m[2m=[0mfalse [3mwallpaper_light[0m[2m=[0m [3mwallpaper_dark[0m[2m=[0m [3mwallpaper_transition[0m[2m=[0mfade
+[2m2026-12-17T08:45:37.125418Z[0m [32m INFO[0m CSS 热重载监听已启动 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
 
-(papapad:24247): Gtk-WARNING **: 16:32:54.745: Locale not supported by C library.
+(papapad:43132): Gtk-WARNING **: 16:45:37.125: Locale not supported by C library.
 	Using the fallback 'C' locale.
-[2m2026-12-17T08:32:54.745526Z[0m [32m INFO[0m 后台事件总线已启动 [3mpid[0m[2m=[0m24247
-[2m2026-12-17T08:32:54.745612Z[0m [32m INFO[0m OrientationEngine 已启动 [3mform[0m[2m=[0mDesktop
-[2m2026-12-17T08:32:54.770844Z[0m [32m INFO[0m ModeEngine 初始键盘枚举完成 [3mtype_cover[0m[2m=[0mtrue [3mexternal_keyboard_count[0m[2m=[0m0
-[2m2026-12-17T08:32:54.771543Z[0m [33m WARN[0m 无法读取 SW_TABLET_MODE（可加入 input 组后重启）；暂用 udev 键盘信号 [3merror[0m[2m=[0m/dev/input/event19: Permission denied (os error 13)
-[2m2026-12-17T08:32:54.772093Z[0m [33m WARN[0m 无法读取 SW_TABLET_MODE（用户需加入 input 组） [3merror[0m[2m=[0m/dev/input/event19: Permission denied (os error 13)
-[2m2026-12-17T08:32:54.774607Z[0m [32m INFO[0m Wayland layer-shell TopBar 已启用（namespace=papapad-topbar）
-[2m2026-12-17T08:32:54.774991Z[0m [32m INFO[0m 初始样式已加载 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
-[2m2026-12-17T08:32:54.802622Z[0m [32m INFO[0m FormFactorEngine 提交有效形态 [3mcandidate[0m[2m=[0mDesktop [3mpolicy[0m[2m=[0mAuto [3msnapshot[0m[2m=[0mRawSignals { tablet_switch: None, type_cover_present: true, external_keyboard_count: 0 }
-[2m2026-12-17T08:32:54.802740Z[0m [32m INFO[0m OrientationEngine 收到 FormFactor 变化 [3mform[0m[2m=[0mDesktop
-[2m2026-12-17T08:32:54.813970Z[0m [32m INFO[0m PaPaPad Phase 1 TopBar 已显示 [3mlayer_shell[0m[2m=[0mtrue [3mheight[0m[2m=[0m30 [3mstyle[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
-[2m2026-12-17T08:32:54.814058Z[0m [32m INFO[0m TopBar 收到 BackendReady [3mpid[0m[2m=[0m24247
-[2m2026-12-17T08:32:54.814105Z[0m [33m WARN[0m 子系统降级 [3mmodule[0m[2m=[0m"mode-evdev" [3mreason[0m[2m=[0m/dev/input/event19: Permission denied (os error 13)
-[2m2026-12-17T08:32:54.814121Z[0m [32m INFO[0m 收到 RequestStatus，回报运行状态 [3muptime_secs[0m[2m=[0m0
+[2m2026-12-17T08:45:37.125685Z[0m [32m INFO[0m 后台事件总线已启动 [3mpid[0m[2m=[0m43132
+[2m2026-12-17T08:45:37.125773Z[0m [32m INFO[0m OrientationEngine 已启动 [3mform[0m[2m=[0mDesktop
+[2m2026-12-17T08:45:37.128469Z[0m [32m INFO[0m 壁纸对比度更新 [3mlight_text[0m[2m=[0mtrue
+[2m2026-12-17T08:45:37.149457Z[0m [32m INFO[0m ModeEngine 初始键盘枚举完成 [3mtype_cover[0m[2m=[0mtrue [3mexternal_keyboard_count[0m[2m=[0m0
+[2m2026-12-17T08:45:37.149948Z[0m [33m WARN[0m 无法读取 SW_TABLET_MODE（可加入 input 组后重启）；暂用 udev 键盘信号 [3merror[0m[2m=[0m/dev/input/event19: Permission denied (os error 13)
+[2m2026-12-17T08:45:37.150520Z[0m [33m WARN[0m 无法读取 SW_TABLET_MODE（用户需加入 input 组） [3merror[0m[2m=[0m/dev/input/event19: Permission denied (os error 13)
+[2m2026-12-17T08:45:37.155679Z[0m [32m INFO[0m Wayland layer-shell TopBar 已启用（namespace=papapad-topbar）
+[2m2026-12-17T08:45:37.156032Z[0m [32m INFO[0m 初始样式已加载 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T08:45:37.177825Z[0m [32m INFO[0m FormFactorEngine 提交有效形态 [3mcandidate[0m[2m=[0mDesktop [3mpolicy[0m[2m=[0mAuto [3msnapshot[0m[2m=[0mRawSignals { tablet_switch: None, type_cover_present: true, external_keyboard_count: 0 }
+[2m2026-12-17T08:45:37.177892Z[0m [32m INFO[0m OrientationEngine 收到 FormFactor 变化 [3mform[0m[2m=[0mDesktop
+[2m2026-12-17T08:45:37.190679Z[0m [32m INFO[0m PaPaPad Phase 1 TopBar 已显示 [3mlayer_shell[0m[2m=[0mtrue [3mheight[0m[2m=[0m30 [3mstyle[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T08:45:37.190768Z[0m [32m INFO[0m TopBar 收到 BackendReady [3mpid[0m[2m=[0m43132
+[2m2026-12-17T08:45:37.190818Z[0m [33m WARN[0m 子系统降级 [3mmodule[0m[2m=[0m"mode-evdev" [3mreason[0m[2m=[0m/dev/input/event19: Permission denied (os error 13)
+[2m2026-12-17T08:45:37.190819Z[0m [32m INFO[0m 收到 RequestStatus，回报运行状态 [3muptime_secs[0m[2m=[0m0
+[2m2026-12-17T08:47:47.131164Z[0m [32m INFO[0m 壁纸对比度更新 [3mlight_text[0m[2m=[0mfalse
+[2m2026-12-17T08:47:57.130595Z[0m [32m INFO[0m 壁纸对比度更新 [3mlight_text[0m[2m=[0mtrue

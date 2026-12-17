@@ -59,3 +59,32 @@
 - **V2/V3/V4 Spike**：仍未完成（见 [spike-report.md](../spike-report.md)）。
 - 测试期间临时停掉 `swayidle` 与 `waybar`；重新进入 niri 会话后它们按原配置回来。
 - 完整桌面测试日志：[phase-1-runtime.log](phase-1-runtime.log)。（该日志来自最终 Desktop/Auto 启动。）
+
+## 6. 用户真机反馈后的顶栏修订（2026-12-17）
+
+用户真机测试：拔掉 Type Cover → 平板模式正常；插回 → 桌面模式正常；侧边音量键 → OSD 正常；**旋转设备没有触发旋转**（日志 16:38:58–16:39:04 Tablet 期间没有 orientation 变化事件，仍待查）。
+
+根据用户对外观的反馈，已完成并重新真机截图：
+
+1. **TopBar 透明无背景**：`topbar-frame` 的底色/边线已去除；仅保留文字与灵动岛。
+2. **灵动岛无信息时隐藏**：`island_button.set_visible(false)`；OSD/通知出现时才显示，结束后再次隐藏。
+3. **字体加粗**：时钟、状态项、OSD 文案统一 `font-weight: bold`。
+4. **根据壁纸自动选黑/白字**：新增 `WallpaperContrast` 后端任务读取 `awww query`；纯色解析 RGB 亮度，图片采样顶部 12% 条带的平均亮度，阈值 `0.55`。
+   - 当前黑底 `color: 000000` → `light_text=true` → 白字（见下图）；
+   - 临时 `awww clear FFFFFF` 后 → 日志 `壁纸对比度更新 light_text=false`，界面切为黑字（见 `phase-1-light-wallpaper-contrast.png`）；之后已恢复 `000000`。
+5. **不再显示「桌面/平板」文字**；右簇只留 Wi‑Fi、蓝牙、电量。
+6. **降级提示改为灵动岛 toast**，移除了顶栏固定的 ⚠ 图标。
+
+修订后的空闲态（透明背景 + 白字 + 隐藏灵动岛）：
+
+![透明 TopBar 空闲态](phase-1-transparent-idle.png)
+
+修订后的 OSD（仅灵动岛有底色）：
+
+![透明 TopBar 音量 OSD](phase-1-transparent-osd.png)
+
+白色壁纸时自动切换为黑字：
+
+![浅色壁纸自动黑字](phase-1-light-wallpaper-contrast.png)
+
+验证：`cargo test` 21 passed / 0 failed；`cargo build` 无 warning；`壁纸对比度更新 light_text=true/false` 已由真机日志确认。

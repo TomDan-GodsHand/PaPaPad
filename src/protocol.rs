@@ -45,6 +45,10 @@ pub enum AppEvent {
         rotation_locked: bool,
         sensor_claimed: bool,
     },
+    /// awww 当前背景的明暗对比结果（true = 深色背景，顶栏用浅色文字）。
+    WallpaperContrastChanged {
+        light_text: bool,
+    },
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {

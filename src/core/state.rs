@@ -198,6 +198,8 @@ pub struct AppState {
     pub orientation: ScreenOrientation,
     pub rotation_locked: bool,
     pub degraded: BTreeMap<String, String>,
+    /// 顶栏文字是否应使用浅色（true = 白字，适合深色背景）。
+    pub use_light_text: bool,
 }
 
 impl AppState {
@@ -217,6 +219,7 @@ impl AppState {
             orientation: ScreenOrientation::Normal,
             rotation_locked: false,
             degraded: BTreeMap::new(),
+            use_light_text: true,
         }
     }
 }
@@ -241,6 +244,7 @@ mod tests {
         assert_eq!(state.uptime_secs, 0);
         assert!(state.mpris.is_none());
         assert!(state.degraded.is_empty());
+        assert!(state.use_light_text);
         assert_eq!(state.orientation, ScreenOrientation::Normal);
     }
 

@@ -11,6 +11,7 @@ pub mod mode;
 pub mod network;
 pub mod niri;
 pub mod sensor;
+pub mod wallpaper;
 
 use std::process;
 use std::thread;
@@ -67,6 +68,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     battery::spawn(events.clone());
     network::spawn(events.clone());
     bluetooth::spawn(events.clone());
+    wallpaper::spawn(events.clone());
 
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

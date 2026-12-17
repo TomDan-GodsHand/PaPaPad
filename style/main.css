@@ -35,19 +35,12 @@ window.papapad-surface {
 .topbar-frame {
   min-height: 30px;
   padding: 0 10px;
-  background-color: @papapad_surface_light;
-  border-bottom: 1px solid @papapad_border_light;
-  color: @papapad_text_light;
+  background-color: transparent;
+  font-weight: bold;
 }
 
 .mode-tablet .topbar-frame {
   min-height: 34px;
-}
-
-.theme-dark .topbar-frame {
-  background-color: @papapad_surface_dark;
-  border-bottom-color: @papapad_border_dark;
-  color: @papapad_text_dark;
 }
 
 .topbar-button {
@@ -72,11 +65,17 @@ window.papapad-surface {
 
 .clock-label {
   font-size: 12px;
-  color: @papapad_text_light;
+  font-weight: bold;
 }
 
-.theme-dark .clock-label {
+.text-on-dark .clock-label,
+.text-on-dark .status-item {
   color: @papapad_text_dark;
+}
+
+.text-on-light .clock-label,
+.text-on-light .status-item {
+  color: @papapad_text_light;
 }
 
 .status-cluster {
@@ -85,29 +84,7 @@ window.papapad-surface {
 
 .status-item {
   font-size: 12px;
-  color: @papapad_text_light;
-}
-
-.theme-dark .status-item {
-  color: @papapad_text_dark;
-}
-
-.mode-badge {
   font-weight: bold;
-  color: @papapad_accent_light;
-}
-
-.theme-dark .mode-badge {
-  color: @papapad_accent_dark;
-}
-
-.degraded-indicator {
-  font-weight: bold;
-  color: @papapad_danger_light;
-}
-
-.theme-dark .degraded-indicator {
-  color: @papapad_danger_dark;
 }
 
 /* ── Dynamic Island ─────────────────────────────────────────────────── */
@@ -147,6 +124,7 @@ window.papapad-surface {
 .mpris-label,
 .toast-label {
   font-size: 12px;
+  font-weight: bold;
   color: @papapad_text_light;
 }
 

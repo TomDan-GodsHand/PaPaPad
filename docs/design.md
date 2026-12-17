@@ -88,9 +88,11 @@ pub enum FormFactor {
 | **多指触控手势** | 保留基础手势，不干扰键鼠 | 全面开启（五指捏合进 Overview、边缘滑呼出 Dock 等） |
 
 ### 4. `niri` 标题栏与列宽双态联动实现
-`~/.config/niri/config.kdl` 通过 `include "papapad-mode.kdl"` 引入动态模式文件。`PaPaPad` 切换 `FormFactor` 时覆写 `~/.config/niri/papapad-mode.kdl` 并通过 `niri-ipc` 触发配置热重载：
-- **Desktop 模式生成内容**：不写 `prefer-no-csd`，设置 `layout { default-column-width { proportion 0.5; } }`。
+`~/.config/niri/config.kdl` 通过 **放在末尾** 的 `include "papapad-mode.kdl"` 引入动态模式文件（niri include 具有位置性，后面的设置覆盖前面的）。`PaPaPad` 切换 `FormFactor` 时覆写 `~/.config/niri/papapad-mode.kdl` 并通过 `niri-ipc` 触发配置热重载：
+- **Desktop 模式生成内容**：写入 `prefer-no-csd false`（显式覆盖主配置里可能存在的全局 `prefer-no-csd`），设置 `layout { default-column-width { proportion 0.5; } }`。
 - **Tablet 模式生成内容**：写入 `prefer-no-csd`，设置 `layout { default-column-width { proportion 1.0; } }`。
+
+> 迁移当前 niri 配置时：主配置里原有的全局 `prefer-no-csd` 和 `layout { default-column-width ... }` 由动态文件接管（主配置中的旧值会在 include 之前被覆盖）；include 必须位于主配置的 `layout` 等设置之后。Spike V5 已确认：重复声明 `prefer-no-csd` 不会让 `niri validate` 报错，所以桌面模式必须显式写 `false` 才能恢复标题栏。
 
 > [!NOTE]
 > 部分桌面应用只在启动时协商一次 `xdg-decoration`（CSD），对已打开的窗口可能不会立即显隐标题栏；平板模式下仍可通过 Dock 窗口操作气泡、Overview 和手势完整控制任意窗口。

@@ -157,7 +157,7 @@ sequenceDiagram
 
 为了实现桌面模式带原生标题栏（`0.5` 列宽）与平板模式无标题栏满宽（`prefer-no-csd` + `1.0` 列宽）的无缝切换：
 
-1. **宿主配置锚点**：`~/.config/niri/config.kdl` 末尾仅需一行：
+1. **宿主配置锚点**：`~/.config/niri/config.kdl` **末尾**加一行（必须位于 `layout` 等设置之后，niri 的 include 是位置性的，后面的设置覆盖前面的）：
    ```kdl
    include "papapad-mode.kdl"
    ```
@@ -170,8 +170,10 @@ sequenceDiagram
 
 | 模式 | 生成的 `~/.config/niri/papapad-mode.kdl` 内容 |
 |---|---|
-| **`FormFactor::Desktop`** | `// Managed by PaPaPad - DO NOT EDIT`<br>`layout { default-column-width { proportion 0.5; } }` |
+| **`FormFactor::Desktop`** | `// Managed by PaPaPad - DO NOT EDIT`<br>`prefer-no-csd false`<br>`layout { default-column-width { proportion 0.5; } }` |
 | **`FormFactor::Tablet`** | `// Managed by PaPaPad - DO NOT EDIT`<br>`prefer-no-csd`<br>`layout { default-column-width { proportion 1.0; } }` |
+
+> **V5 离线实测（已确认）**：在 `config.kdl` 末尾 include 候选文件时，合法候选（含 `prefer-no-csd false` 或 `prefer-no-csd`）通过 `niri validate -c`；非法候选会以 exit 1 被拦。主配置与候选同时出现 `prefer-no-csd` 时 validate 不会报错，因此 **Desktop 模式必须写 `prefer-no-csd false`**，仅“省略不写”无法覆盖主配置的全局值。
 
 ---
 

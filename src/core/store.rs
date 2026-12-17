@@ -1,5 +1,5 @@
 //! `AppStore`：在 GTK 主线程消费 `AppEvent`，维护可渲染的 `AppState` 镜像。
-//! Phase 0 的 reducer 很小；后续 Phase 会按 DirtyFlags 增量分发到各 SurfaceView。
+//! 后续 Phase 会按 DirtyFlags 增量分发到各 SurfaceView。
 
 use crate::core::state::{AppState, DirtyFlags};
 use crate::protocol::AppEvent;
@@ -32,8 +32,62 @@ impl AppStore {
                 self.state.uptime_secs = *uptime_secs;
                 DirtyFlags::RUNTIME
             }
-            // 样式重载由 ThemeManager 处理，不改变 AppState；后续可写入 CssReloadStatus。
             AppEvent::StyleFileChanged => DirtyFlags::THEME,
+            AppEvent::FormFactorChanged {
+                form_factor,
+                policy,
+            } => {
+                self.state.form_factor = *form_factor;
+                self.state.mode_policy = *policy;
+                DirtyFlags::FORM_FACTOR | DirtyFlags::ISLAND
+            }
+            AppEvent::BatteryUpdated(battery) => {
+                self.state.battery = battery.clone();
+                DirtyFlags::POWER | DirtyFlags::ISLAND
+            }
+            AppEvent::WifiUpdated(wifi) => {
+                self.state.wifi = wifi.clone();
+                DirtyFlags::NETWORK
+            }
+            AppEvent::BluetoothUpdated(bluetooth) => {
+                self.state.bluetooth = bluetooth.clone();
+                DirtyFlags::BLUETOOTH
+            }
+            AppEvent::AudioChanged {
+                volume_pct, muted, ..
+            } => {
+                self.state.audio.volume_pct = *volume_pct;
+                self.state.audio.muted = *muted;
+                DirtyFlags::AUDIO_MPRIS
+            }
+            AppEvent::BrightnessChanged { pct, .. } => {
+                self.state.brightness_pct = *pct;
+                DirtyFlags::BRIGHTNESS
+            }
+            AppEvent::MprisUpdated(track) => {
+                self.state.mpris = track.clone();
+                DirtyFlags::AUDIO_MPRIS | DirtyFlags::ISLAND
+            }
+            AppEvent::OrientationChanged {
+                orientation,
+                rotation_locked,
+                ..
+            } => {
+                self.state.orientation = *orientation;
+                self.state.rotation_locked = *rotation_locked;
+                DirtyFlags::ORIENTATION
+            }
+            AppEvent::SubsystemDegraded { module, reason } => {
+                self.state
+                    .degraded
+                    .insert((*module).to_string(), reason.clone());
+                DirtyFlags::RUNTIME
+            }
+            AppEvent::SubsystemRecovered { module } => {
+                self.state.degraded.remove(*module);
+                DirtyFlags::RUNTIME
+            }
+            AppEvent::CommandFailed { .. } => DirtyFlags::empty(),
         }
     }
 }
@@ -41,7 +95,9 @@ impl AppStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::state::{ModePolicy, ThemeScheme};
+    use crate::core::state::{
+        AudioState, BatteryState, FormFactor, ModePolicy, ScreenOrientation, ThemeScheme,
+    };
 
     #[test]
     fn backend_ready_and_uptime_update_state() {
@@ -58,5 +114,63 @@ mod tests {
         let mut store = AppStore::new(AppState::new(ModePolicy::Auto, ThemeScheme::Auto));
         let dirty = store.apply_event(&AppEvent::StyleFileChanged);
         assert_eq!(dirty, DirtyFlags::THEME);
+    }
+
+    #[test]
+    fn form_factor_and_system_events_update_state() {
+        let mut store = AppStore::new(AppState::new(ModePolicy::Auto, ThemeScheme::Auto));
+        let dirty = store.apply_event(&AppEvent::FormFactorChanged {
+            form_factor: FormFactor::Tablet,
+            policy: ModePolicy::Auto,
+        });
+        assert!(dirty.contains(DirtyFlags::FORM_FACTOR));
+        assert_eq!(store.state().form_factor, FormFactor::Tablet);
+
+        store.apply_event(&AppEvent::BatteryUpdated(BatteryState {
+            pct: 86,
+            charging: true,
+            status: "Charging".into(),
+            power_profile: "balanced".into(),
+        }));
+        assert_eq!(store.state().battery.pct, 86);
+        assert!(store.state().battery.charging);
+
+        store.apply_event(&AppEvent::AudioChanged {
+            volume_pct: 40,
+            muted: false,
+            trigger_osd: false,
+        });
+        assert_eq!(
+            store.state().audio,
+            AudioState {
+                volume_pct: 40,
+                muted: false
+            }
+        );
+
+        store.apply_event(&AppEvent::BrightnessChanged {
+            pct: 55,
+            trigger_osd: false,
+        });
+        assert_eq!(store.state().brightness_pct, 55);
+
+        store.apply_event(&AppEvent::OrientationChanged {
+            orientation: ScreenOrientation::Rotate90,
+            rotation_locked: false,
+            sensor_claimed: true,
+        });
+        assert_eq!(store.state().orientation, ScreenOrientation::Rotate90);
+    }
+
+    #[test]
+    fn degraded_subsystems_are_tracked_and_cleared() {
+        let mut store = AppStore::new(AppState::new(ModePolicy::Auto, ThemeScheme::Auto));
+        store.apply_event(&AppEvent::SubsystemDegraded {
+            module: "mode",
+            reason: "no permission".into(),
+        });
+        assert_eq!(store.state().degraded.get("mode").unwrap(), "no permission");
+        store.apply_event(&AppEvent::SubsystemRecovered { module: "mode" });
+        assert!(store.state().degraded.is_empty());
     }
 }

@@ -1,26 +1,79 @@
 //! 跨线程协议：后台 tokio → GTK 主线程用 `AppEvent`，GTK → 后台用 `AppCommand`。
 //!
-//! Phase 0 只定义当前开机自检需要的子集；后续 Phase 按
-//! docs/component-architecture.md §三 扩展完整词表。
+//! 完整词表见 docs/component-architecture.md §三；这里是 Phase 0 / Phase 1 使用的子集。
+
+use crate::core::state::{
+    BatteryState, BluetoothState, FormFactor, ModePolicy, MprisAction, MprisTrackState,
+    ScreenOrientation, WifiState,
+};
 
 /// 后台发往 GTK 主线程的事件。
 #[derive(Debug, Clone)]
 pub enum AppEvent {
-    /// 后台运行时已启动，可以接收命令。
-    BackendReady { pid: u32 },
-    /// 每秒一次的心跳，仅用于展示后台存活时间。
-    Uptime { seconds: u64 },
-    /// `RequestStatus` 的应答，用于验证双向通道。
-    StatusReport { uptime_secs: u64 },
-    /// `style/main.css` 发生变化（或收到手动重载命令），需要在主线程重新加载样式。
+    // ── Phase 0：启动、心跳与样式热重载 ────────────────────────────────
+    BackendReady {
+        pid: u32,
+    },
+    Uptime {
+        seconds: u64,
+    },
+    StatusReport {
+        uptime_secs: u64,
+    },
     StyleFileChanged,
+
+    // ── Phase 1：双态、系统状态与方向 ──────────────────────────────────
+    FormFactorChanged {
+        form_factor: FormFactor,
+        policy: ModePolicy,
+    },
+    BatteryUpdated(BatteryState),
+    WifiUpdated(WifiState),
+    BluetoothUpdated(BluetoothState),
+    AudioChanged {
+        volume_pct: u8,
+        muted: bool,
+        trigger_osd: bool,
+    },
+    BrightnessChanged {
+        pct: u8,
+        trigger_osd: bool,
+    },
+    MprisUpdated(Option<MprisTrackState>),
+    OrientationChanged {
+        orientation: ScreenOrientation,
+        rotation_locked: bool,
+        sensor_claimed: bool,
+    },
+
+    // ── 降级与命令失败 ─────────────────────────────────────────────────
+    SubsystemDegraded {
+        module: &'static str,
+        reason: String,
+    },
+    SubsystemRecovered {
+        module: &'static str,
+    },
+    CommandFailed {
+        command: &'static str,
+        message: String,
+    },
 }
 
-/// GTK 主线程发往后台的的命令。
+/// GTK 主线程发往后台的命令。
+#[allow(dead_code)] // 部分变体由后续 Phase 的界面（滑块/控制中心）发出
 #[derive(Debug, Clone)]
 pub enum AppCommand {
-    /// 请求后台回报运行状态（Phase 0 的探活通路）。
+    // Phase 0 · 探活与手动请求样式重载
     RequestStatus,
-    /// 让后台回发一次 `StyleFileChanged`，用于验证 UI → 后台 → UI 的往返。
     ReloadStyle,
+
+    // Phase 1 · 双态、方向与硬件调节
+    SetModePolicy(ModePolicy),
+    SetRotationLock { locked: bool },
+    SetBrightness(u8),
+    SetVolume { pct: u8 },
+    AdjustVolume { delta: i32 },
+    ToggleMute,
+    MprisControl(MprisAction),
 }

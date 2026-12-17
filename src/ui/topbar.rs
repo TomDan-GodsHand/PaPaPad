@@ -1,0 +1,568 @@
+//! Phase 1：顶部状态栏 + 中央灵动岛 + 系统状态簇 + 旋转/OSD 通知。
+//!
+//! 所有 GTK 控件只在 GLib 主线程创建/更新；后台事件经 async_channel 进入
+//! `glib::spawn_future_local` 的异步循环。
+
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use async_channel::Receiver;
+use gtk4 as gtk;
+use gtk4::prelude::*;
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use tokio::sync::mpsc::Sender;
+use tracing::{info, warn};
+
+use crate::core::config::Config;
+use crate::core::state::{AppState, FormFactor, MprisTrackState};
+use crate::core::store::AppStore;
+use crate::core::theme::{ThemeManager, resolve_theme_class};
+use crate::protocol::{AppCommand, AppEvent};
+
+pub fn present(
+    app: &gtk::Application,
+    config: &Config,
+    style_path: PathBuf,
+    events: Receiver<AppEvent>,
+    commands: Sender<AppCommand>,
+) {
+    if let Some(window) = app.active_window() {
+        window.present();
+        return;
+    }
+    let Some(display) = gtk::gdk::Display::default() else {
+        warn!("未能取得默认显示，无法创建 TopBar");
+        return;
+    };
+
+    let state = AppState::new(config.mode.policy, config.theme.scheme);
+    let initial_height = topbar_height(config, state.form_factor);
+
+    let window = gtk::ApplicationWindow::new(app);
+    window.set_title(Some("PaPaPad TopBar"));
+    window.set_resizable(false);
+    window.set_decorated(false);
+    window.set_default_size(1563, initial_height);
+    window.add_css_class("papapad-surface");
+    window.add_css_class("topbar-window");
+    window.add_css_class(resolve_theme_class(config.theme.scheme));
+    window.add_css_class(state.form_factor.css_class());
+
+    let layer_shell = gtk4_layer_shell::is_supported();
+    if layer_shell {
+        window.init_layer_shell();
+        window.set_namespace(Some("papapad-topbar"));
+        window.set_layer(Layer::Top);
+        window.set_anchor(Edge::Top, true);
+        window.set_anchor(Edge::Left, true);
+        window.set_anchor(Edge::Right, true);
+        window.set_keyboard_mode(KeyboardMode::None);
+        window.set_exclusive_zone(initial_height);
+        info!("Wayland layer-shell TopBar 已启用（namespace=papapad-topbar）");
+    } else {
+        warn!("当前显示服务器不支持 wlr-layer-shell，TopBar 回退为普通窗口");
+    }
+
+    let theme = ThemeManager::new(&display, style_path.clone());
+
+    // ── 左簇：时钟 ────────────────────────────────────────────────────
+    let clock_label = gtk::Label::new(Some(&clock_text()));
+    clock_label.add_css_class("clock-label");
+    let clock_button = gtk::Button::new();
+    clock_button.add_css_class("topbar-button");
+    clock_button.add_css_class("clock-trigger");
+    clock_button.set_child(Some(&clock_label));
+    clock_button.set_valign(gtk::Align::Center);
+    clock_button.set_tooltip_text(Some("通知中心（Phase 4）"));
+    clock_button.connect_clicked(|_| info!("点击时钟（通知中心尚未实现）"));
+
+    // ── 中央：灵动岛 ──────────────────────────────────────────────────
+    let island_stack = gtk::Stack::new();
+    island_stack.add_css_class("island-stack");
+    island_stack.set_hhomogeneous(false);
+    island_stack.set_vhomogeneous(true);
+
+    let idle_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    idle_box.add_css_class("island-idle-bar");
+    idle_box.set_halign(gtk::Align::Center);
+    idle_box.set_valign(gtk::Align::Center);
+    island_stack.add_named(&idle_box, Some("idle"));
+
+    let osd_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    osd_box.add_css_class("island-osd");
+    let osd_label = gtk::Label::new(Some("音量 40%"));
+    osd_label.add_css_class("osd-label");
+    let osd_progress = gtk::LevelBar::new();
+    osd_progress.add_css_class("osd-progress");
+    osd_progress.set_min_value(0.0);
+    osd_progress.set_max_value(100.0);
+    osd_progress.set_value(40.0);
+    osd_progress.set_valign(gtk::Align::Center);
+    osd_box.append(&osd_label);
+    osd_box.append(&osd_progress);
+    island_stack.add_named(&osd_box, Some("osd"));
+
+    let toast_label = gtk::Label::new(Some(""));
+    toast_label.add_css_class("toast-label");
+    let toast_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    toast_box.add_css_class("island-toast");
+    toast_box.append(&toast_label);
+    island_stack.add_named(&toast_box, Some("toast"));
+
+    let mpris_label = gtk::Label::new(Some(""));
+    mpris_label.add_css_class("mpris-label");
+    mpris_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    mpris_label.set_max_width_chars(38);
+    let mpris_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    mpris_box.add_css_class("island-mpris");
+    mpris_box.append(&mpris_label);
+    island_stack.add_named(&mpris_box, Some("mpris"));
+
+    let alert_label = gtk::Label::new(Some("⚠ 电量极低"));
+    alert_label.add_css_class("alert-label");
+    let alert_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    alert_box.add_css_class("island-alert");
+    alert_box.append(&alert_label);
+    island_stack.add_named(&alert_box, Some("alert"));
+
+    island_stack.set_visible_child_name("idle");
+
+    let island_button = gtk::Button::new();
+    island_button.add_css_class("topbar-button");
+    island_button.add_css_class("dynamic-island");
+    island_button.set_child(Some(&island_stack));
+    island_button.set_valign(gtk::Align::Center);
+    island_button.set_tooltip_text(Some("灵动岛（展开卡片将在后续 Phase 实现）"));
+    island_button.connect_clicked(|_| info!("点击灵动岛（IslandCard 将在后续 Phase 实现）"));
+
+    // ── 右簇：双态 + Wi-Fi + 蓝牙 + 电量 + 降级指示 ────────────────────
+    let mode_label = gtk::Label::new(Some("桌面"));
+    mode_label.add_css_class("status-item");
+    mode_label.add_css_class("mode-badge");
+    let wifi_label = gtk::Label::new(Some("Wi-Fi …"));
+    wifi_label.add_css_class("status-item");
+    wifi_label.add_css_class("wifi-indicator");
+    let bluetooth_label = gtk::Label::new(Some("蓝牙 …"));
+    bluetooth_label.add_css_class("status-item");
+    bluetooth_label.add_css_class("bt-indicator");
+    let battery_label = gtk::Label::new(Some("电量 …"));
+    battery_label.add_css_class("status-item");
+    battery_label.add_css_class("battery-indicator");
+    let degraded_label = gtk::Label::new(Some("⚠"));
+    degraded_label.add_css_class("status-item");
+    degraded_label.add_css_class("degraded-indicator");
+    degraded_label.set_visible(false);
+
+    let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    right_box.add_css_class("status-cluster");
+    right_box.append(&mode_label);
+    right_box.append(&wifi_label);
+    right_box.append(&bluetooth_label);
+    right_box.append(&battery_label);
+    right_box.append(&degraded_label);
+
+    let control_button = gtk::Button::new();
+    control_button.add_css_class("topbar-button");
+    control_button.add_css_class("control-trigger");
+    control_button.set_child(Some(&right_box));
+    control_button.set_valign(gtk::Align::Center);
+    control_button.set_tooltip_text(Some("控制中心（Phase 3）"));
+    control_button.connect_clicked(|_| info!("点击右侧状态簇（控制中心尚未实现）"));
+
+    // ── 顶栏骨架 ──────────────────────────────────────────────────────
+    let center_box = gtk::CenterBox::new();
+    center_box.add_css_class("topbar-frame");
+    center_box.set_hexpand(true);
+    center_box.set_size_request(-1, initial_height);
+    center_box.set_start_widget(Some(&clock_button));
+    center_box.set_center_widget(Some(&island_button));
+    center_box.set_end_widget(Some(&control_button));
+    window.set_child(Some(&center_box));
+
+    let ui = Rc::new(TopBarUi {
+        window: window.clone(),
+        root: center_box,
+        store: RefCell::new(AppStore::new(state)),
+        theme: RefCell::new(theme),
+        config: config.clone(),
+        layer_shell,
+        clock_label,
+        mode_label,
+        wifi_label,
+        bluetooth_label,
+        battery_label,
+        degraded_label,
+        island_stack,
+        osd_label,
+        osd_progress,
+        toast_label,
+        mpris_label,
+        alert_label,
+        transient_page: RefCell::new(None),
+        generation: Cell::new(0),
+        alert_active: Cell::new(false),
+        last_form: Cell::new(None),
+        commands: commands.clone(),
+    });
+
+    ui.refresh_status();
+    ui.refresh_island();
+
+    // 时钟：每秒更新一次（只改文本；下一次刷新在整秒后）。
+    {
+        let weak = Rc::downgrade(&ui);
+        let _ = gtk::glib::timeout_add_seconds_local(1, move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.clock_label.set_text(&clock_text());
+                gtk::glib::ControlFlow::Continue
+            } else {
+                gtk::glib::ControlFlow::Break
+            }
+        });
+    }
+
+    // 后台事件 → GTK 主线程。
+    let ui_for_events = Rc::clone(&ui);
+    let _event_loop = gtk::glib::spawn_future_local(async move {
+        while let Ok(event) = events.recv().await {
+            ui_for_events.handle_event(event);
+        }
+        info!("事件通道关闭，TopBar 事件循环结束");
+    });
+
+    drop(ui);
+
+    window.present();
+    info!(
+        layer_shell,
+        height = initial_height,
+        style = %style_path.display(),
+        "PaPaPad Phase 1 TopBar 已显示"
+    );
+}
+
+struct TopBarUi {
+    window: gtk::ApplicationWindow,
+    root: gtk::CenterBox,
+    store: RefCell<AppStore>,
+    theme: RefCell<ThemeManager>,
+    config: Config,
+    layer_shell: bool,
+    clock_label: gtk::Label,
+    mode_label: gtk::Label,
+    wifi_label: gtk::Label,
+    bluetooth_label: gtk::Label,
+    battery_label: gtk::Label,
+    degraded_label: gtk::Label,
+    island_stack: gtk::Stack,
+    osd_label: gtk::Label,
+    osd_progress: gtk::LevelBar,
+    toast_label: gtk::Label,
+    mpris_label: gtk::Label,
+    alert_label: gtk::Label,
+    transient_page: RefCell<Option<&'static str>>,
+    generation: Cell<u64>,
+    alert_active: Cell<bool>,
+    last_form: Cell<Option<FormFactor>>,
+    commands: Sender<AppCommand>,
+}
+
+impl TopBarUi {
+    fn handle_event(self: &Rc<Self>, event: AppEvent) {
+        let _dirty = self.store.borrow_mut().apply_event(&event);
+
+        match event {
+            AppEvent::BackendReady { pid } => {
+                info!(pid, "TopBar 收到 BackendReady");
+                if let Err(error) = self.commands.try_send(AppCommand::RequestStatus) {
+                    warn!(%error, "启动自检发送 RequestStatus 失败");
+                }
+            }
+            AppEvent::Uptime { .. } | AppEvent::StatusReport { .. } => {}
+            AppEvent::StyleFileChanged => {
+                let Some(display) = gtk::gdk::Display::default() else {
+                    warn!("没有默认显示，无法重载样式");
+                    return;
+                };
+                let result = self.theme.borrow_mut().reload(&display);
+                match result {
+                    Ok(reloads) => {
+                        info!(reloads, "TopBar 样式热重载完成");
+                        self.show_transient("toast", "main.css 已热重载".into(), None, 1200);
+                    }
+                    Err(error) => {
+                        warn!(%error, "TopBar 样式解析失败，保留上一版");
+                        self.show_transient(
+                            "toast",
+                            "main.css 解析失败，已保留上一版样式".into(),
+                            None,
+                            2200,
+                        );
+                    }
+                }
+            }
+            AppEvent::FormFactorChanged { .. } => {
+                let form = self.store.borrow().state().form_factor;
+                let first = self.last_form.get().is_none();
+                let changed = self.last_form.get() != Some(form);
+                self.last_form.set(Some(form));
+                self.apply_form_factor(form);
+                if changed && !first {
+                    let text = format!("已切换至{}模式", form.label());
+                    self.show_transient("toast", text, None, 1800);
+                }
+            }
+            AppEvent::BatteryUpdated(_) => {
+                self.update_alert();
+                self.refresh_status();
+            }
+            AppEvent::WifiUpdated(_) | AppEvent::BluetoothUpdated(_) => {
+                self.refresh_status();
+            }
+            AppEvent::AudioChanged {
+                volume_pct,
+                muted,
+                trigger_osd,
+            } => {
+                if trigger_osd {
+                    let text = if muted {
+                        "静音".to_string()
+                    } else {
+                        format!("音量 {volume_pct}%")
+                    };
+                    self.show_transient("osd", text, Some(f64::from(volume_pct)), 1500);
+                }
+            }
+            AppEvent::BrightnessChanged { pct, trigger_osd } => {
+                if trigger_osd {
+                    self.show_transient("osd", format!("亮度 {pct}%"), Some(f64::from(pct)), 1500);
+                }
+            }
+            AppEvent::MprisUpdated(_) => {
+                self.refresh_island();
+            }
+            AppEvent::OrientationChanged {
+                orientation,
+                rotation_locked,
+                sensor_claimed,
+            } => {
+                info!(
+                    ?orientation,
+                    rotation_locked, sensor_claimed, "方向状态更新"
+                );
+            }
+            AppEvent::SubsystemDegraded { module, ref reason } => {
+                warn!(module, %reason, "子系统降级");
+                self.refresh_status();
+                self.show_transient("toast", format!("⚠ {module} 不可用"), None, 2500);
+            }
+            AppEvent::SubsystemRecovered { module } => {
+                info!(module, "子系统恢复");
+                self.refresh_status();
+            }
+            AppEvent::CommandFailed { command, message } => {
+                warn!(command, %message, "后台命令失败");
+                let short: String = message.chars().take(48).collect();
+                self.show_transient("toast", format!("操作失败：{short}"), None, 2200);
+            }
+        }
+    }
+
+    fn apply_form_factor(&self, form: FormFactor) {
+        self.window.remove_css_class("mode-desktop");
+        self.window.remove_css_class("mode-tablet");
+        self.window.add_css_class(form.css_class());
+        let height = topbar_height(&self.config, form);
+        self.root.set_size_request(-1, height);
+        if self.layer_shell {
+            self.window.set_exclusive_zone(height);
+        }
+        self.refresh_status();
+        self.refresh_island();
+    }
+
+    fn refresh_status(&self) {
+        let state = self.store.borrow().state().clone();
+        self.mode_label.set_text(state.form_factor.label());
+        self.mode_label
+            .set_tooltip_text(Some(&format!("形态策略：{}", state.mode_policy.label())));
+
+        let wifi_text = if !state.wifi.enabled {
+            "Wi-Fi 关".to_string()
+        } else if let Some(ssid) = &state.wifi.connected_ssid {
+            format!("Wi-Fi {ssid} {}%", state.wifi.signal_pct)
+        } else {
+            "Wi-Fi 未连接".to_string()
+        };
+        self.wifi_label.set_text(&wifi_text);
+
+        let bluetooth_text = if !state.bluetooth.powered {
+            "蓝牙关".to_string()
+        } else if state.bluetooth.connected_devices > 0 {
+            format!("蓝牙 {}", state.bluetooth.connected_devices)
+        } else {
+            "蓝牙".to_string()
+        };
+        self.bluetooth_label.set_text(&bluetooth_text);
+
+        let battery_text = if state.battery.pct == 0 {
+            "电量 …".to_string()
+        } else if state.battery.charging {
+            format!("充电 {}%", state.battery.pct)
+        } else {
+            format!("{}%", state.battery.pct)
+        };
+        self.battery_label.set_text(&battery_text);
+        self.battery_label.set_tooltip_text(Some(&format!(
+            "{} · {} · {}",
+            state.battery.pct, state.battery.status, state.battery.power_profile
+        )));
+
+        if state.degraded.is_empty() {
+            self.degraded_label.set_visible(false);
+            self.degraded_label.set_tooltip_text(None);
+        } else {
+            let summary = state
+                .degraded
+                .iter()
+                .map(|(module, reason)| format!("{module}: {reason}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            self.degraded_label.set_visible(true);
+            self.degraded_label.set_tooltip_text(Some(&summary));
+        }
+    }
+
+    fn update_alert(&self) {
+        let alert = {
+            let store = self.store.borrow();
+            let battery = &store.state().battery;
+            battery.pct > 0 && battery.pct <= 12 && !battery.charging
+        };
+        if alert != self.alert_active.get() {
+            self.alert_active.set(alert);
+            self.refresh_island();
+        }
+    }
+
+    fn refresh_island(&self) {
+        if self.alert_active.get() {
+            let pct = self.store.borrow().state().battery.pct;
+            self.alert_label.set_text(&format!("⚠ 电量极低 {pct}%"));
+            self.island_stack.set_visible_child_name("alert");
+            return;
+        }
+        if let Some(page) = *self.transient_page.borrow() {
+            self.island_stack.set_visible_child_name(page);
+            return;
+        }
+        let mpris = self.store.borrow().state().mpris.clone();
+        if let Some(track) = mpris {
+            if let Some(text) = mpris_text(&track) {
+                self.mpris_label.set_text(&text);
+                self.island_stack.set_visible_child_name("mpris");
+                return;
+            }
+        }
+        self.island_stack.set_visible_child_name("idle");
+    }
+
+    fn show_transient(
+        self: &Rc<Self>,
+        page: &'static str,
+        text: String,
+        value: Option<f64>,
+        duration_ms: u64,
+    ) {
+        match page {
+            "osd" => {
+                self.osd_label.set_text(&text);
+                if let Some(value) = value {
+                    self.osd_progress.set_value(value);
+                }
+            }
+            "toast" => self.toast_label.set_text(&text),
+            _ => {}
+        }
+        *self.transient_page.borrow_mut() = Some(page);
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        self.refresh_island();
+
+        let weak = Rc::downgrade(self);
+        let _ = gtk::glib::timeout_add_local_once(Duration::from_millis(duration_ms), move || {
+            if let Some(ui) = weak.upgrade() {
+                if ui.generation.get() == generation {
+                    *ui.transient_page.borrow_mut() = None;
+                    ui.refresh_island();
+                }
+            }
+        });
+    }
+}
+
+fn topbar_height(config: &Config, form: FormFactor) -> i32 {
+    match form {
+        FormFactor::Desktop => config.topbar.desktop_height as i32,
+        FormFactor::Tablet => config.topbar.tablet_height as i32,
+    }
+}
+
+fn mpris_text(track: &MprisTrackState) -> Option<String> {
+    if track.title.is_empty() && track.artist.is_empty() {
+        return None;
+    }
+    let title = if track.title.is_empty() {
+        "未知曲目"
+    } else {
+        track.title.as_str()
+    };
+    let mut text = if track.artist.is_empty() {
+        format!("♪ {title}")
+    } else {
+        format!("♪ {title} — {}", track.artist)
+    };
+    if !track.playing {
+        text.push_str("（暂停）");
+    }
+    Some(text)
+}
+
+fn clock_text() -> String {
+    use chrono::{Datelike, Local, Timelike};
+    let now = Local::now();
+    let weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        [now.weekday().num_days_from_monday() as usize];
+    format!(
+        "{}月{}日 {} {:02}:{:02}",
+        now.month(),
+        now.day(),
+        weekday,
+        now.hour(),
+        now.minute()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mpris_text_handles_empty_and_paused() {
+        assert_eq!(mpris_text(&MprisTrackState::default()), None);
+        let track = MprisTrackState {
+            player_name: "spotify".into(),
+            title: "Song".into(),
+            artist: "Artist".into(),
+            playing: true,
+        };
+        assert_eq!(mpris_text(&track).unwrap(), "♪ Song — Artist");
+        let paused = MprisTrackState {
+            playing: false,
+            ..track
+        };
+        assert!(mpris_text(&paused).unwrap().ends_with("（暂停）"));
+    }
+}

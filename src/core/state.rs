@@ -4,13 +4,15 @@
 //! - 后台 tokio 线程 → GTK 主线程：`async_channel::Sender<AppEvent>`
 //! - GTK 主线程 → 后台 tokio 线程：`tokio::sync::mpsc::Sender<AppCommand>`
 
+use std::collections::BTreeMap;
+
 use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
 
 /// 全局形态变量：桌面 / 平板，整个 Shell 共享同一份取值。
 /// 后台 `FormFactorEngine` 是唯一 owner；GTK 侧只镜像用于渲染。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)] // Phase 0 只镜像桌面；Tablet 由 Phase 1 的 FormFactorEngine 构造
+#[allow(dead_code)] // Tablet 由 Phase 1 的 FormFactorEngine 在运行时构造
 pub enum FormFactor {
     #[default]
     Desktop,
@@ -69,6 +71,7 @@ pub enum ThemeScheme {
 }
 
 impl ThemeScheme {
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Self::Auto => "自动",
@@ -78,9 +81,85 @@ impl ThemeScheme {
     }
 }
 
+/// 屏幕当前逻辑方向（由 OrientationEngine 持有并广播）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScreenOrientation {
+    #[default]
+    Normal,
+    Rotate90,
+    Rotate180,
+    Rotate270,
+}
+
+impl ScreenOrientation {
+    /// 把 iio-sensor-proxy 的 AccelerometerOrientation 字符串转成逻辑方向。
+    pub fn from_iio(raw: &str) -> Option<Self> {
+        match raw {
+            "normal" => Some(Self::Normal),
+            "bottom-up" => Some(Self::Rotate180),
+            "left-up" => Some(Self::Rotate90),
+            "right-up" => Some(Self::Rotate270),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatteryState {
+    pub pct: u8,
+    pub charging: bool,
+    pub status: String,
+    pub power_profile: String,
+}
+
+impl Default for BatteryState {
+    fn default() -> Self {
+        Self {
+            pct: 0,
+            charging: false,
+            status: "Unknown".into(),
+            power_profile: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WifiState {
+    pub enabled: bool,
+    pub connected_ssid: Option<String>,
+    pub signal_pct: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BluetoothState {
+    pub powered: bool,
+    pub connected_devices: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AudioState {
+    pub volume_pct: u8,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MprisTrackState {
+    pub player_name: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+}
+
+#[allow(dead_code)] // Phase 3 的控制中心/灵动岛卡片会构造这些动作
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MprisAction {
+    PlayPause,
+    Next,
+    Previous,
+}
+
 bitflags! {
-    /// UI 侧按需同步的脏位。Phase 0 只用 `RUNTIME` / `FORM_FACTOR` / `THEME`，
-    /// 其余位为后续 Phase 预留，保持与 component-architecture 的命名一致。
+    /// UI 侧按需同步的脏位。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct DirtyFlags: u32 {
         const FORM_FACTOR = 1 << 0;
@@ -106,9 +185,19 @@ bitflags! {
 pub struct AppState {
     pub mode_policy: ModePolicy,
     pub form_factor: FormFactor,
+    #[allow(dead_code)] // 主题切换（Phase 3 控制中心）会读取；Phase 1 依据 config 初始化主题类
     pub theme_scheme: ThemeScheme,
     pub backend_ready: bool,
     pub uptime_secs: u64,
+    pub battery: BatteryState,
+    pub wifi: WifiState,
+    pub bluetooth: BluetoothState,
+    pub audio: AudioState,
+    pub brightness_pct: u8,
+    pub mpris: Option<MprisTrackState>,
+    pub orientation: ScreenOrientation,
+    pub rotation_locked: bool,
+    pub degraded: BTreeMap<String, String>,
 }
 
 impl AppState {
@@ -119,6 +208,15 @@ impl AppState {
             theme_scheme,
             backend_ready: false,
             uptime_secs: 0,
+            battery: BatteryState::default(),
+            wifi: WifiState::default(),
+            bluetooth: BluetoothState::default(),
+            audio: AudioState::default(),
+            brightness_pct: 0,
+            mpris: None,
+            orientation: ScreenOrientation::Normal,
+            rotation_locked: false,
+            degraded: BTreeMap::new(),
         }
     }
 }
@@ -141,6 +239,9 @@ mod tests {
         assert_eq!(state.form_factor, FormFactor::Desktop);
         assert!(!state.backend_ready);
         assert_eq!(state.uptime_secs, 0);
+        assert!(state.mpris.is_none());
+        assert!(state.degraded.is_empty());
+        assert_eq!(state.orientation, ScreenOrientation::Normal);
     }
 
     #[test]
@@ -148,5 +249,26 @@ mod tests {
         let combined = DirtyFlags::FORM_FACTOR | DirtyFlags::THEME | DirtyFlags::RUNTIME;
         assert!(combined.contains(DirtyFlags::FORM_FACTOR));
         assert!(!combined.contains(DirtyFlags::CLOCK));
+    }
+
+    #[test]
+    fn iio_orientation_mapping() {
+        assert_eq!(
+            ScreenOrientation::from_iio("normal"),
+            Some(ScreenOrientation::Normal)
+        );
+        assert_eq!(
+            ScreenOrientation::from_iio("bottom-up"),
+            Some(ScreenOrientation::Rotate180)
+        );
+        assert_eq!(
+            ScreenOrientation::from_iio("left-up"),
+            Some(ScreenOrientation::Rotate90)
+        );
+        assert_eq!(
+            ScreenOrientation::from_iio("right-up"),
+            Some(ScreenOrientation::Rotate270)
+        );
+        assert_eq!(ScreenOrientation::from_iio("undefined"), None);
     }
 }

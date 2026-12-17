@@ -1,18 +1,31 @@
-//! 后台 tokio 运行时：Phase 0 先打通事件总线、心跳与命令往返。
-//! 后续 Phase 会在这里接入 niri-ipc / zbus / evdev 等真实后端。
+//! 后台 tokio 运行时与各适配器监管入口。
+//!
+//! Phase 1 已接入：mode / sensor / brightness / audio+MPRIS / battery / network / bluetooth。
+//! 所有 I/O 都在此运行时里；GTK 线程只收发 AppEvent / AppCommand。
+
+pub mod audio;
+pub mod battery;
+pub mod bluetooth;
+pub mod brightness;
+pub mod mode;
+pub mod network;
+pub mod niri;
+pub mod sensor;
 
 use std::process;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
-use tokio::sync::mpsc::Receiver;
-use tracing::{error, info};
+use tokio::sync::{mpsc, watch};
+use tracing::{error, info, warn};
 
+use crate::core::config::Config;
+use crate::core::state::{FormFactor, MprisAction};
 use crate::protocol::{AppCommand, AppEvent};
 
 /// 在独立线程上启动 tokio 运行时，绝不占用 GTK 主线程。
-pub fn spawn(events: Sender<AppEvent>, commands: Receiver<AppCommand>) {
+pub fn spawn(events: Sender<AppEvent>, commands: mpsc::Receiver<AppCommand>, config: Config) {
     let builder = thread::Builder::new().name("papapad-backend".into());
     let result = builder.spawn(move || {
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -20,7 +33,7 @@ pub fn spawn(events: Sender<AppEvent>, commands: Receiver<AppCommand>) {
             .thread_name("papapad-tokio")
             .build();
         match runtime {
-            Ok(runtime) => runtime.block_on(run(events, commands)),
+            Ok(runtime) => runtime.block_on(run(events, commands, config)),
             Err(error) => error!(%error, "创建 tokio 运行时失败"),
         }
     });
@@ -29,7 +42,7 @@ pub fn spawn(events: Sender<AppEvent>, commands: Receiver<AppCommand>) {
     }
 }
 
-async fn run(events: Sender<AppEvent>, mut commands: Receiver<AppCommand>) {
+async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>, config: Config) {
     let pid = process::id();
     let started = Instant::now();
     info!(pid, "后台事件总线已启动");
@@ -37,6 +50,23 @@ async fn run(events: Sender<AppEvent>, mut commands: Receiver<AppCommand>) {
     if events.send(AppEvent::BackendReady { pid }).await.is_err() {
         return;
     }
+
+    let (mode_tx, mode_rx) = mpsc::channel(16);
+    let (form_factor_tx, form_factor_rx) = watch::channel(FormFactor::Desktop);
+    mode::spawn(events.clone(), mode_rx, form_factor_tx, config.clone());
+
+    let (sensor_tx, sensor_rx) = mpsc::channel(16);
+    sensor::spawn(events.clone(), form_factor_rx, sensor_rx, config.clone());
+
+    let (brightness_tx, brightness_rx) = mpsc::channel(32);
+    brightness::spawn(events.clone(), brightness_rx);
+
+    let (audio_tx, audio_rx) = mpsc::channel(64);
+    audio::spawn(events.clone(), audio_rx);
+
+    battery::spawn(events.clone());
+    network::spawn(events.clone());
+    bluetooth::spawn(events.clone());
 
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -58,6 +88,54 @@ async fn run(events: Sender<AppEvent>, mut commands: Receiver<AppCommand>) {
                         break;
                     }
                 }
+                Some(AppCommand::SetModePolicy(policy)) => {
+                    if let Err(error) = mode_tx.send(mode::ModeCommand::SetPolicy(policy)).await {
+                        send_failure(&events, "SetModePolicy", &error).await;
+                    }
+                }
+                Some(AppCommand::SetRotationLock { locked }) => {
+                    if let Err(error) = sensor_tx
+                        .send(sensor::SensorCommand::SetRotationLock { locked })
+                        .await
+                    {
+                        send_failure(&events, "SetRotationLock", &error).await;
+                    }
+                }
+                Some(AppCommand::SetBrightness(pct)) => {
+                    if let Err(error) = brightness_tx
+                        .send(brightness::BrightnessCommand::Set(pct))
+                        .await
+                    {
+                        send_failure(&events, "SetBrightness", &error).await;
+                    }
+                }
+                Some(AppCommand::SetVolume { pct }) => {
+                    if let Err(error) = audio_tx.send(audio::AudioCommand::SetVolume(pct)).await {
+                        send_failure(&events, "SetVolume", &error).await;
+                    }
+                }
+                Some(AppCommand::AdjustVolume { delta }) => {
+                    if let Err(error) = audio_tx
+                        .send(audio::AudioCommand::AdjustVolume(delta))
+                        .await
+                    {
+                        send_failure(&events, "AdjustVolume", &error).await;
+                    }
+                }
+                Some(AppCommand::ToggleMute) => {
+                    if let Err(error) = audio_tx.send(audio::AudioCommand::ToggleMute).await {
+                        send_failure(&events, "ToggleMute", &error).await;
+                    }
+                }
+                Some(AppCommand::MprisControl(action)) => {
+                    let action: MprisAction = action;
+                    if let Err(error) = audio_tx
+                        .send(audio::AudioCommand::Mpris(action))
+                        .await
+                    {
+                        send_failure(&events, "MprisControl", &error).await;
+                    }
+                }
                 None => {
                     info!("命令通道关闭，后台事件总线停止");
                     break;
@@ -71,4 +149,18 @@ async fn run(events: Sender<AppEvent>, mut commands: Receiver<AppCommand>) {
             }
         }
     }
+}
+
+async fn send_failure(
+    events: &Sender<AppEvent>,
+    command: &'static str,
+    error: &dyn std::fmt::Display,
+) {
+    warn!(command, %error, "命令转发失败");
+    let _ = events
+        .send(AppEvent::CommandFailed {
+            command,
+            message: error.to_string(),
+        })
+        .await;
 }

@@ -32,7 +32,7 @@ fn main() {
     let (event_tx, event_rx) = async_channel::bounded::<AppEvent>(256);
     let (command_tx, command_rx) = tokio::sync::mpsc::channel::<AppCommand>(128);
 
-    backend::spawn(event_tx.clone(), command_rx);
+    backend::spawn(event_tx.clone(), command_rx, config.clone());
 
     let _style_watcher = if config.theme.css_hot_reload {
         match core::theme::watch_style(&style_path, event_tx.clone()) {

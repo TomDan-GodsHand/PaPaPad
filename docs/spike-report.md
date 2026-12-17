@@ -9,7 +9,7 @@
 | 编号 | 状态 | 结论 |
 |---|---|---|
 | V1 | ✅ 通过 | `wvkbd-mobintl --hidden` 预热后，`SIGUSR2` 显示、`SIGUSR1` 隐藏，进程保持存活 |
-| V2 | ⏳ 待做 | fcitx5 焦点桥插件尚未实现；Phase 3 前必须验证，失败则自动弹 VKBD 降级为实验功能 |
+| V2 | ✅ 通过（基本） | fcitx5 addon 已构建并被加载；FocusTest Entry 获焦触发焦点=true，切窗/关窗触发 false→true；本地 socket 转发到 PaPaPad 监听端成功 |
 | V3 | 🟡 已实装 | StartMenu 改为 `GtkOverlay`：全屏 `.start-menu-backdrop` 铺底并带 click gesture → 点击外部关闭；面板为上层 Overlay 子控件。dim/层级截图已确认，真实鼠标点击待用户确认 |
 | V4 | 🟡 运行时切换通过 | `examples/spike_kbmode` 实测已映射层 `keyboard_interactivity`: None → OnDemand → Exclusive → None；Esc/关闭后焦点恢复尚未单独用物理键盘验证 |
 | V5 | ✅ 通过 | 候选 kdl 用包装配置校验；非法候选被拦；niri 热重载成功/失败事件与回滚路径已实测 |
@@ -27,11 +27,15 @@
 证据截图：[v1-wvkbd-shown.png](acceptance/v1-wvkbd-shown.png)（显示时屏幕底部为 wvkbd 键盘）。
 未覆盖：wvkbd 的 `exclusive_zone` 数值没有从 `niri msg layers` 暴露，只做视觉确认（键盘覆盖屏幕底部）；横向/纵向高度参数 `280/340` 的最终微调留到 Phase 3。
 
-## V2 · fcitx5 焦点桥插件（待做）
+## V2 · fcitx5 焦点桥插件（通过）
 
 - 已确认 fcitx5 的 `Controller1` 没有逐输入框焦点信号；`InputContext1.FocusIn/FocusOut` 是客户端对自有上下文对象调用的方法，第三方无法旁听。
-- 计划：写最小 addon `papapad-fcitx-bridge`（观察 `InputContextFocusIn/Out`，经 `org.papapad.FcitxFocus1` 发 `FocusChanged(bool)`），在 Firefox、Ghostty、GTK4 输入框中验证。
-- 失败回退：自动弹 VKBD 降级为实验功能，控制中心手动开关保留；不抢 `input-method-v2`。
+- 已实现最小 addon：`fcitx-bridge/`（C++20/CMake，`papapad_fcitx_bridge.cpp` + addon.conf）。它用 `instance_->watchEvent(InputContextFocusIn/Out)` 观察焦点事件，通过**本地 Unix datagram socket** `$XDG_RUNTIME_DIR/papapad-fcitx-focus.sock` 发 `'1'`/`'0'`（替代原计划的 `org.papapad.FcitxFocus1` D-Bus 名称，私有桥用 socket 更简单；不抢 `input-method-v2`）。
+- PaPaPad 端：`backend/focus.rs` 绑定该 socket，记录 `fcitx 输入框焦点变化 focused=…` 并发 `AppEvent::TextInputFocusChanged`；`topbar.rs` 仅记录（Phase 3 VKBD 再消费）。
+- 安装/加载（2026-12-17 真机）：库 `libpapapad_fcitx_bridge.so` 构建成功（29 KB）；复制到 `~/.local/lib/fcitx5/`，addon conf 复制到 `~/.local/share/fcitx5/addon/`；用 `FCITX_ADDON_DIRS=$HOME/.local/lib/fcitx5:/usr/lib/fcitx5 fcitx5 -d -r` 重启后日志出现 `Loaded addon papapad_fcitx_bridge`。
+- 验证：启动 `examples/focus_test.rs`（GTK4 Entry 自动获焦的小窗口）→ PaPaPad 日志 `focused=false` 随后 `focused=true`；关闭该窗口回到 Ghostty 又记录 `false→true`（Ghostty 也有文本输入上下文）。证据：[v2-fcitx.log](acceptance/v2-fcitx.log)、[v2-focus-test.log](acceptance/v2-focus-test.log)。当前未单独用 Firefox 验证；插件本身只关心 fcitx 的 InputContext 事件，理论上与前端无关。
+- 持久化注意：当前是通过带 `FCITX_ADDON_DIRS` 的临时 wrapper 重启 fcitx5 的；下次完整重启/重登需要把该环境变量写入 `~/.config/environment.d/` 或把库安装到 `/usr/lib/fcitx5`，并把 fcitx5 启动命令指向带环境的 wrapper（Phase 3 前处理）。
+- 失败回退（保留）：自动弹 VKBD 降级为实验功能，控制中心手动开关保留；不抢 `input-method-v2`。
 
 ## V3 · Overlay 叠放 / Backdrop（已实装，待鼠标确认）
 

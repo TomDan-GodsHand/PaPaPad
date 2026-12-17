@@ -399,6 +399,9 @@ impl TopBarUi {
                 self.start_menu.update_apps(&state.apps);
                 self.dock.refresh(&state);
             }
+            AppEvent::TextInputFocusChanged { focused } => {
+                info!(focused, "收到 fcitx 焦点状态");
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
                 let short: String = message.chars().take(48).collect();

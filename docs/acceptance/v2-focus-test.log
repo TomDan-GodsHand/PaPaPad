@@ -1,0 +1,4 @@
+
+(focus_test:110020): Gtk-WARNING **: 18:05:46.854: Locale not supported by C library.
+	Using the fallback 'C' locale.
+FOCUS_TEST_ENTRY_FOCUSED

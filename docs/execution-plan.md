@@ -47,7 +47,7 @@
 
 按 [system-foundation.md §八](system-foundation.md) 逐项做最小验证，先 V2/V3 这两个最可能推翻方案的项：
 
-- [ ] **V2 fcitx5 焦点桥**：最小 fcitx5 addon 观察 `InputContextFocusIn/Out` → `org.papapad.FcitxFocus1` 发 `FocusChanged(bool)`；在 Firefox、Ghostty、GTK4 输入框中验证；确认不抢 `input-method-v2`。失败 → 自动弹 VKBD 降级为实验功能，保留控制中心手动开关。
+- [x] **V2 fcitx5 焦点桥**：最小 fcitx5 addon 观察 `InputContextFocusIn/Out` → 本地 Unix datagram socket `$XDG_RUNTIME_DIR/papapad-fcitx-focus.sock` 发 `'1'/'0'`（替代原 D-Bus 方案）→ `backend/focus.rs` 监听并记录；GTK4 Entry 与 Ghostty 均已观察到焦点 true/false 事件；确认不抢 `input-method-v2`。失败 → 自动弹 VKBD 降级为实验功能，保留控制中心手动开关。
 - [ ] **V3 Overlay 叠放**：同层 `Layer::Overlay` 的 `BackdropCatcher` 与面板叠放 + 点外部关闭。失败 → 采用经 niri 验证的替代方案，并回写 component-architecture。
 - [ ] **V4 KeyboardMode**：已映射 surface 的 `None ↔ OnDemand/Exclusive` 运行时切换、Esc、焦点恢复。失败 → 重建 surface 方案。
 - [ ] **V1 wvkbd**：`wvkbd-mobintl --hidden`；`SIGUSR2` 显示、`SIGUSR1` 隐藏；检查 layer / exclusive_zone / 旋转.

@@ -1,0 +1,40 @@
+I2026-12-17 18:05:27.019996 instance.cpp:693] Starting fcitx5 5.1.25
+I2026-12-17 18:05:27.027999 instance.cpp:1512] Override Enabled Addons: {}
+I2026-12-17 18:05:27.028047 instance.cpp:1513] Override Disabled Addons: {}
+I2026-12-17 18:05:27.031423 addonmanager.cpp:208] Loaded addon wayland
+I2026-12-17 18:05:27.035645 xcbconnection.cpp:198] Connecting to X11 display, display name::0.
+I2026-12-17 18:05:27.035682 xcbconnection.cpp:203] X11 display: :0 is xwayland.
+I2026-12-17 18:05:27.035729 addonmanager.cpp:208] Loaded addon xcb
+I2026-12-17 18:05:27.037822 addonmanager.cpp:208] Loaded addon quickphrase
+I2026-12-17 18:05:27.038599 addonmanager.cpp:208] Loaded addon clipboard
+I2026-12-17 18:05:27.038893 addonmanager.cpp:208] Loaded addon papapad_fcitx_bridge
+I2026-12-17 18:05:27.039307 addonmanager.cpp:208] Loaded addon imselector
+I2026-12-17 18:05:27.039912 keyboard.cpp:229] Attempting to load keyboard from: ["/usr/share/xkeyboard-config-2"] Rule: evdev
+I2026-12-17 18:05:27.044875 addonmanager.cpp:208] Loaded addon keyboard
+I2026-12-17 18:05:27.045396 addonmanager.cpp:208] Loaded addon waylandim
+I2026-12-17 18:05:27.045917 addonmanager.cpp:208] Loaded addon unicode
+I2026-12-17 18:05:27.046858 addonmanager.cpp:208] Loaded addon pinyinhelper
+I2026-12-17 18:05:27.047519 addonmanager.cpp:208] Loaded addon dbus
+I2026-12-17 18:05:27.049441 addonmanager.cpp:208] Loaded addon fcitx4frontend
+I2026-12-17 18:05:27.049919 addonmanager.cpp:208] Loaded addon ibusfrontend
+I2026-12-17 18:05:27.050685 addonmanager.cpp:208] Loaded addon xim
+I2026-12-17 18:05:27.051070 addonmanager.cpp:208] Loaded addon dbusfrontend
+I2026-12-17 18:05:27.078383 inputmethodmanager.cpp:213] Found 758 input method(s) in addon keyboard
+I2026-12-17 18:05:27.094285 addonmanager.cpp:208] Loaded addon kimpanel
+I2026-12-17 18:05:27.094774 addonmanager.cpp:208] Loaded addon virtualkeyboard
+I2026-12-17 18:05:27.110042 classicui.cpp:89] Created classicui for x11 display::0
+I2026-12-17 18:05:27.110099 classicui.cpp:110] Created classicui for wayland display:
+I2026-12-17 18:05:27.110113 addonmanager.cpp:208] Loaded addon classicui
+I2026-12-17 18:05:27.110539 addonmanager.cpp:208] Loaded addon notificationitem
+I2026-12-17 18:05:27.111294 addonmanager.cpp:208] Loaded addon notifications
+I2026-12-17 18:05:27.115821 dbusmodule.cpp:844] Service name change: org.fcitx.Fcitx5  :1.12898
+I2026-12-17 18:05:27.116176 kimpanel.cpp:138] Kimpanel new owner: 
+I2026-12-17 18:05:27.116211 virtualkeyboard.cpp:230] VirtualKeyboard new owner: 
+I2026-12-17 18:05:27.116236 portalsettingmonitor.cpp:97] A new portal show up, start a new query.
+I2026-12-17 18:05:27.117873 portalsettingmonitor.cpp:97] A new portal show up, start a new query.
+I2026-12-17 18:05:37.312387 waylandmodule.cpp:701] Wayland self diagnose information
+I2026-12-17 18:05:37.312425 waylandmodule.cpp:702] Using Wayland native input method protocol: 1
+I2026-12-17 18:05:37.312428 waylandmodule.cpp:704] Toolkit specific environment variable detected by process:
+I2026-12-17 18:05:37.312430 waylandmodule.cpp:706] GTK_IM_MODULE=
+I2026-12-17 18:05:37.312432 waylandmodule.cpp:707] QT_IM_MODULE=fcitx
+I2026-12-17 18:05:37.312434 waylandmodule.cpp:708] QT_IM_MODULES=

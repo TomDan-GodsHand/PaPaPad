@@ -53,6 +53,10 @@ pub enum AppEvent {
     NiriStateChanged(NiriState),
     /// `.desktop` 扫描后的应用列表。
     AppsUpdated(Vec<AppEntry>),
+    /// fcitx5 焦点桥转发的输入框焦点状态（Spike V2 / Phase 3 VKBD 来源）。
+    TextInputFocusChanged {
+        focused: bool,
+    },
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {

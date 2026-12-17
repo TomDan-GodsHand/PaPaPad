@@ -99,6 +99,7 @@ impl AppStore {
                 self.state.apps = apps.clone();
                 DirtyFlags::APPS
             }
+            AppEvent::TextInputFocusChanged { .. } => DirtyFlags::empty(),
             AppEvent::CommandFailed { .. } => DirtyFlags::empty(),
         }
     }

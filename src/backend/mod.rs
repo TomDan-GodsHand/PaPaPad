@@ -8,6 +8,7 @@ pub mod audio;
 pub mod battery;
 pub mod bluetooth;
 pub mod brightness;
+pub mod focus;
 pub mod mode;
 pub mod network;
 pub mod niri;
@@ -70,6 +71,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     let (niri_tx, niri_rx) = mpsc::channel(32);
     niri_state::spawn(events.clone(), niri_rx);
     apps::spawn(events.clone());
+    focus::spawn(events.clone());
 
     battery::spawn(events.clone());
     network::spawn(events.clone());

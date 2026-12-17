@@ -487,7 +487,7 @@ flowchart TD
 
 ### 链路 5：`fcitx5` 焦点桥接与虚拟键盘防冲突机制
 
-> **前提与边界（Spike V2）**：fcitx5 的 `org.fcitx.Fcitx.Controller1` 只导出 `InputMethodGroupsChanged`，没有逐输入框焦点信号；`InputContext1.FocusIn/FocusOut` 是各客户端对自有上下文对象调用的方法（且校验 sender），第三方 Shell 不能直接监听它们得知任意应用的输入框焦点。因此自动弹出依赖随 PaPaPad 提供的小型 fcitx5 插件 `papapad-fcitx-bridge`：它观察 `InputContextFocusIn/Out` 事件后经 `org.papapad.FcitxFocus1` 发 `FocusChanged(bool)`。若 Spike V2 不通过，自动弹出降为实验功能，控制中心手动开关保持可用。
+> **前提与边界（Spike V2）**：fcitx5 的 `org.fcitx.Fcitx.Controller1` 只导出 `InputMethodGroupsChanged`，没有逐输入框焦点信号；`InputContext1.FocusIn/FocusOut` 是各客户端对自有上下文对象调用的方法（且校验 sender），第三方 Shell 不能直接监听它们得知任意应用的输入框焦点。因此自动弹出依赖随 PaPaPad 提供的小型 fcitx5 插件 `papapad-fcitx-bridge`：它观察 `InputContextFocusIn/Out` 事件后，经本地 Unix datagram socket `$XDG_RUNTIME_DIR/papapad-fcitx-focus.sock` 发送 `'1'/'0'` 字节（Spike V2 真机已验证；原 `org.papapad.FcitxFocus1` D-Bus 方案由 socket 替代），`backend/focus.rs` 监听并转为 `AppEvent::TextInputFocusChanged`。若 Spike V2 不通过，自动弹出降为实验功能，控制中心手动开关保持可用。
 
 1. **普通应用内输入**（如平板模式下手指点击 Firefox 地址栏或 Ghostty 终端）：
    - 应用的 Wayland `zwp_text_input_v3` → fcitx5 输入上下文获焦 → `papapad-fcitx-bridge` 发 `FocusChanged(true)` → `VkbdBridge` 转成 `AppEvent::TextInputFocusChanged { focused: true }`。

@@ -1,0 +1,25 @@
+[package]
+name = "papapad"
+version = "0.1.0"
+edition = "2024"
+description = "PaPaPad — 面向 Surface Pro 7+ 的 Arch Linux + niri 原生平板桌面外壳"
+publish = false
+
+[dependencies]
+anyhow = "1"
+async-channel = "2.5"
+bitflags = "2"
+gtk4 = { version = "0.11.5", features = ["v4_14"] }
+gtk4-layer-shell = "0.9.0"
+niri-ipc = "26.4"
+notify = "9"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }
+toml = "1.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zbus = { version = "6.6", default-features = false, features = ["tokio"] }
+
+[lints.cargo]
+# niri-ipc / zbus 是设计文档锁定的核心依赖，Phase 1 起使用；Phase 0 先编译验证工具链。
+unused_dependencies = "allow"

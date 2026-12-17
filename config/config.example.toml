@@ -1,0 +1,42 @@
+# PaPaPad 配置示例
+# 复制到 ~/.config/papapad/config.toml 后按需修改（默认值见 docs/design.md §五.3）。
+
+[mode]
+policy = "auto"                # "auto" | "desktop" | "tablet"
+desktop_restore_landscape = true
+
+[theme]
+scheme = "auto"                # "auto" | "light" | "dark"
+css_hot_reload = true
+
+[topbar]
+desktop_height = 30
+tablet_height = 34
+dynamic_island = true
+island_idle_hidden = false
+
+[dock]
+position = "bottom"            # "bottom" | "left" | "right" | "top"
+window_scope = "current_workspace"  # "current_workspace" | "all_workspaces"
+pinned_apps = [
+  "firefox.desktop",
+  "com.mitchellh.ghostty.desktop",
+  "org.gnome.Nautilus.desktop",
+  "com.github.flxzt.rnote.desktop",
+]
+tablet_edge_threshold_px = 16
+
+[gestures]
+enable_five_finger_overview = true
+enable_edge_swipe_dock = true
+
+[vkbd]
+auto_popup_in_tablet = true
+landscape_height = 280
+portrait_height = 340
+
+[wallpaper]
+enabled = false
+light = ""
+dark = ""
+transition = "fade"

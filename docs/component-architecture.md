@@ -265,6 +265,12 @@ PaPaPad/
 
 ```rust
 pub enum AppEvent {
+    // Phase 0 · 启动自检、心跳与样式热重载
+    BackendReady { pid: u32 },
+    Uptime { seconds: u64 },
+    StatusReport { uptime_secs: u64 },
+    StyleFileChanged,
+
     // 形态、配置、主题与应用库
     FormFactorChanged { form_factor: FormFactor, policy: ModePolicy }, // FormFactorEngine 唯一裁决；kdl 热重载成功后才发
     ConfigReloaded(AppConfig),
@@ -313,6 +319,10 @@ pub enum AppEvent {
 
 ```rust
 pub enum AppCommand {
+    // Phase 0 · 探活与手动请求样式重载
+    RequestStatus,
+    ReloadStyle,
+
     // 双态与方向控制（policy 归 FormFactorEngine 所有；方向/旋转锁归 OrientationEngine 所有）
     SetModePolicy(ModePolicy), // 后台重算 -> kdl 校验/热重载 -> 成功后广播 FormFactorChanged
     SetRotationLock { locked: bool }, // OrientationEngine 据此决定 claim/release 与是否响应重力

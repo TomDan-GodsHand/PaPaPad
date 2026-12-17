@@ -140,9 +140,9 @@
 
 | 阶段 | 状态 | 开始 | 完成 | 证据 |
 |---|---|---|---|---|
-| M0 设计基线 | ✅ 已完成 | — | 2026-12-17 | commit `6a01a59`，已推送 |
-| M1 Spike Gate | ⬜ 未开始 | — | — | 待填 `docs/spike-report.md` |
-| M2 Phase 0 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-0.md` |
+| M0 设计基线 | ✅ 已完成 | — | 2026-12-17 | commit `6a01a59`、`3e28956`，已推送 |
+| M1 Spike Gate | 🟡 进行中 | 2026-12-17 | — | V5 离线校验已过；其余见 `docs/spike-report.md`（待建） |
+| M2 Phase 0 | ✅ 已完成（提前于 M1 其余项） | 2026-12-17 | 2026-12-17 | `docs/acceptance/phase-0.md` + 4 张截图 + 运行日志 |
 | M3 Phase 1 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-1.md` |
 | M4 Phase 2 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-2.md` |
 | M5 Phase 3 | ⬜ 未开始 | — | — | 待填 `docs/acceptance/phase-3.md` |

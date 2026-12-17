@@ -1,0 +1,18 @@
+[2m2026-12-17T07:55:50.212480Z[0m [32m INFO[0m 未找到配置文件，使用默认配置 [3mpath[0m[2m=[0m/home/tomdan/.config/papapad/config.toml
+[2m2026-12-17T07:55:50.212505Z[0m [32m INFO[0m 配置摘要 [3mpolicy[0m[2m=[0mAuto [3mrestore_landscape[0m[2m=[0mtrue [3mscheme[0m[2m=[0mAuto [3mcss_hot_reload[0m[2m=[0mtrue [3mtopbar_desktop[0m[2m=[0m30 [3mtopbar_tablet[0m[2m=[0m34 [3mdynamic_island[0m[2m=[0mtrue [3misland_idle_hidden[0m[2m=[0mfalse [3mdock[0m[2m=[0m"底部" [3mdock_scope[0m[2m=[0m"当前工作区" [3mpinned_apps[0m[2m=[0m4 [3mtablet_edge_threshold_px[0m[2m=[0m16 [3mfive_finger_overview[0m[2m=[0mtrue [3medge_swipe_dock[0m[2m=[0mtrue [3mvkbd_auto_popup[0m[2m=[0mtrue [3mvkbd_landscape[0m[2m=[0m280 [3mvkbd_portrait[0m[2m=[0m340 [3mwallpaper_enabled[0m[2m=[0mfalse [3mwallpaper_light[0m[2m=[0m [3mwallpaper_dark[0m[2m=[0m [3mwallpaper_transition[0m[2m=[0mfade
+[2m2026-12-17T07:55:50.212848Z[0m [32m INFO[0m CSS 热重载监听已启动 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T07:55:50.213055Z[0m [32m INFO[0m 后台事件总线已启动 [3mpid[0m[2m=[0m5920
+[2m2026-12-17T07:55:50.238485Z[0m [32m INFO[0m Wayland layer-shell 已启用（namespace=papapad-preview）
+[2m2026-12-17T07:55:50.238678Z[0m [32m INFO[0m 初始样式已加载 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T07:55:50.268692Z[0m [32m INFO[0m PaPaPad Phase 0 预览窗口已显示 [3mlayer_shell[0m[2m=[0mtrue [3mstyle[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css
+[2m2026-12-17T07:55:50.289483Z[0m [32m INFO[0m 收到 RequestStatus，回报运行状态 [3muptime_secs[0m[2m=[0m0
+[2m2026-12-17T07:56:06.696314Z[0m [32m INFO[0m CSS 热重载完成 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css [3mreloads[0m[2m=[0m1
+[2m2026-12-17T07:56:06.696556Z[0m [32m INFO[0m CSS 热重载完成 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css [3mreloads[0m[2m=[0m2
+[2m2026-12-17T07:56:08.721840Z[0m [33m WARN[0m style/main.css 解析错误 Expected an identifier
+[2m2026-12-17T07:56:08.721908Z[0m [33m WARN[0m style/main.css 解析错误 Unterminated block at end of document
+[2m2026-12-17T07:56:08.721932Z[0m [33m WARN[0m style/main.css 解析错误 Unterminated block at end of document
+[2m2026-12-17T07:56:08.721952Z[0m [33m WARN[0m style/main.css 解析错误 Unterminated block at end of document
+[2m2026-12-17T07:56:08.721971Z[0m [33m WARN[0m style/main.css 解析错误 Unterminated block at end of document
+[2m2026-12-17T07:56:08.722108Z[0m [33m WARN[0m CSS 解析失败，保留上一版样式 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css [3merror[0m[2m=[0mUnterminated block at end of document
+[2m2026-12-17T07:56:10.748449Z[0m [32m INFO[0m CSS 热重载完成 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css [3mreloads[0m[2m=[0m3
+[2m2026-12-17T07:56:10.749101Z[0m [32m INFO[0m CSS 热重载完成 [3mpath[0m[2m=[0m/home/tomdan/PaPaPad/style/main.css [3mreloads[0m[2m=[0m4

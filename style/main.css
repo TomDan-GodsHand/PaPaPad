@@ -1,0 +1,162 @@
+/* PaPaPad · Phase 0 样式入口（支持热重载）
+ * 语义 Token 与尺寸取自 docs/ui-spec.md §二：中性磨砂玻璃。
+ * 所有颜色集中在这里定义，Rust 代码中不写死颜色。
+ * 注意：GTK4 CSS 不支持 --x / var()；亮暗主题靠 .theme-* 选择器。
+ */
+
+@define-color papapad_surface_light rgba(248, 250, 252, 0.80);
+@define-color papapad_surface_dark rgba(22, 25, 32, 0.80);
+@define-color papapad_border_light rgba(15, 23, 42, 0.10);
+@define-color papapad_border_dark rgba(255, 255, 255, 0.12);
+@define-color papapad_text_light #0F172A;
+@define-color papapad_text_dark #F8FAFC;
+@define-color papapad_text_secondary_light #475569;
+@define-color papapad_text_secondary_dark #94A3B8;
+@define-color papapad_accent_light #3B82F6;
+@define-color papapad_accent_dark #60A5FA;
+@define-color papapad_success_light #10B981;
+@define-color papapad_success_dark #34D399;
+@define-color papapad_button_light rgba(59, 130, 246, 0.12);
+@define-color papapad_button_dark rgba(96, 165, 250, 0.18);
+@define-color papapad_button_hover_light rgba(59, 130, 246, 0.22);
+@define-color papapad_button_hover_dark rgba(96, 165, 250, 0.30);
+@define-color papapad_shadow_light rgba(15, 23, 42, 0.18);
+@define-color papapad_shadow_dark rgba(0, 0, 0, 0.45);
+
+window.papapad-surface {
+  background-color: transparent;
+  font-family: "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+}
+
+.stage {
+  padding: 18px;
+}
+
+.glass-card {
+  padding: 26px 30px;
+  border-radius: 20px;
+  background-color: @papapad_surface_light;
+  border: 1px solid @papapad_border_light;
+  box-shadow: 0 16px 40px @papapad_shadow_light;
+  color: @papapad_text_light;
+}
+
+.eyebrow {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: bold;
+  color: @papapad_accent_light;
+}
+
+.title {
+  margin-bottom: 4px;
+  font-size: 30px;
+  font-weight: bold;
+}
+
+.subtitle {
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: @papapad_text_secondary_light;
+}
+
+.divider {
+  min-height: 1px;
+  margin-bottom: 14px;
+  background-color: @papapad_border_light;
+}
+
+.status-dot {
+  margin-right: 8px;
+  color: @papapad_text_secondary_light;
+}
+
+.status-dot.online {
+  color: @papapad_success_light;
+}
+
+.status-text {
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: @papapad_text_secondary_light;
+}
+
+.detail {
+  margin-right: 10px;
+  font-size: 12px;
+  color: @papapad_text_secondary_light;
+}
+
+.style-row {
+  margin-top: 14px;
+}
+
+.style-note {
+  margin-right: 10px;
+  font-size: 11px;
+  color: @papapad_text_secondary_light;
+}
+
+.ghost-button {
+  min-height: 0;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-color: @papapad_button_light;
+  color: @papapad_accent_light;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.ghost-button-small {
+  padding: 3px 10px;
+  font-size: 11px;
+}
+
+.ghost-button:hover {
+  background-color: @papapad_button_hover_light;
+}
+
+.theme-dark .glass-card {
+  background-color: @papapad_surface_dark;
+  border-color: @papapad_border_dark;
+  box-shadow: 0 16px 40px @papapad_shadow_dark;
+  color: @papapad_text_dark;
+}
+
+.theme-dark .eyebrow {
+  color: @papapad_accent_dark;
+}
+
+.theme-dark .subtitle,
+.theme-dark .meta,
+.theme-dark .detail,
+.theme-dark .style-note {
+  color: @papapad_text_secondary_dark;
+}
+
+.theme-dark .divider {
+  background-color: @papapad_border_dark;
+}
+
+.theme-dark .status-dot {
+  color: @papapad_text_secondary_dark;
+}
+
+.theme-dark .status-dot.online {
+  color: @papapad_success_dark;
+}
+
+.theme-dark .ghost-button {
+  background-color: @papapad_button_dark;
+  color: @papapad_accent_dark;
+}
+
+.theme-dark .ghost-button:hover {
+  background-color: @papapad_button_hover_dark;
+}

@@ -233,11 +233,6 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         send_failure(&events, "Suspend", &error).await;
                     }
                 }
-                Some(AppCommand::Hibernate) => {
-                    if let Err(error) = run_system_command("systemctl", &["hibernate"]).await {
-                        send_failure(&events, "Hibernate", &error).await;
-                    }
-                }
                 Some(AppCommand::Reboot) => {
                     if let Err(error) = run_system_command("systemctl", &["reboot"]).await {
                         send_failure(&events, "Reboot", &error).await;

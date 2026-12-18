@@ -67,7 +67,7 @@
 - idle 实现：到 `sleep_after_secs` 时执行 `systemctl suspend-then-hibernate`（若 `hibernate_after_secs>0`，由 systemd RTC 唤醒后转休眠）或 `systemctl suspend`（若休眠延迟为 0）；不再从空闲直接 `hibernate`；`sleep_triggered` 防重复，并在活动/电源唤醒后重武装。环境变量 `PAPAPAD_IDLE_SLEEP_SECS` / `PAPAPAD_IDLE_HIBERNATE_SECS` 覆盖两个值。
 - `install-hibernate.sh` 新增：读取用户 `~/.config/papapad/config.toml` 的 `idle.hibernate_after_secs`（无配置默认 1800）写 `/etc/systemd/sleep.conf.d/90-papapad-hibernate.conf` 的 `HibernateDelaySec=<n>s`；备份/回滚该文件。**设置里修改休眠延迟后需重新 sudo 运行 install-hibernate.sh 同步此系统文件。**
 - 设置应用新增“睡眠 Modern Standby (0=关闭，秒)”；“睡眠后转休眠 (0=不转，秒)”标签/校验更新（睡眠>0 且 ≥ 息屏；休眠>0 需睡眠>0）。
-- 控制中心电源栏：「睡眠」→ `systemctl suspend`；新增「休眠」→ `systemctl hibernate`；重启/关机不变。协议 `AppCommand::Hibernate` 新增。
+- 控制中心电源栏：按 Windows 开始菜单习惯只保留「锁屏 / 睡眠 / 重启 / 关机」；**不直接提供手动“休眠”按钮**。`睡眠` → `systemctl suspend`；长期不关机的设备由 idle 自动在睡眠后转 hibernate（`hibernate_after_secs` / `HibernateDelaySec`）管理，等价手机式长期待机。协议/后端临时加的 `AppCommand::Hibernate` 已随按钮一起移除。
 - 待验证：`sudo bash scripts/install-hibernate.sh` 重跑同步 sleep.conf.d + 重启主程序后，15 分钟空闲 → s2idle；30 分钟（HibernateDelaySec=1800）后自动从 s2idle 转 hibernate；按电源键唤醒。
 
 ## 2026-12-18 14:07 增加空闲后系统休眠（hibernate）

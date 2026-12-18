@@ -137,3 +137,7 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
   - 控制中心：`halign=End`，`margin_end=36` → 靠右；外层背景框也已按用户要求去掉（与通知中心一样透明），标题/标签改白、磁贴按钮改 16% 白半透明以保持可读；截图 `phase-3-control-center.png` 已更新。
   - 通知中心：`halign=Center`；加 `.center-panel-notifications`，外层背景/边框/阴影全移除（不要背景框）；通知标题/摘要改白色、正文次要文字 78% 白、通知行半透明浅色以在暗遮罩上保持可读（仍保留每条通知卡片）；截图 `phase-3-notification-center.png` 已更新（含一条 `notify-send` 测试通知）。
 - **验证**：`cargo build` exit 0 无 warning；`cargo test` **27 passed**（新增回拖超过阈值仍取消的测试）。真实触屏的跟手/回拖/弹回尚待用户复测。
+
+## 10. 精调阶段开始（2026-12-18 09:56）
+
+用户确认“剩下的样式、动画效果、遮罩效果都是之后精调的内容”，并要求记下来继续完成。精调清单见 `polish-backlog.md`。第一版精调：遮罩改上深下浅渐层 + 随露出进度 0.35→1.0 渐显；打开/关闭动画 12×16ms cubic ease-out ≈192ms；控制磁贴圆角 16px / padding 14×12 / 18% 白底 + 8% 白描边；通知行圆角 18px；面板内边距 24px。`phase-3-control-center.png` 已更新，构建无 warning、27 tests passed；真实触屏观感待用户复测。

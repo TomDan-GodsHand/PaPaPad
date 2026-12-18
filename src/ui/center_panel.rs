@@ -41,6 +41,7 @@ impl CenterPage {
 pub struct CenterPanelUi {
     window: gtk::ApplicationWindow,
     panel: gtk::Box,
+    backdrop: gtk::Box,
     stack: gtk::Stack,
     title_label: gtk::Label,
     notifications_title: gtk::Label,
@@ -271,6 +272,7 @@ impl CenterPanelUi {
         let ui = Rc::new(Self {
             window,
             panel: panel.clone(),
+            backdrop: backdrop.clone(),
             stack,
             title_label,
             notifications_title,
@@ -517,6 +519,9 @@ impl CenterPanelUi {
         let bottom_margin =
             ((height * (1.0 - fraction)).round() as i32).clamp(0, (height as i32 - 1).max(0));
         self.window.set_margin(Edge::Bottom, bottom_margin);
+        // 遮罩随露出进度渐显；全开时为 1.0。
+        self.backdrop
+            .set_opacity((0.35 + 0.65 * fraction).clamp(0.0, 1.0));
     }
 
     /// 顶边下拉过程中由 evdev 连续驱动：从顶部往下露出（surface 高度跟手）。
@@ -617,7 +622,7 @@ impl CenterPanelUi {
         self.reveal_generation.set(generation);
         let weak = Rc::downgrade(self);
         let mut step: u32 = 0;
-        let steps: u32 = 9;
+        let steps: u32 = 12;
         let _ = gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
             let Some(ui) = weak.upgrade() else {
                 return gtk::glib::ControlFlow::Break;
@@ -627,7 +632,7 @@ impl CenterPanelUi {
             }
             step += 1;
             let t = f64::from(step) / f64::from(steps);
-            let eased = 1.0 - (1.0 - t).powi(2);
+            let eased = 1.0 - (1.0 - t).powi(3);
             ui.apply_reveal_fraction(start + (target - start) * eased);
             if step >= steps {
                 ui.apply_reveal_fraction(target);

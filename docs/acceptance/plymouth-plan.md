@@ -26,6 +26,11 @@
 - **尚未安装/未真机重启验证**：需要 root；之后运行 `sudo bash scripts/install-splash.sh` 并重启。真机 `/dev/fb0` 写入（非 fake 文件）与 greetd 交接、console 覆盖风险待验证。
 - 后续：cmdline 加 `quiet loglevel=3` 或让 splash 在 greetd 前保持重绘，避免 console 输出覆盖；initramfs 阶段以后再考虑。
 
+## 15:30 性能优化
+- 将 `assets/boot-splash.png` 重新生成成 **2736×1824 原生分辨率**（同设计等比放大），`boot_splash.rs` 尺寸相等时跳过 image resize，直接逐像素写 fb0。
+- fakefb 实测：绘制耗时从约 **5.9s（12:56 真机日志）降到 1.15s**；`cargo build` 无 warning、29 tests。
+- 已用 `sudo bash scripts/install-splash.sh` 重装 `/usr/local/bin/papapad-splash`（含新资源）；下次重启实际开机时复核。
+
 ## 状态
 - 原型代码/资产/服务/安装脚本已写好并离线验证（fake fb）；**尚未安装**（需要用户 sudo）。
 - 任何写入 `/etc`、`/boot`、systemd unit 与 mkinitcpio 的操作都需要用户 sudo 或授权。

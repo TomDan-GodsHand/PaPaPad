@@ -16,6 +16,7 @@
 - [ ] 通知 D-Bus 剩余：ActionInvoked/actions/hints、markup、expire_timeout=-1 默认语义、实点 UI ×/清空确认 reason 2 信号
 - [x] 完整重启（用户开机并登录 niri-session）后 PaPaPad 自启成功、通知服务 owner 为 PaPaPad、mako 未抢名（2026-12-18 11:08）
 - [x] 重启后发现 waybar 自启重叠顶栏 → 已注释 niri config 的 waybar spawn，niri validate 通过，只保留 PaPaPad topbar/dock
+- [x] 自研锁屏组件 `papapad --lock`：ext-session-lock（gtk4-session-lock）+ PAM；替换 gtklock，niri Super+Alt+L、swayidle timeout 300、before-sleep 已改指 scripts/papapad-lock.sh；用户真机输入密码解锁成功（2026-12-18 11:28，PAM 验证成功日志）。详见 lock-screen.md
 - [ ] 最终 CP3/CP4 验收文档、任务树收尾与提交同步
 
 ## 1. 样式（iPadOS 风格）

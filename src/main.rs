@@ -21,6 +21,10 @@ const APP_ID: &str = "io.github.tomdan.papapad";
 fn main() {
     init_logging();
 
+    if std::env::args().skip(1).any(|arg| arg == "--lock") {
+        ui::lock_screen::run();
+        return;
+    }
     let config_path = core::config::config_path();
     let config = load_config(&config_path);
     log_config_summary(&config);

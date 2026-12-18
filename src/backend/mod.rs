@@ -216,7 +216,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     }
                 }
                 Some(AppCommand::LockSession) => {
-                    if let Err(error) = run_system_command("loginctl", &["lock-session"]).await {
+                    if let Err(error) = spawn_lock_process() {
                         send_failure(&events, "LockSession", &error).await;
                     }
                 }
@@ -270,6 +270,38 @@ async fn run_system_command(program: &str, args: &[&str]) -> Result<(), String> 
             String::from_utf8_lossy(&output.stderr).trim()
         ))
     }
+}
+
+fn spawn_lock_process() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| format!("获取程序路径失败：{error}"))?;
+    let mut command = tokio::process::Command::new(exe);
+    command.arg("--lock").stdin(process::Stdio::null());
+    match std::fs::File::create("/tmp/papapad-lock.log") {
+        Ok(file) => match file.try_clone() {
+            Ok(err_file) => {
+                command.stdout(process::Stdio::from(file));
+                command.stderr(process::Stdio::from(err_file));
+            }
+            Err(_) => {
+                command
+                    .stdout(process::Stdio::null())
+                    .stderr(process::Stdio::null());
+            }
+        },
+        Err(_) => {
+            command
+                .stdout(process::Stdio::null())
+                .stderr(process::Stdio::null());
+        }
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("启动锁屏进程失败：{error}"))?;
+    info!(pid = child.id(), "已启动自研锁屏进程");
+    tokio::spawn(async move {
+        let _ = child.wait().await;
+    });
+    Ok(())
 }
 
 async fn send_failure(

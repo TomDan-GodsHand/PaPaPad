@@ -120,7 +120,9 @@ impl AppStore {
                 self.state.dnd = *enabled;
                 DirtyFlags::NOTIFICATIONS
             }
-            AppEvent::FiveFingerPinch | AppEvent::DockEdgeSwipe => DirtyFlags::empty(),
+            AppEvent::FiveFingerPinch | AppEvent::DockEdgeSwipe | AppEvent::TopEdgeSwipe { .. } => {
+                DirtyFlags::empty()
+            }
             AppEvent::ThemeChanged { scheme } => {
                 self.state.theme_scheme = *scheme;
                 DirtyFlags::THEME

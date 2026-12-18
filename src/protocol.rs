@@ -67,6 +67,9 @@ pub enum AppEvent {
     },
     FiveFingerPinch,
     DockEdgeSwipe,
+    TopEdgeSwipe {
+        left: bool,
+    },
     ThemeChanged {
         scheme: ThemeScheme,
     },

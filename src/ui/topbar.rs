@@ -95,7 +95,7 @@ pub fn present(
     clock_button.add_css_class("clock-trigger");
     clock_button.set_child(Some(&clock_label));
     clock_button.set_valign(gtk::Align::Center);
-    clock_button.set_tooltip_text(Some("通知中心"));
+    clock_button.set_tooltip_text(Some("从屏幕顶部左侧向下滑动打开通知中心"));
 
     // ── 中央：灵动岛 ──────────────────────────────────────────────────
     let island_stack = gtk::Stack::new();
@@ -177,7 +177,7 @@ pub fn present(
     control_button.add_css_class("control-trigger");
     control_button.set_child(Some(&right_box));
     control_button.set_valign(gtk::Align::Center);
-    control_button.set_tooltip_text(Some("控制中心"));
+    control_button.set_tooltip_text(Some("从屏幕顶部右侧向下滑动打开控制中心"));
 
     // ── 顶栏骨架 ──────────────────────────────────────────────────────
     let center_box = gtk::CenterBox::new();
@@ -229,46 +229,8 @@ pub fn present(
     ui.start_menu.update_apps(&initial_state.apps);
     ui.center_panel.refresh(&initial_state);
 
-    {
-        let weak = Rc::downgrade(&ui);
-        clock_button.connect_clicked(move |_| {
-            if let Some(ui) = weak.upgrade() {
-                ui.toggle_center(CenterPage::Notifications);
-            }
-        });
-    }
-    {
-        let weak = Rc::downgrade(&ui);
-        control_button.connect_clicked(move |_| {
-            if let Some(ui) = weak.upgrade() {
-                ui.toggle_center(CenterPage::Control);
-            }
-        });
-    }
-
-    // 顶栏左半/右半向下滑动：分别打开通知中心/控制中心（触屏或鼠标拖拽均可）。
-    {
-        let start_x = Rc::new(Cell::new(0.0));
-        let drag = gtk::GestureDrag::new();
-        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let start_x_for_begin = Rc::clone(&start_x);
-        drag.connect_drag_begin(move |_, x, _| start_x_for_begin.set(x));
-        let weak = Rc::downgrade(&ui);
-        drag.connect_drag_end(move |_, offset_x, offset_y| {
-            if offset_y > 28.0 && offset_y > offset_x.abs() {
-                if let Some(ui) = weak.upgrade() {
-                    let width = f64::from(ui.window.width());
-                    let page = if start_x.get() < width / 2.0 {
-                        CenterPage::Notifications
-                    } else {
-                        CenterPage::Control
-                    };
-                    ui.toggle_center(page);
-                }
-            }
-        });
-        ui.root.add_controller(drag);
-    }
+    // 面板入口改为纯手势：evdev 手势引擎从屏幕顶边左半/右半向下滑 → TopEdgeSwipe。
+    // 顶栏按钮不再响应点击（iPadOS/Android 的形式：顶部边缘下拉，而不是点状态栏）。
 
     // 时钟：每秒更新一次（只改文本；下一次刷新在整秒后）。
     {
@@ -509,6 +471,13 @@ impl TopBarUi {
                 if self.store.borrow().state().form_factor == FormFactor::Tablet {
                     self.dock.reveal_temporarily();
                 }
+            }
+            AppEvent::TopEdgeSwipe { left } => {
+                self.toggle_center(if left {
+                    CenterPage::Notifications
+                } else {
+                    CenterPage::Control
+                });
             }
             AppEvent::ThemeChanged { scheme } => {
                 self.apply_theme(scheme);

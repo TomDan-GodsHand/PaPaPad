@@ -38,6 +38,7 @@ struct Pinch {
 
 struct EdgeSwipe {
     origin: Option<(i32, i32, Instant)>,
+    top_origin: Option<(i32, i32, Instant)>,
 }
 
 fn find_touchscreen() -> Result<Device, String> {
@@ -66,21 +67,30 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
     let mut device = find_touchscreen()?;
     let mut y_min = 0i32;
     let mut y_max = 1000i32;
+    let mut x_min = 0i32;
+    let mut x_max = 1000i32;
     if let Ok(iter) = device.get_absinfo() {
         for (axis, abs) in iter {
             if axis == Abs::ABS_MT_POSITION_Y {
                 y_min = abs.minimum();
                 y_max = abs.maximum();
+            } else if axis == Abs::ABS_MT_POSITION_X {
+                x_min = abs.minimum();
+                x_max = abs.maximum();
             }
         }
     }
     let y_range = (y_max - y_min).max(1) as f64;
-    info!(y_min, y_max, "触屏手势引擎已启动");
+    let x_mid = (i64::from(x_min) + i64::from(x_max)) as f64 / 2.0;
+    info!(y_min, y_max, x_min, x_max, "触屏手势引擎已启动");
 
     let mut slots: HashMap<i32, (i32, i32)> = HashMap::new();
     let mut current_slot = 0i32;
     let mut pinch = Pinch::default();
-    let mut edge = EdgeSwipe { origin: None };
+    let mut edge = EdgeSwipe {
+        origin: None,
+        top_origin: None,
+    };
 
     loop {
         let mut poll_fd = libc::pollfd {
@@ -123,7 +133,9 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
                     _ => {}
                 },
                 EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
-                    evaluate(&slots, y_min, y_max, y_range, events, &mut pinch, &mut edge);
+                    evaluate(
+                        &slots, y_min, y_max, y_range, x_mid, events, &mut pinch, &mut edge,
+                    );
                 }
                 _ => {}
             }
@@ -136,6 +148,7 @@ fn evaluate(
     y_min: i32,
     y_max: i32,
     y_range: f64,
+    x_mid: f64,
     events: &Sender<AppEvent>,
     pinch: &mut Pinch,
     edge: &mut EdgeSwipe,
@@ -186,32 +199,45 @@ fn evaluate(
         pinch.start = None;
     }
 
-    // ── 单指从底边内滑呼出 Tablet Dock ─────────────────────────────
+    // ── 单指边缘手势：顶边下滑 → 下拉面板；底边内滑 → 呼出 Tablet Dock ─────
     if count == 1 {
         let (x, y) = points[0];
-        let threshold = y_min as f64 + y_range * 0.06;
-        match edge.origin {
-            None => {
-                if f64::from(y) >= threshold {
-                    edge.origin = Some((x.round() as i32, y.round() as i32, now));
+        let top_threshold = y_min as f64 + y_range * 0.06;
+        let bottom_threshold = y_max as f64 - y_range * 0.06;
+        if let Some((_, start_y, start_time)) = edge.top_origin {
+            edge.origin = None;
+            if now.duration_since(start_time) < Duration::from_millis(800) {
+                if f64::from(y) >= f64::from(start_y) + y_range * 0.10 {
+                    let left = f64::from(x) < x_mid;
+                    info!(left, "检测到顶边向下滑动 → TopEdgeSwipe");
+                    let _ = events.try_send(AppEvent::TopEdgeSwipe { left });
+                    edge.top_origin = None;
                 }
+            } else {
+                edge.top_origin = None;
             }
-            Some((_, start_y, start_time)) => {
-                if now.duration_since(start_time) < Duration::from_millis(800)
-                    && f64::from(y) <= f64::from(start_y) - y_range * 0.10
-                {
+        } else if let Some((_, start_y, start_time)) = edge.origin {
+            edge.top_origin = None;
+            if now.duration_since(start_time) < Duration::from_millis(800) {
+                if f64::from(y) <= f64::from(start_y) - y_range * 0.10 {
                     info!("检测到底边向内滑动 → DockEdgeSwipe");
                     let _ = events.try_send(AppEvent::DockEdgeSwipe);
                     edge.origin = None;
                 }
+            } else {
+                edge.origin = None;
             }
+        } else if f64::from(y) <= top_threshold {
+            edge.top_origin = Some((x.round() as i32, y.round() as i32, now));
+        } else if f64::from(y) >= bottom_threshold {
+            edge.origin = Some((x.round() as i32, y.round() as i32, now));
         }
     } else {
         edge.origin = None;
+        edge.top_origin = None;
     }
 
-    // 过滤掉 y 范围外（例如 stylus）的极端点由上游设备保证；这里仅保留 y_min/y_max 预设值。
-    let _ = (y_max, y_min);
+    let _ = (y_max, y_min, x_mid);
 }
 
 #[cfg(test)]
@@ -222,19 +248,22 @@ mod tests {
     fn five_finger_inward_pinch_triggers() {
         let (tx, rx) = async_channel::unbounded();
         let mut pinch = Pinch::default();
-        let mut edge = EdgeSwipe { origin: None };
+        let mut edge = EdgeSwipe {
+            origin: None,
+            top_origin: None,
+        };
         let mut slots = HashMap::new();
         let initial = [(-200, 0), (200, 0), (0, -200), (0, 200), (0, 0)];
         for (slot, point) in initial.iter().enumerate() {
             slots.insert(slot as i32, *point);
         }
-        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
         assert!(rx.try_recv().is_err());
 
         for (slot, (x, y)) in initial.iter().enumerate() {
             slots.insert(slot as i32, (x / 2, y / 2));
         }
-        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::FiveFingerPinch)));
         assert!(pinch.triggered);
     }
@@ -243,12 +272,15 @@ mod tests {
     fn bottom_edge_up_swipe_triggers() {
         let (tx, rx) = async_channel::unbounded();
         let mut pinch = Pinch::default();
-        let mut edge = EdgeSwipe { origin: None };
+        let mut edge = EdgeSwipe {
+            origin: None,
+            top_origin: None,
+        };
         let mut slots = HashMap::new();
         slots.insert(0, (1000, 7000));
-        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
         slots.insert(0, (1000, 6000));
-        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::DockEdgeSwipe)));
     }
 
@@ -256,17 +288,39 @@ mod tests {
     fn four_finger_inward_pinch_triggers() {
         let (tx, rx) = async_channel::unbounded();
         let mut pinch = Pinch::default();
-        let mut edge = EdgeSwipe { origin: None };
+        let mut edge = EdgeSwipe {
+            origin: None,
+            top_origin: None,
+        };
         let mut slots = HashMap::new();
         let initial = [(-200, 0), (200, 0), (0, -200), (0, 200)];
         for (slot, point) in initial.iter().enumerate() {
             slots.insert(slot as i32, *point);
         }
-        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
         for (slot, (x, y)) in initial.iter().enumerate() {
             slots.insert(slot as i32, (x * 7 / 10, y * 7 / 10));
         }
-        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::FiveFingerPinch)));
+    }
+
+    #[test]
+    fn top_edge_down_swipe_reports_left_side() {
+        let (tx, rx) = async_channel::unbounded();
+        let mut pinch = Pinch::default();
+        let mut edge = EdgeSwipe {
+            origin: None,
+            top_origin: None,
+        };
+        let mut slots = HashMap::new();
+        slots.insert(0, (1000, 200));
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        slots.insert(0, (1000, 1100));
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        match rx.try_recv() {
+            Ok(AppEvent::TopEdgeSwipe { left }) => assert!(left),
+            other => panic!("expected TopEdgeSwipe, got {other:?}"),
+        }
     }
 }

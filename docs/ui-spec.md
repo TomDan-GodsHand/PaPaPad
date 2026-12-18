@@ -185,6 +185,8 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 
 > **[2026-12-17 Dock 内容修订 · 当前样式基线]** Dock 不显示工作区名称；不显示 Overview 按钮；居中、透明无整条背景，与 TopBar 一致。内容只保留：开始菜单按钮、用户手动固定的快捷方式、当前开启的软件。开启的软件只显示图标不显示名称；同一应用多窗口折叠为一个图标（现阶段用数字角标占位）。Dock 外层仍随双态显示/隐藏。**用户已确认当前图标版 Dock 作为现阶段样式基线（提交 `be97164`，截图见 `docs/acceptance/phase-2.md` §6）；后续只做已列出的功能项，样式细化在之后再改。**
 
+> **[2026-12-18 面板入口修订]** 通知中心/控制中心**不通过点击 TopBar 调用**（iPadOS/Android 形式）：从屏幕顶部边缘左半单指向下滑 → 通知中心，右半下滑 → 控制中心；面板内左右滑互切。TopBar 时钟/状态簇只作展示（原点击打开回调已移除）。触发由 evdev 顶部 6% 起手、800ms 内下移 10% 的滑动手势实现。
+
 ![四边 Dock 变体、手势热区与模态框设计稿](mockups/05-dock-variants-and-gestures.svg)
 
 #### 1. `SmartDockSurface` 横纵自适应规则

@@ -1,0 +1,16 @@
+[Unit]
+Description=PaPaPad self-developed boot splash (framebuffer)
+DefaultDependencies=no
+After=systemd-udev-settle.service systemd-vconsole-setup.service local-fs.target
+Before=greetd.service display-manager.service
+Wants=systemd-udev-settle.service
+ConditionPathExists=/dev/fb0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/papapad-splash --boot-splash
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=sysinit.target

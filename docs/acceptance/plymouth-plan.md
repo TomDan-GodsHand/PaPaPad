@@ -17,6 +17,15 @@
 3. **交接**：greetd → 自研 greeter → niri；greeter 启动时覆盖 framebuffer/DRM 即可，splash 进程退出。
 4. **回滚**：systemctl disable papapad-splash；恢复启动项备份；mkinitcpio 会重新生成 initramfs。
 
+## 原型实现（2026-12-18 11:52）
+- `assets/boot-splash.png`：1920×1280 深蓝渐变 + PaPaPad 圆角图标/字标/“自研桌面外壳 · 正在启动”（fonts: Segoe UI Light + Microsoft YaHei；已生成并检查）。
+- `src/boot_splash.rs` + `papapad --boot-splash`：读 `/sys/class/graphics/fb0/{virtual_size,bits_per_pixel,stride}`，`mmap` 设备文件，`image` 解码 PNG + Triangle 缩放到 2736×1824，按 XRGB 写入 pixel buffer；`msync` 后 unmapped。`PAPAPAD_FB_DEVICE` 可覆盖设备（离线测试用）。
+- `config/papapad-splash.service`：systemd oneshot，`DefaultDependencies=no`，`After=systemd-udev-settle.service systemd-vconsole-setup.service local-fs.target`，`Before=greetd.service display-manager.service`，`WantedBy=sysinit.target`，`ConditionPathExists=/dev/fb0`。
+- `scripts/install-splash.sh`（需 root）：安装 `/usr/local/bin/papapad-splash` 与 unit、`daemon-reload`、`enable papapad-splash.service`；**不立即执行**，重启生效。
+- 离线验证：`truncate -s $((10944*1824)) /tmp/fakefb` + `PAPAPAD_FB_DEVICE=/tmp/fakefb ./target/debug/papapad --boot-splash` exit 0；日志显示 2736×1824 32bpp stride 10944；首像素 0x07101f、中心背景像素 0x162844（与渐变一致）。`cargo build` 无 warning。
+- **尚未安装/未真机重启验证**：需要 root；之后运行 `sudo bash scripts/install-splash.sh` 并重启。真机 `/dev/fb0` 写入（非 fake 文件）与 greetd 交接、console 覆盖风险待验证。
+- 后续：cmdline 加 `quiet loglevel=3` 或让 splash 在 greetd 前保持重绘，避免 console 输出覆盖；initramfs 阶段以后再考虑。
+
 ## 状态
-- 尚未实现/安装；当前只是调研 + 计划（用户要求先列入计划）。
+- 原型代码/资产/服务/安装脚本已写好并离线验证（fake fb）；**尚未安装**（需要用户 sudo）。
 - 任何写入 `/etc`、`/boot`、systemd unit 与 mkinitcpio 的操作都需要用户 sudo 或授权。

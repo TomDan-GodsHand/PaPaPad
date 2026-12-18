@@ -3,6 +3,7 @@
 //! Phase 0：搭建工程骨架、tokio ↔ GTK 双向通道、配置读取与 CSS 热重载。
 
 mod backend;
+mod boot_splash;
 mod core;
 mod protocol;
 mod ui;
@@ -21,6 +22,9 @@ const APP_ID: &str = "io.github.tomdan.papapad";
 fn main() {
     init_logging();
 
+    if std::env::args().skip(1).any(|arg| arg == "--boot-splash") {
+        std::process::exit(boot_splash::run());
+    }
     if std::env::args().skip(1).any(|arg| arg == "--lock") {
         ui::lock_screen::run();
         return;

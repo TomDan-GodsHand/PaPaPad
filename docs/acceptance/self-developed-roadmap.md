@@ -9,7 +9,7 @@
 
 ## 接下来（顺序）
 1. **[~] 自研图形登录界面（greeter）**：代码与 UI 已写好并在当前 niri 里截图验证（`greeter1.png`，大时钟/日期、用户选择 tomdan、密码框、登录按钮）；通过 greetd IPC 做认证并启动 niri-session；底层使用 greetd + cage 仅作特权会话启动器/小亭合成器。`scripts/install-greeter.sh` 已准备（安装 greetd/cage、复制 greeter 二进制、写 /etc/greetd 配置、启用 greetd、禁用 getty@tty1，下次重启生效）。**待用户运行一次 `sudo bash scripts/install-greeter.sh` 并重启验证开机自研登录界面**；详见 `docs/acceptance/greeter.md`。
-2. **Plymouth 自研启动画面**（用户 2026-12-18 11:43 追加）：已完成只读调研（`docs/acceptance/plymouth-plan.md`）：本机实际**未安装 Plymouth**，无 plymouth mkinitcpio hook；启动链 systemd-boot → linux-surface + initramfs，`/boot` 仅 root 可写；有 `/dev/fb0`（2736×1824 32bpp）。计划最小原型：`papapad --boot-splash` 直接 mmap `/dev/fb0` 画 PaPaPad 渐变+logo 资产，由 systemd 早期 service 在 greetd 前执行；第二阶段再考虑 initramfs。**尚未实现/安装**；需要 root 写 systemd/initramfs。
+2. **[~] Plymouth 自研启动画面**（用户 2026-12-18 11:43 追加）：已完成只读调研 + **原型实现**（`docs/acceptance/plymouth-plan.md`）：本机未安装 Plymouth；`papapad --boot-splash` 直接 mmap `/dev/fb0` 画 `assets/boot-splash.png`（2736×1824 32bpp，离线 fakefb 验证首/中心像素通过）；`config/papapad-splash.service` + `scripts/install-splash.sh` 已写好。**尚未安装/真机重启验证**（需 root：`sudo bash scripts/install-splash.sh`，之后重启）。第二阶段再考虑 initramfs/quiet 参数。
 3. 继续功能收尾：设置保存联动真机点击、idle 超时真机验证、VKBD 手动/旋转高度、通知剩余语义。
 4. 样式/动画/遮罩/主题精调（已暂停，后置）。
 

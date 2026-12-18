@@ -384,6 +384,40 @@ window.papapad-surface {
   color: #ffffff;
 }
 
+.center-panel.center-panel-control .center-tile:hover,
+.center-panel.center-panel-control .center-close:hover {
+  background-color: rgba(255, 255, 255, 0.26);
+}
+
+.center-panel.center-panel-control .center-tile:active,
+.center-panel.center-panel-control .center-close:active {
+  background-color: rgba(255, 255, 255, 0.34);
+}
+
+/* 滑杆：iPadOS 风格细长胶囊 + 白色圆钮。 */
+.center-slider trough {
+  min-height: 10px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.22);
+  border: none;
+}
+
+.center-slider trough highlight {
+  min-height: 10px;
+  border-radius: 999px;
+  background-color: #0a84ff;
+}
+
+.center-slider slider {
+  min-width: 24px;
+  min-height: 24px;
+  margin: -7px;
+  border-radius: 999px;
+  background-color: #ffffff;
+  border: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
 .center-title {
   font-size: 20px;
   font-weight: bold;

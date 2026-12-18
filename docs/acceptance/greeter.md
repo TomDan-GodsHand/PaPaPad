@@ -30,7 +30,7 @@
   - 不在当前 niri 会话里重启 greetd；需重启电脑验证。
 
 ## 当前验证状态（2026-12-18 11:48）
-- `cargo build` 成功；`greetd_ipc` 0.10.3 编译通过（旧 `CssProvider::load_from_data` 弃用警告已改 `load_from_string`）。`cargo test` 27 passed（下次构建后确认）。
+- `cargo build` 成功；`greetd_ipc` 0.10.3 编译通过（旧 `CssProvider::load_from_data` 弃用警告已改 `load_from_string`）。`cargo test` **29 passed**：新增 mock greetd Unix socket 测试 `greetd_login_handles_password_prompt_and_start`（CreateSession → AuthMessage Secret → PostAuthMessageResponse “secret” → Success → StartSession niri-session → Success）与 `greetd_login_surfaces_error_description`（Error description "Authentication failed" 正确返回）。
 - 在当前 niri 会话中运行 `papapad --greeter` 真机截图 `greeter1.png`：渐变背景、大时钟/日期、选中用户 `tomdan` 蓝色高亮、密码框、登录按钮、提示均正常（第一次截图按钮白色不可读，已加 `background-image:none` 修复并重截）。
 - **未安装 greetd/cage，未重启验证 from-boot greeter**：本机没有 sudo 免密；需要用户运行一次 `sudo bash /home/tomdan/PaPaPad/scripts/install-greeter.sh`（输入密码），然后手动重启。当前安装脚本尚未执行。
 - 已知风险：Arch `greetd` + `cage` 在 greeter 用户下的 DRM/logind 访问可能需要 seatd 或组权限；脚本先尝试把 greeter 加入 video/render/input；若日志报 DRM permission error，再加 `seatd` / 调整 greetd 配置。

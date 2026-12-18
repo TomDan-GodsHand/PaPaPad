@@ -259,8 +259,12 @@ fn list_users() -> Vec<User> {
 
 fn greetd_login(username: &str, password: &str) -> Result<(), String> {
     let sock = std::env::var("GREETD_SOCK").unwrap_or_else(|_| "/run/greetd.sock".to_string());
+    greetd_login_at(username, password, &sock)
+}
+
+fn greetd_login_at(username: &str, password: &str, sock: &str) -> Result<(), String> {
     let mut stream =
-        UnixStream::connect(&sock).map_err(|error| format!("连接 greetd 失败：{error}"))?;
+        UnixStream::connect(sock).map_err(|error| format!("连接 greetd 失败：{error}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     Request::CreateSession {
         username: username.to_string(),
@@ -310,5 +314,79 @@ fn greetd_login(username: &str, password: &str) -> Result<(), String> {
                 .map_err(|error| format!("发送密码响应失败：{error}"))?;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use greetd_ipc::AuthMessageType;
+
+    fn temp_socket(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "papapad-greeter-{name}-{}.sock",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn greetd_login_handles_password_prompt_and_start() {
+        use std::os::unix::net::UnixListener;
+
+        let path = temp_socket("ok");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = Request::read_from(&mut stream).unwrap();
+            assert!(matches!(request, Request::CreateSession { username } if username == "tomdan"));
+            Response::AuthMessage {
+                auth_message_type: AuthMessageType::Secret,
+                auth_message: "Password: ".into(),
+            }
+            .write_to(&mut stream)
+            .unwrap();
+            let request = Request::read_from(&mut stream).unwrap();
+            assert!(matches!(
+                request,
+                Request::PostAuthMessageResponse { response: Some(ref value) } if value == "secret"
+            ));
+            Response::Success.write_to(&mut stream).unwrap();
+            let request = Request::read_from(&mut stream).unwrap();
+            match request {
+                Request::StartSession { cmd, .. } => {
+                    assert!(cmd.iter().any(|c| c.contains("niri-session")));
+                }
+                _ => panic!("expected StartSession"),
+            }
+            Response::Success.write_to(&mut stream).unwrap();
+        });
+        let result = greetd_login_at("tomdan", "secret", path.to_str().unwrap());
+        assert!(result.is_ok(), "{result:?}");
+        server.join().unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn greetd_login_surfaces_error_description() {
+        use std::os::unix::net::UnixListener;
+
+        let path = temp_socket("err");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = Request::read_from(&mut stream).unwrap();
+            Response::Error {
+                error_type: greetd_ipc::ErrorType::AuthError,
+                description: "Authentication failed".into(),
+            }
+            .write_to(&mut stream)
+            .unwrap();
+        });
+        let result = greetd_login_at("tomdan", "wrong", path.to_str().unwrap());
+        assert_eq!(result.unwrap_err(), "Authentication failed");
+        server.join().unwrap();
+        let _ = std::fs::remove_file(&path);
     }
 }

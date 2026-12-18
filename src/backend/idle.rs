@@ -10,7 +10,7 @@ use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use evdev::{Device, EventSummary};
+use evdev::{Device, EventSummary, KeyCode};
 use futures_util::StreamExt;
 use tracing::{info, warn};
 
@@ -63,6 +63,7 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
             last_scan = Instant::now();
         }
         let mut activity = false;
+        let mut power_pressed = false;
         if devices.is_empty() {
             std::thread::sleep(Duration::from_millis(250));
         } else {
@@ -92,6 +93,14 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
                     match entry.device.fetch_events() {
                         Ok(events) => {
                             for event in events {
+                                if let EventSummary::Key(_, KeyCode::KEY_POWER, value) =
+                                    event.destructure()
+                                {
+                                    if value == 1 {
+                                        power_pressed = true;
+                                    }
+                                    continue;
+                                }
                                 if is_activity(&event) {
                                     activity = true;
                                 }
@@ -106,9 +115,32 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
             }
         }
 
-        if activity {
+        if power_pressed && !monitors_off {
+            // 屏幕亮着按电源键：先保证锁屏，再关闭显示器。若已经处于锁屏状态（idle 已锁）
+            // 则只关显示器，不重复启动锁屏进程。
+            if !lock_triggered {
+                info!("电源键（屏幕亮着）→ 启动自研锁屏并关闭显示器");
+                match spawn_lock() {
+                    Ok(mut child) => {
+                        info!(pid = child.id(), "电源键已启动锁屏进程");
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
+                    Err(_) => {}
+                }
+                lock_triggered = true;
+            } else {
+                info!("电源键（已锁屏）→ 关闭显示器");
+            }
+            set_monitors_power(false);
+            monitors_off = true;
+        } else if activity || (power_pressed && monitors_off) {
             last_activity = Instant::now();
-            if lock_triggered {
+            if power_pressed && monitors_off {
+                info!("电源键（屏幕关闭）→ 唤醒显示器（锁屏保持）");
+            }
+            if !power_pressed && lock_triggered {
                 info!("检测到输入活动，重新武装 idle 锁定");
                 lock_triggered = false;
             }

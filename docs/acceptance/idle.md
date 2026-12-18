@@ -44,3 +44,13 @@
   1. `~/.config/niri/config.kdl` 的 `input {}` 第一行加 `disable-power-key-handling`（备份 `config.kdl.bak-papapad-powerkey-1334`，`niri validate` 通过）。已确认 niri config reload 不会立刻释放它已持有的 handle-power-key inhibit（列表仍有 niri），**需要下一次启动 niri/重启电脑生效**。
   2. `idle.rs` 启动时通过 `systemd-inhibit --what=handle-power-key --who=PaPaPad --why=… --mode=block sleep infinity` 持有抑制（12:33 重启后日志 `已持有 handle-power-key 抑制锁 pid=2957`）；电源键作为 evdev 活动触发 `power-on-monitors`。
 - 待验证（重启 niri 后）：`systemd-inhibit --list` 应只剩 PaPaPad 的 handle-power-key；480s 关显示器 → 按电源键应亮屏显示自研锁屏，不再 suspend。
+
+## 2026-12-18 14:00 电源键：桌面亮屏时应锁屏+黑屏
+
+- 用户反馈：自动锁屏后按电源正常了；但正常桌面里按电源键不会黑屏/锁屏。
+- `idle.rs` 事件处理新增 `KeyCode::KEY_POWER value==1` 判定（电源键不再计入普通活动）：
+  - 屏幕亮着（`monitors_off == false`）且未处于 idle 锁屏：启动自研锁屏 + `niri msg action power-off-monitors`，`lock_triggered=true`、`monitors_off=true`；
+  - 已经处于 idle 锁屏/锁屏进程已启动：只关显示器，不重复启动锁屏；
+  - 屏幕关闭中按电源：按唤醒处理（`power-on-monitors`，保留锁屏；不重置 `lock_triggered`，避免短时间内重复锁屏）。
+- 构建无 warning、`cargo test` 29 passed；14:00 重启主程序（pid 6412）后 `已持有 handle-power-key 抑制锁 pid=6431` / idle 已启动。
+- 待用户测试：桌面按电源 → 应锁屏并黑屏；再按电源 → 亮屏显示自研锁屏；输入密码解锁。

@@ -338,8 +338,9 @@ window.papapad-surface {
   color: @papapad_text_dark;
 }
 
-/* 通知中心：不显示外层背景框（居中、直接浮在遮罩上）；控制中心仍用卡片背景并靠右。 */
-.center-panel.center-panel-notifications {
+/* 通知中心（居中）与控制中心（靠右）：都不显示外层背景框，直接浮在遮罩上。 */
+.center-panel.center-panel-notifications,
+.center-panel.center-panel-control {
   background-color: transparent;
   border: none;
   box-shadow: none;
@@ -359,6 +360,22 @@ window.papapad-surface {
 
 .center-panel.center-panel-notifications .center-notification-row {
   background-color: rgba(255, 255, 255, 0.14);
+}
+
+.center-panel.center-panel-control .center-title,
+.center-panel.center-panel-control .center-slider-label {
+  color: #ffffff;
+}
+
+.center-panel.center-panel-control .center-status,
+.center-panel.center-panel-control .center-hint {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.center-panel.center-panel-control .center-tile,
+.center-panel.center-panel-control .center-close {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
 }
 
 .center-title {

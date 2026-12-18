@@ -134,6 +134,6 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 - **开手势的阈值/回拖判定**：起手跟手阈值 1.2%→**0.5%**（≈5px），松手打开阈值 4%→**1%**（≈10px）。`TopDrag` 记录 `max_progress` 与 `reversed`：progress 从最高点回落 ≥2% 屏高即 `reversed=true`（回拖取消，松手不打开；哪怕剩余 progress 仍 >1%）；只有继续下拉创出新高才清除 reversed。日志增加 `reversed=…`。
 - **关手势的回拖 bug**：旧 `handle_drag_update` 只在 `offset_y < -4` 时更新，上拖一段后往回（下）拖时窗口不恢复——已改为只要竖向占优就按当前 `offset_y` 实时 `apply_reveal_fraction`（往下回到 0 时恢复全屏）。`begin_close_drag` 会在按下时取消仍在跑的过渡。新增 `close_drag_min_fraction` / `close_drag_reversed`：上拖后往下回拖 ≥2.5% 屏高即取消关闭；松手时 `!reversed && fraction<=0.90` 才关闭。
 - **布局**：`CenterPanelUi` 保存外层 `panel`，`switch_page` 动态切换：
-  - 控制中心：`halign=End`，`margin_end=36` → 靠右；保留卡片背景；截图 `phase-3-control-center.png` 已更新。
+  - 控制中心：`halign=End`，`margin_end=36` → 靠右；外层背景框也已按用户要求去掉（与通知中心一样透明），标题/标签改白、磁贴按钮改 16% 白半透明以保持可读；截图 `phase-3-control-center.png` 已更新。
   - 通知中心：`halign=Center`；加 `.center-panel-notifications`，外层背景/边框/阴影全移除（不要背景框）；通知标题/摘要改白色、正文次要文字 78% 白、通知行半透明浅色以在暗遮罩上保持可读（仍保留每条通知卡片）；截图 `phase-3-notification-center.png` 已更新（含一条 `notify-send` 测试通知）。
 - **验证**：`cargo build` exit 0 无 warning；`cargo test` **27 passed**（新增回拖超过阈值仍取消的测试）。真实触屏的跟手/回拖/弹回尚待用户复测。

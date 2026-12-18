@@ -8,8 +8,10 @@ pub mod audio;
 pub mod battery;
 pub mod bluetooth;
 pub mod brightness;
+pub mod control;
 pub mod focus;
 pub mod gesture;
+pub mod idle;
 pub mod mode;
 pub mod network;
 pub mod niri;
@@ -91,6 +93,10 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     focus::spawn(events.clone(), focus_tx);
     notify::spawn(events.clone());
     gesture::spawn(events.clone());
+    idle::spawn(
+        config.idle.lock_after_secs,
+        config.idle.display_off_after_secs,
+    );
 
     battery::spawn(events.clone());
     network::spawn(events.clone());

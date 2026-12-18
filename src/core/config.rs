@@ -20,6 +20,7 @@ pub struct Config {
     pub dock: DockConfig,
     pub gestures: GesturesConfig,
     pub vkbd: VkbdConfig,
+    pub idle: IdleConfig,
     pub wallpaper: WallpaperConfig,
 }
 
@@ -180,6 +181,22 @@ impl Default for VkbdConfig {
             auto_popup_in_tablet: true,
             landscape_height: 280,
             portrait_height: 340,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IdleConfig {
+    pub lock_after_secs: u64,
+    pub display_off_after_secs: u64,
+}
+
+impl Default for IdleConfig {
+    fn default() -> Self {
+        Self {
+            lock_after_secs: 300,
+            display_off_after_secs: 480,
         }
     }
 }

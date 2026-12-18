@@ -1,0 +1,247 @@
+//! 自研 idle 监视：直接用 evdev 读所有输入设备的活动；不再依赖 swayidle。
+//!
+//! 空闲 300s → 自研锁屏（papapad --lock）；
+//! 空闲 480s → niri power-off-monitors；
+//! 任何输入活动 → 重置空闲；若显示器被空闲关闭，则 power-on-monitors。
+//! 另监听 logind PrepareForSleep 信号，在系统睡眠前触发自研锁屏。
+
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use evdev::{Device, EventSummary};
+use futures_util::StreamExt;
+use tracing::{info, warn};
+
+const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
+
+struct InputDevice {
+    device: Device,
+}
+
+pub fn spawn(lock_after_secs: u64, off_after_secs: u64) {
+    let _ = std::thread::Builder::new()
+        .name("papapad-idle".into())
+        .spawn(move || run_idle(lock_after_secs, off_after_secs));
+    spawn_sleep_watcher();
+}
+
+fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
+    let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", lock_after_secs);
+    let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", off_after_secs);
+    let mut devices = collect_devices();
+    info!(
+        count = devices.len(),
+        lock_after_secs = lock_after.as_secs(),
+        off_after_secs = off_after.as_secs(),
+        "自研 idle 监视已启动"
+    );
+
+    let mut last_scan = Instant::now();
+    let mut last_activity = Instant::now();
+    let mut lock_triggered = false;
+    let mut monitors_off = false;
+    loop {
+        if last_scan.elapsed() >= RESCAN_INTERVAL {
+            devices = collect_devices();
+            last_scan = Instant::now();
+        }
+        let mut activity = false;
+        if devices.is_empty() {
+            std::thread::sleep(Duration::from_millis(250));
+        } else {
+            let mut fds = devices
+                .iter()
+                .map(|entry| libc::pollfd {
+                    fd: entry.device.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                })
+                .collect::<Vec<_>>();
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 1000) };
+            if ready < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() != std::io::ErrorKind::Interrupted {
+                    warn!(%error, "idle poll 失败");
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            } else if ready > 0 {
+                for (index, fd) in fds.iter().enumerate() {
+                    if fd.revents & (libc::POLLIN | libc::POLLERR | libc::POLLHUP) == 0 {
+                        continue;
+                    }
+                    let Some(entry) = devices.get_mut(index) else {
+                        continue;
+                    };
+                    match entry.device.fetch_events() {
+                        Ok(events) => {
+                            for event in events {
+                                if is_activity(&event) {
+                                    activity = true;
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            // 设备被拔出/重建：下轮 rescan 会重新枚举。
+                            let _ = &error;
+                        }
+                    }
+                }
+            }
+        }
+
+        if activity {
+            last_activity = Instant::now();
+            if lock_triggered {
+                info!("检测到输入活动，重新武装 idle 锁定");
+                lock_triggered = false;
+            }
+            if monitors_off {
+                set_monitors_power(true);
+                monitors_off = false;
+            }
+        }
+
+        let idle = last_activity.elapsed();
+        if idle >= lock_after && !lock_triggered {
+            info!(idle_secs = idle.as_secs(), "空闲超时 → 启动自研锁屏");
+            let _ = spawn_lock();
+            lock_triggered = true;
+        }
+        if idle >= off_after && !monitors_off {
+            info!(idle_secs = idle.as_secs(), "空闲超时 → 关闭显示器");
+            set_monitors_power(false);
+            monitors_off = true;
+        }
+    }
+}
+
+fn env_secs(name: &str, default: u64) -> Duration {
+    let secs = std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(default);
+    Duration::from_secs(secs.max(1))
+}
+
+fn collect_devices() -> Vec<InputDevice> {
+    let mut devices = Vec::new();
+    for (_path, device) in evdev::enumerate() {
+        devices.push(InputDevice { device });
+    }
+    devices
+}
+
+fn is_activity(event: &evdev::InputEvent) -> bool {
+    matches!(
+        event.destructure(),
+        EventSummary::Key(..)
+            | EventSummary::RelativeAxis(..)
+            | EventSummary::AbsoluteAxis(..)
+            | EventSummary::Switch(..)
+    )
+}
+
+fn set_monitors_power(on: bool) {
+    let action = if on {
+        "power-on-monitors"
+    } else {
+        "power-off-monitors"
+    };
+    match Command::new("niri")
+        .args(["msg", "action", action])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        Ok(status) if status.success() => info!(action, "niri 显示器电源操作完成"),
+        Ok(status) => warn!(action, %status, "niri 显示器电源操作失败"),
+        Err(error) => warn!(action, %error, "执行 niri 失败"),
+    }
+}
+
+fn spawn_lock() -> Result<Child, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut command = Command::new(exe);
+    command.arg("--lock").stdin(Stdio::null());
+    match File::create("/tmp/papapad-lock.log") {
+        Ok(file) => match file.try_clone() {
+            Ok(stderr) => {
+                command.stdout(Stdio::from(file));
+                command.stderr(Stdio::from(stderr));
+            }
+            Err(_) => {
+                command.stdout(Stdio::null()).stderr(Stdio::null());
+            }
+        },
+        Err(_) => {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
+    let child = command.spawn().map_err(|error| {
+        let message = format!("启动锁屏失败：{error}");
+        warn!(%message);
+        message
+    })?;
+    info!(pid = child.id(), "已启动自研锁屏进程（idle/睡眠触发）");
+    Ok(child)
+}
+
+// ── logind PrepareForSleep：睡眠前自动锁定 ────────────────────────────────
+
+#[zbus::proxy(
+    interface = "org.freedesktop.login1.Manager",
+    default_service = "org.freedesktop.login1",
+    default_path = "/org/freedesktop/login1"
+)]
+trait Login1Manager {
+    #[zbus(signal)]
+    async fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
+}
+
+fn spawn_sleep_watcher() {
+    tokio::spawn(async move {
+        loop {
+            match watch_sleep().await {
+                Ok(()) => {
+                    warn!("logind PrepareForSleep 信号流结束，稍后重连");
+                }
+                Err(error) => {
+                    warn!(%error, "监听 logind PrepareForSleep 失败");
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+}
+
+async fn watch_sleep() -> Result<(), String> {
+    let connection = zbus::Connection::system()
+        .await
+        .map_err(|error| format!("连接系统总线失败：{error}"))?;
+    let proxy = Login1ManagerProxy::new(&connection)
+        .await
+        .map_err(|error| format!("创建 logind 代理失败：{error}"))?;
+    let mut stream = proxy
+        .receive_prepare_for_sleep()
+        .await
+        .map_err(|error| format!("订阅 PrepareForSleep 失败：{error}"))?;
+    info!("已订阅 logind PrepareForSleep（睡眠前自研锁屏）");
+    while let Some(signal) = stream.next().await {
+        let Ok(args) = signal.args() else {
+            continue;
+        };
+        if args.start {
+            info!("logind PrepareForSleep(start=true) → 启动自研锁屏");
+            if let Ok(mut child) = spawn_lock() {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+        } else {
+            info!("logind PrepareForSleep(start=false)：系统恢复");
+        }
+    }
+    Ok(())
+}

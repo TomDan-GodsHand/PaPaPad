@@ -11,6 +11,7 @@ async-channel = "2.5"
 bitflags = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 evdev = "0.13"
+futures-util = "0.3"
 gtk4 = { version = "0.11.5", features = ["v4_14"] }
 gtk4-layer-shell = "0.9.0"
 gtk4-session-lock = "0.5"

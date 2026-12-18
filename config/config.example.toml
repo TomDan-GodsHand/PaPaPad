@@ -35,6 +35,10 @@ auto_popup_in_tablet = true
 landscape_height = 280
 portrait_height = 340
 
+[idle]
+lock_after_secs = 300
+display_off_after_secs = 480
+
 [wallpaper]
 enabled = false
 light = ""

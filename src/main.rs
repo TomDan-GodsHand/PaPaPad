@@ -25,6 +25,10 @@ fn main() {
         ui::lock_screen::run();
         return;
     }
+    if std::env::args().skip(1).any(|arg| arg == "--settings") {
+        ui::settings::run();
+        return;
+    }
     let config_path = core::config::config_path();
     let config = load_config(&config_path);
     log_config_summary(&config);
@@ -37,6 +41,7 @@ fn main() {
     let (command_tx, command_rx) = tokio::sync::mpsc::channel::<AppCommand>(128);
 
     backend::spawn(event_tx.clone(), command_rx, config.clone());
+    backend::control::spawn(command_tx.clone());
 
     let _style_watcher = if config.theme.css_hot_reload {
         match core::theme::watch_style(&style_path, event_tx.clone()) {

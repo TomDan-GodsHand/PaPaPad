@@ -95,7 +95,7 @@ pub fn present(
     clock_button.add_css_class("clock-trigger");
     clock_button.set_child(Some(&clock_label));
     clock_button.set_valign(gtk::Align::Center);
-    clock_button.set_tooltip_text(Some("从屏幕顶部左侧向下滑动打开通知中心"));
+    clock_button.set_tooltip_text(Some("触屏从顶部左侧下滑；鼠标点击时钟打开通知中心"));
 
     // ── 中央：灵动岛 ──────────────────────────────────────────────────
     let island_stack = gtk::Stack::new();
@@ -177,7 +177,7 @@ pub fn present(
     control_button.add_css_class("control-trigger");
     control_button.set_child(Some(&right_box));
     control_button.set_valign(gtk::Align::Center);
-    control_button.set_tooltip_text(Some("从屏幕顶部右侧向下滑动打开控制中心"));
+    control_button.set_tooltip_text(Some("触屏从顶部右侧下滑；鼠标点击状态簇打开控制中心"));
 
     // ── 顶栏骨架 ──────────────────────────────────────────────────────
     let center_box = gtk::CenterBox::new();
@@ -306,6 +306,37 @@ pub fn present(
             });
         }
         ui.root.add_controller(drag);
+    }
+
+    // 桌面模式鼠标/触控板便利入口：轻点时钟（左）或右侧状态簇 → 对应面板。
+    // 触屏仍保持“只下拉、不点击”的 iPad/Android 形式。
+    for (button, page) in [
+        (&clock_button, CenterPage::Notifications),
+        (&control_button, CenterPage::Control),
+    ] {
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(&ui);
+        click.connect_released(move |gesture, _, _, _| {
+            let is_pointer = gesture
+                .device()
+                .map(|device| {
+                    matches!(
+                        device.source(),
+                        gtk::gdk::InputSource::Mouse
+                            | gtk::gdk::InputSource::Touchpad
+                            | gtk::gdk::InputSource::Pen
+                    )
+                })
+                .unwrap_or(false);
+            if !is_pointer {
+                return;
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.toggle_center(page);
+            }
+        });
+        button.add_controller(click);
     }
 
     // 面板入口改为纯手势：evdev 手势引擎从屏幕顶边左半/右半向下滑 → TopEdgeSwipe。

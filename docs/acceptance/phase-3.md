@@ -152,3 +152,4 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 
 - **“清空全部”点不了**：排查后移除挂在 `panel` 整个外层的 `GtkGestureDrag`；父级拖拽会抢走子控件的触摸/点击手势，导致面板内按钮收不到点击。现在关闭上滑拖拽只挂在遮罩 backdrop（仍从任意位置向上拖，不要求从底部开始）；面板内容里的关闭按钮、×、清空全部、磁贴、滑杆不再被拖拽控制器竞争。`AppCommand::ClearNotifications` 处理增加 `info!(count, "收到 ClearNotifications")` 便于复测。**修复还未点测，待用户点“清空全部”确认。**
 - **桌面模式入口**：之前只有 evdev 触屏顶部下滑，鼠标/触控板用户无法在桌面模式打开面板。`topbar.rs` 新增一个 Capture `GtkGestureDrag`：只接受 Mouse/Touchpad/Pen（Touchscreen 忽略，仍走 evdev）；从顶栏按下向下拖，按起点左右半进入通知中心/控制中心，跟手、回拖取消、松手确认（阈值与 evdev 相同：0.5% 开始跟手、1% 松手展开、回拖 ≥2% 取消）。顶栏左右半仍分别对应通知/控制。`cargo build` exit 0 无 warning、`cargo test` 27 passed。**鼠标拖动实际体验待用户确认**。
+- **鼠标便利入口（11:15 追加）**：用户反馈鼠标拖顶栏不方便；`clock_button` / `control_button` 各加 Capture `GtkGestureClick`，仅 Mouse/Touchpad/Pen 触发（Touchscreen 仍只走下拉，不响应点击）：鼠标点左侧时钟 → 通知中心；点右侧状态簇 → 控制中心。顶栏鼠标拖动入口保留；tooltip 已更新。构建无 warning、27 tests passed，**鼠标点击实际待用户验证**。

@@ -31,6 +31,10 @@
 - fakefb 实测：绘制耗时从约 **5.9s（12:56 真机日志）降到 1.15s**；`cargo build` 无 warning、29 tests。
 - 已用 `sudo bash scripts/install-splash.sh` 重装 `/usr/local/bin/papapad-splash`（含新资源）；下次重启实际开机时复核。
 
+## 16:18 启动/关机优化
+- 用户反馈开机画面太慢、关机无动画；Baseline 16:16 boot：loader 4.920s（timeout 3）、udev-settle 1.635s 阻挡 splash、splash 绘制 1.323s。
+- 已 `timeout 0`（隐藏 systemd-boot 菜单）+ entries `quiet loglevel=3`；splash unit 不再等 udev-settle 并容忍 fb0 延迟；新增 `papapad --shutdown-splash` + `assets/shutdown-splash.png` + `ExecStop`（RemainAfterExit=yes）。已重新安装 unit/二进制 + 执行 `optimize-boot.sh`。详见 `docs/acceptance/boot-shutdown.md`；待下次重启/关机实测。
+
 ## 状态
 - 原型代码/资产/服务/安装脚本已写好并离线验证（fake fb）；**尚未安装**（需要用户 sudo）。
 - 任何写入 `/etc`、`/boot`、systemd unit 与 mkinitcpio 的操作都需要用户 sudo 或授权。

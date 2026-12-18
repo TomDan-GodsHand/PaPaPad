@@ -25,6 +25,12 @@ fn main() {
     if std::env::args().skip(1).any(|arg| arg == "--boot-splash") {
         std::process::exit(boot_splash::run());
     }
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--shutdown-splash")
+    {
+        std::process::exit(boot_splash::run_shutdown());
+    }
     if std::env::args().skip(1).any(|arg| arg == "--lock") {
         ui::lock_screen::run();
         return;

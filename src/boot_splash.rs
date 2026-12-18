@@ -9,13 +9,25 @@ use std::env;
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::raw::c_void;
+use std::time::{Duration, Instant};
 
 use tracing::info;
 
 const SPLASH_PNG: &[u8] = include_bytes!("../assets/boot-splash.png");
+const SHUTDOWN_PNG: &[u8] = include_bytes!("../assets/shutdown-splash.png");
 
 pub fn run() -> i32 {
-    match draw() {
+    match draw(SPLASH_PNG, true) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("boot-splash: {error}");
+            1
+        }
+    }
+}
+
+pub fn run_shutdown() -> i32 {
+    match draw(SHUTDOWN_PNG, false) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("boot-splash: {error}");
@@ -32,8 +44,18 @@ fn read_u32(path: &str) -> Result<u32, String> {
         .map_err(|error| format!("解析 {path} 失败：{error}"))
 }
 
-fn draw() -> Result<(), String> {
+fn draw(png: &[u8], wait_for_fb: bool) -> Result<(), String> {
     let sys = "/sys/class/graphics/fb0";
+    if wait_for_fb {
+        // 服务不再等 systemd-udev-settle：fb0 可能刚出现，短暂等一下（最多 4s）。
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !std::path::Path::new(&format!("{sys}/virtual_size")).exists() {
+            if Instant::now() >= deadline {
+                return Err("等待 /dev/fb0 超时".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     let virtual_size = fs::read_to_string(format!("{sys}/virtual_size"))
         .map_err(|error| format!("读取 fb virtual_size 失败：{error}"))?;
     let mut dims = virtual_size.trim().split(',');
@@ -54,7 +76,7 @@ fn draw() -> Result<(), String> {
         return Err(format!("fb stride 异常：{stride}"));
     }
 
-    let asset = image::load_from_memory(SPLASH_PNG)
+    let asset = image::load_from_memory(png)
         .map_err(|error| format!("解码启动画面失败：{error}"))?
         .to_rgb8();
     let image = if asset.dimensions() == (width, height) {

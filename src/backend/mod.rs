@@ -250,11 +250,19 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     }
                 }
                 Some(AppCommand::Reboot) => {
+                    let _ = events
+                        .send(AppEvent::ShutdownSplash { action: "reboot" })
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(1100)).await;
                     if let Err(error) = run_system_command("systemctl", &["reboot"]).await {
                         send_failure(&events, "Reboot", &error).await;
                     }
                 }
                 Some(AppCommand::PowerOff) => {
+                    let _ = events
+                        .send(AppEvent::ShutdownSplash { action: "poweroff" })
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(1100)).await;
                     if let Err(error) = run_system_command("systemctl", &["poweroff"]).await {
                         send_failure(&events, "PowerOff", &error).await;
                     }

@@ -9,6 +9,7 @@ pub mod metrics;
 pub mod power_menu;
 pub mod rotation_fade;
 pub mod settings;
+pub mod shutdown_splash;
 pub mod start_menu;
 pub mod topbar;
 

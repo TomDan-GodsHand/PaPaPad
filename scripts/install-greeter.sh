@@ -12,6 +12,10 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="${PAPAPAD_REPO:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 BIN="$REPO/target/debug/papapad"
+# release 构建（≈11MB vs debug≈191MB）加载/启动更快，缩短 splash → 登录界面的黑屏空窗。
+if [ -x "$REPO/target/release/papapad" ]; then
+  BIN="$REPO/target/release/papapad"
+fi
 DEST=/usr/local/bin/papapad-greeter
 
 if [ ! -x "$BIN" ]; then

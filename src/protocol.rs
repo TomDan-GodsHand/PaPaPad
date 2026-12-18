@@ -76,6 +76,9 @@ pub enum AppEvent {
         left: bool,
     },
     PowerMenuRequested,
+    ShutdownSplash {
+        action: &'static str,
+    },
     ThemeChanged {
         scheme: ThemeScheme,
     },

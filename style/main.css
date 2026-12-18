@@ -739,3 +739,34 @@ window.papapad-surface {
   background-color: @papapad_button_dark;
   color: @papapad_text_dark;
 }
+
+/* ── 关机/重启过渡画面（应用内 Overlay，niri 退出前先显示） ─────────── */
+.shutdown-splash-window {
+  background-color: transparent;
+}
+
+.shutdown-splash-root {
+  background-color: #081224;
+  background-image: linear-gradient(135deg, #07101f 0%, #162844 50%, #07101f 100%);
+}
+
+.shutdown-splash-mark {
+  min-width: 220px;
+  min-height: 220px;
+  border-radius: 52px;
+  background-color: #0a84ff;
+  color: #ffffff;
+  font-size: 112px;
+  font-weight: 700;
+}
+
+.shutdown-splash-brand {
+  font-size: 118px;
+  font-weight: 300;
+  color: #ffffff;
+}
+
+.shutdown-splash-subtitle {
+  font-size: 32px;
+  color: rgba(255, 255, 255, 0.68);
+}

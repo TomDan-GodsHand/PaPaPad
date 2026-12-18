@@ -25,6 +25,7 @@ use crate::ui::dock::DockUi;
 use crate::ui::island_card::IslandCardUi;
 use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::rotation_fade::RotationFade;
+use crate::ui::shutdown_splash::ShutdownSplashUi;
 use crate::ui::start_menu::StartMenuUi;
 
 pub fn present(
@@ -83,6 +84,7 @@ pub fn present(
     let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
     let power_menu = PowerMenuUi::new(app, commands.clone(), theme_class);
     let island_card = IslandCardUi::new(app, commands.clone(), theme_class);
+    let shutdown_splash = ShutdownSplashUi::new(app, theme_class);
     let dock = DockUi::new(
         app,
         commands.clone(),
@@ -220,6 +222,7 @@ pub fn present(
         start_menu,
         power_menu,
         island_card,
+        shutdown_splash,
         center_panel,
         rotation_fade,
         last_orientation: Cell::new(initial_orientation),
@@ -414,6 +417,12 @@ pub fn present(
             ui_demo.island_card.open();
         });
     }
+    if std::env::var_os("PAPAPAD_SHOW_SHUTDOWN_SPLASH").is_some() {
+        let ui_demo = Rc::clone(&ui);
+        let _ = gtk::glib::timeout_add_local_once(Duration::from_millis(1500), move || {
+            ui_demo.shutdown_splash.show("poweroff");
+        });
+    }
 
     let ui_for_present = Rc::clone(&ui);
     drop(ui);
@@ -455,6 +464,7 @@ struct TopBarUi {
     start_menu: Rc<StartMenuUi>,
     power_menu: Rc<PowerMenuUi>,
     island_card: Rc<IslandCardUi>,
+    shutdown_splash: ShutdownSplashUi,
     center_panel: Rc<CenterPanelUi>,
     rotation_fade: Rc<RotationFade>,
     last_orientation: Cell<ScreenOrientation>,
@@ -637,6 +647,13 @@ impl TopBarUi {
                 self.island_card.close();
                 self.power_menu.open();
             }
+            AppEvent::ShutdownSplash { action } => {
+                self.center_panel.close();
+                self.start_menu.close();
+                self.island_card.close();
+                self.power_menu.close();
+                self.shutdown_splash.show(action);
+            }
             AppEvent::ThemeChanged { scheme } => {
                 self.apply_theme(scheme);
             }
@@ -693,6 +710,7 @@ impl TopBarUi {
         self.start_menu.set_theme_class(class);
         self.power_menu.set_theme_class(class);
         self.island_card.set_theme_class(class);
+        self.shutdown_splash.set_theme_class(class);
         self.dock.set_theme_class(class);
         info!(?scheme, class, "主题方案已切换");
     }

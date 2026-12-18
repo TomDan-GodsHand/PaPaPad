@@ -285,8 +285,9 @@ fn greetd_login_at(username: &str, password: &str, sock: &str) -> Result<(), Str
                 } else {
                     "niri-session"
                 };
+                let shell_command = format!("exec {session} >>/tmp/niri-session.log 2>&1");
                 Request::StartSession {
-                    cmd: vec![session.to_string()],
+                    cmd: vec!["/bin/sh".to_string(), "-c".to_string(), shell_command],
                     env: Vec::new(),
                 }
                 .write_to(&mut stream)

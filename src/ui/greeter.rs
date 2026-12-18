@@ -278,16 +278,18 @@ fn greetd_login_at(username: &str, password: &str, sock: &str) -> Result<(), Str
             .map_err(|error| format!("读取 greetd 响应失败：{error}"))?;
         match response {
             Response::Success => {
-                let session = if std::path::Path::new("/usr/bin/niri-session").exists() {
-                    "/usr/bin/niri-session"
-                } else if std::path::Path::new("/usr/local/bin/niri-session").exists() {
-                    "/usr/local/bin/niri-session"
-                } else {
-                    "niri-session"
-                };
-                let shell_command = format!("exec {session} >>/tmp/niri-session.log 2>&1");
+                let session =
+                    if std::path::Path::new("/usr/local/bin/papapad-niri-session").exists() {
+                        "/usr/local/bin/papapad-niri-session"
+                    } else if std::path::Path::new("/usr/bin/niri-session").exists() {
+                        "/usr/bin/niri-session"
+                    } else if std::path::Path::new("/usr/local/bin/niri-session").exists() {
+                        "/usr/local/bin/niri-session"
+                    } else {
+                        "niri-session"
+                    };
                 Request::StartSession {
-                    cmd: vec!["/bin/sh".to_string(), "-c".to_string(), shell_command],
+                    cmd: vec![session.to_string()],
                     env: Vec::new(),
                 }
                 .write_to(&mut stream)

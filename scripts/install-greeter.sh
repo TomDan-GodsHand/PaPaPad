@@ -28,6 +28,7 @@ pacman -S --needed --noconfirm greetd cage
 
 echo "== 2/6 安装 PaPaPad greeter 二进制 =="
 install -Dm755 "$BIN" "$DEST"
+install -Dm755 "$REPO/scripts/papapad-niri-session.sh" /usr/local/bin/papapad-niri-session
 
 echo "== 3/6 创建/准备 greeter 用户 =="
 if ! id greeter >/dev/null 2>&1; then

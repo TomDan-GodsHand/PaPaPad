@@ -47,3 +47,14 @@
   - 调试：`PAPAPAD_SHOW_SHUTDOWN_SPLASH=1` 在启动 1.5s 后显示关机过渡画面。截图 `shutdown-ui1.png`（16:34，深蓝渐变 + P + PaPaPad + 正在关机）；截完已恢复普通主程序 pid 9142。
   - `cargo build` / `cargo build --release` 均 **无 warning**，cargo test **29 passed**。
 - 仍需用户实测：用电源菜单点「关机」或「重启」，应先看到应用内过渡画面；点「登录」后应不再有蓝字，黑屏更短（但 niri 启动期间的短暂黑屏仍可能存在）。
+
+## 16:42 修复：登录后立刻回到登录界面（StartSession 多参数问题）
+- 16:40 用户实测：点登录后两行蓝字 → 黑屏 → **又回到登录界面**。greetd 日志：00:40:15 `session opened for user tomdan` 紧接着同秒 `session closed for user tomdan`；00:40:23 重复；`/tmp/niri-session.log` 为空。原因：`StartSession.cmd = ["/bin/sh","-c","exec niri-session …"]` 在 greetd 0.10.3 下立即失败（旧单条 `/usr/bin/niri-session` 正常）。
+- 修复：新增 `scripts/papapad-niri-session.sh`（单一可执行入口）：
+  ```
+  #!/bin/sh
+  exec /usr/bin/niri-session >>/tmp/niri-session.log 2>&1
+  ```
+  `greeter.rs` 的 StartSession 恢复为单条命令：若 `/usr/local/bin/papapad-niri-session` 存在则用它，否则回退 `/usr/bin/niri-session`；`install-greeter.sh` 安装该 wrapper（m755）。已重建 debug/release（无 warning，29 tests passed）并 sudo 重装 greeter 16:42（10,986,016 字节 release + wrapper 176 字节）。
+- “关机过渡画面后还有黄色字”：除 systemd 控制台状态外，niri 退出时日志也可能刷到 tty。boot options 追加 `systemd.show_status=never systemd.log_level=err udev.log_level=3`（`optimize-boot.sh`，备份 `/var/backups/papapad-boot-20261218-164214`），配合 wrapper 重定向 niri 日志；下次重启/关机验证。
+- 当前 greeter 正在运行旧进程（bug 版）；已需要 `systemctl restart greetd` 让新 greeter 生效（当前没有 niri 会话）。

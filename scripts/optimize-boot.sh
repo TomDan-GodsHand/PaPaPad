@@ -58,7 +58,13 @@ for path in sorted(glob.glob("/boot/loader/entries/*.conf")):
     for line in lines:
         if line.strip().startswith("options "):
             parts = line.split()
-            for token in ("quiet", "loglevel=3"):
+            for token in (
+                "quiet",
+                "loglevel=3",
+                "systemd.show_status=never",
+                "systemd.log_level=err",
+                "udev.log_level=3",
+            ):
                 if token not in parts:
                     parts.append(token)
             out.append(" ".join(parts))

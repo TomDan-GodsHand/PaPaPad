@@ -109,14 +109,25 @@ fn draw(png: &[u8], wait_for_fb: bool) -> Result<(), String> {
         ));
     }
     let stride_words = (stride / 4) as usize;
+    // 先在内存里把整张图转换成 u32 像素，再一次性按行拷贝进 framebuffer；
+    // 避免慢速逐像素写 mmap 时屏幕从上到下“刷出来”。
+    let raw = image.into_raw();
+    let staged: Vec<u32> = raw
+        .chunks_exact(3)
+        .map(|pixel| ((pixel[0] as u32) << 16) | ((pixel[1] as u32) << 8) | pixel[2] as u32)
+        .collect();
     let pixels = unsafe {
         std::slice::from_raw_parts_mut(mapped as *mut u32, stride_words * height as usize)
     };
     for y in 0..height as usize {
-        let row_start = y * stride_words;
-        for x in 0..width as usize {
-            let p = image.get_pixel(x as u32, y as u32);
-            pixels[row_start + x] = ((p[0] as u32) << 16) | ((p[1] as u32) << 8) | p[2] as u32;
+        let src_start = y * width as usize;
+        let dst_start = y * stride_words;
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                staged.as_ptr().add(src_start),
+                pixels.as_mut_ptr().add(dst_start),
+                width as usize,
+            );
         }
     }
     unsafe {

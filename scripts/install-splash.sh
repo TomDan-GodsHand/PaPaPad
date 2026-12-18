@@ -11,6 +11,10 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="${PAPAPAD_REPO:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 BIN="$REPO/target/debug/papapad"
+# 启动/关机画面只需要极短的绘制时间：若已构建 release 二进制（≈11MB，绘制约0.12s），优先使用它。
+if [ -x "$REPO/target/release/papapad" ]; then
+  BIN="$REPO/target/release/papapad"
+fi
 UNIT_SRC="$REPO/config/papapad-splash.service"
 
 if [ ! -x "$BIN" ]; then

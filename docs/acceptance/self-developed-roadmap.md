@@ -8,7 +8,7 @@
 - [~] **设置应用**（独立进程）：`papapad --settings`；简单 GTK 表单（外观/模式、顶栏、Dock、VKBD、空闲与锁屏、壁纸）；写真实 config.toml；控制 socket `$XDG_RUNTIME_DIR/papapad-control.sock`；保存后 `reload-config` 即时应用主题/模式，其余重启生效。已真机打开并截图 `settings1.png`；保存/即时生效的点击流程待用户/下一步验证。`docs/acceptance/settings-app.md`
 
 ## 接下来（顺序）
-1. **自研图形登录界面（greeter）**：开机后不再停在 TTY；自研用户选择/时钟/密码 UI；PAM 验证；启动 niri-session。需要调研系统启动权限方案（greetd 作为底层启动器或自建设置；无 root 写系统配置时需要用户配合一次 sudo）。
+1. **[~] 自研图形登录界面（greeter）**：代码与 UI 已写好并在当前 niri 里截图验证（`greeter1.png`，大时钟/日期、用户选择 tomdan、密码框、登录按钮）；通过 greetd IPC 做认证并启动 niri-session；底层使用 greetd + cage 仅作特权会话启动器/小亭合成器。`scripts/install-greeter.sh` 已准备（安装 greetd/cage、复制 greeter 二进制、写 /etc/greetd 配置、启用 greetd、禁用 getty@tty1，下次重启生效）。**待用户运行一次 `sudo bash scripts/install-greeter.sh` 并重启验证开机自研登录界面**；详见 `docs/acceptance/greeter.md`。
 2. **Plymouth 自研启动画面**（用户 2026-12-18 11:43 追加）：把 Plymouth 也作为自研目标放进计划。目标是用 PaPaPad 自己的品牌启动画面替代当前 Plymouth；先调查当前 initramfs/Plymouth 配置与可用的 KMS/DRM 或内核启动画面接口，再做最小可行原型；涉及 initramfs 生成与 root 安装，需安排安全的测试/回滚方式。尚未开始。
 3. 继续功能收尾：设置保存联动真机点击、idle 超时真机验证、VKBD 手动/旋转高度、通知剩余语义。
 4. 样式/动画/遮罩/主题精调（已暂停，后置）。

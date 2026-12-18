@@ -19,7 +19,7 @@
 - [x] 自研锁屏组件 `papapad --lock`：ext-session-lock（gtk4-session-lock）+ PAM；替换 gtklock，niri Super+Alt+L、swayidle timeout 300、before-sleep 已改指 scripts/papapad-lock.sh；用户真机输入密码解锁成功（2026-12-18 11:28，PAM 验证成功日志）。详见 lock-screen.md
 - [x] 自研设置应用初版（2026-12-18 11:43 已真机打开并截图 settings1.png）：`papapad --settings`，表单字段→config.toml；控制 socket reload-config（主题/模式即时，其余重启生效）；桌面入口 PaPaPad 设置。详见 settings-app.md
 - [~] 自研 idle 初版：evdev 活动监视 + 300s 自研锁屏 + 480s 关显示器 + logind PrepareForSleep 前锁屏；niri swayidle 自启已注释；11:43 日志确认 `自研 idle 监视已启动 count=39` / `已订阅 logind PrepareForSleep`；真实超时/睡眠触发待测。详见 idle.md
-- [ ] **自研图形登录界面（greeter）**：用户选择/时钟/密码、PAM、启动 niri-session；开机替代 TTY 登录。详见 self-developed-roadmap.md
+- [~] **自研图形登录界面（greeter）**：`papapad --greeter` 已写好并在 niri 里截图验证（greeter1.png），通过 greetd IPC 认证/启动 niri-session；`scripts/install-greeter.sh` 已准备；待用户 sudo 运行安装脚本并重启验证开机登录。详见 docs/acceptance/greeter.md
 - [ ] **自研 Plymouth 启动画面**（2026-12-18 11:43 用户追加）：替代 Plymouth 的品牌启动画面；先调查 initramfs/DRM/root 安装方案，尚未开始。
 - [ ] 最终 CP3/CP4 验收文档、任务树收尾与提交同步
 

@@ -2,6 +2,7 @@
 
 pub mod center_panel;
 pub mod dock;
+pub mod greeter;
 pub mod lock_screen;
 pub mod metrics;
 pub mod rotation_fade;

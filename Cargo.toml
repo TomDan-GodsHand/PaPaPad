@@ -15,6 +15,7 @@ futures-util = "0.3"
 gtk4 = { version = "0.11.5", features = ["v4_14"] }
 gtk4-layer-shell = "0.9.0"
 gtk4-session-lock = "0.5"
+greetd_ipc = { version = "0.10.3", features = ["sync-codec"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 libc = "0.2"
 niri-ipc = "26.4"

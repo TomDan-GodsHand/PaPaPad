@@ -4,7 +4,8 @@
 //! GetServerInformation，通知写入 AppEvent::NotificationPosted -> 历史列表 + 灵动岛横幅。
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use async_channel::Sender;
@@ -19,10 +20,18 @@ struct Notifications {
     next_id: AtomicU32,
 }
 
+static CONNECTION: OnceLock<zbus::Connection> = OnceLock::new();
+static ACTIVE: OnceLock<Mutex<HashMap<u32, u64>>> = OnceLock::new();
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+fn active() -> &'static Mutex<HashMap<u32, u64>> {
+    ACTIVE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".to_string(), "body-markup".to_string()]
+        vec!["body".to_string()]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -37,12 +46,15 @@ impl Notifications {
         hints: HashMap<String, OwnedVariant>,
         expire_timeout: i32,
     ) -> u32 {
-        let _ = (app_icon, actions, hints, expire_timeout);
-        let id = if replaces_id != 0 {
+        let _ = (app_icon, actions, hints);
+        // freedesktop 规范：replaces_id 必须指向仍活跃的通知，否则分配新 id。
+        let id = if replaces_id != 0 && active().lock().unwrap().contains_key(&replaces_id) {
             replaces_id
         } else {
             self.next_id.fetch_add(1, Ordering::Relaxed).max(1)
         };
+        let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
+        active().lock().unwrap().insert(id, token);
         info!(id, app_name = %app_name, summary = %summary, "收到 D-Bus 通知");
         let entry = NotificationEntry {
             id,
@@ -52,6 +64,27 @@ impl Notifications {
             time: chrono::Local::now().format("%H:%M").to_string(),
         };
         let _ = self.events.try_send(AppEvent::NotificationPosted(entry));
+        // expire_timeout: >0 表示毫秒后自动关闭（reason 1=expired）；0/-1 暂不自动关闭。
+        if expire_timeout > 0 {
+            let events = self.events.clone();
+            let timeout_ms = (expire_timeout as u64).min(24 * 60 * 60 * 1000);
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(timeout_ms)).await;
+                let still_active = {
+                    let mut map = active().lock().unwrap();
+                    if map.get(&id).copied() == Some(token) {
+                        map.remove(&id);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if still_active {
+                    let _ = events.try_send(AppEvent::NotificationClosed { id });
+                    emit_closed(id, 1).await;
+                }
+            });
+        }
         id
     }
 
@@ -61,6 +94,7 @@ impl Notifications {
         id: u32,
     ) {
         let _ = self.events.try_send(AppEvent::NotificationClosed { id });
+        active().lock().unwrap().remove(&id);
         // freedesktop 规范：reason 3 = closed by CloseNotification call.
         let _ = Self::notification_closed(&emitter, id, 3).await;
     }
@@ -83,6 +117,43 @@ impl Notifications {
     ) -> zbus::Result<()>;
 }
 
+/// UI 侧（× 按钮）关闭：reason 2 = dismissed by user；清掉活跃表并发信号。
+pub async fn notify_closed(id: u32, reason: u32) {
+    active().lock().unwrap().remove(&id);
+    emit_closed(id, reason).await;
+}
+
+/// 清空全部：返回被清掉的活跃 id（后台随后发 AppEvent::NotificationClosed），并逐个发信号。
+pub async fn clear_all(reason: u32) -> Vec<u32> {
+    let ids = {
+        let mut map = active().lock().unwrap();
+        let ids = map.keys().copied().collect::<Vec<_>>();
+        map.clear();
+        ids
+    };
+    for &id in &ids {
+        emit_closed(id, reason).await;
+    }
+    ids
+}
+
+async fn emit_closed(id: u32, reason: u32) {
+    let Some(connection) = CONNECTION.get() else {
+        return;
+    };
+    let Ok(interface) = connection
+        .object_server()
+        .interface::<_, Notifications>("/org/freedesktop/Notifications")
+        .await
+    else {
+        return;
+    };
+    let emitter = interface.signal_emitter();
+    if let Err(error) = Notifications::notification_closed(&emitter, id, reason).await {
+        warn!(%error, id, reason, "发送 NotificationClosed 信号失败");
+    }
+}
+
 pub fn spawn(events: Sender<AppEvent>) {
     tokio::spawn(async move {
         // mako 的 D-Bus activation 可能在 PaPaPad 启动/重启的空档被触发并抢走名称；
@@ -90,7 +161,8 @@ pub fn spawn(events: Sender<AppEvent>) {
         stop_legacy_mako().await;
         loop {
             match register_service(events.clone()).await {
-                Ok(_connection) => {
+                Ok(connection) => {
+                    let _ = CONNECTION.set(connection.clone());
                     info!("通知服务已注册 org.freedesktop.Notifications");
                     // 只要连接还在就持续持有这个 well-known name；不会正常返回。
                     std::future::pending::<()>().await;

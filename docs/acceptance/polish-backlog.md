@@ -9,7 +9,8 @@
 - [ ] 控制中心磁贴实际点击验证：静音、旋转锁、模式、勿扰、Wi‑Fi、蓝牙、电源模式、主题、VKBD 手动开关
 - [ ] 电源栏实际点击（注意会真实执行休眠/重启/关机）
 - [ ] VKBD 旋转后键盘高度适配
-- [ ] 通知 D-Bus 语义：UI 侧关闭/清空也发 `NotificationClosed`、`expire_timeout`、`ActionInvoked`/actions/hints、markup、`replaces_id` 校验
+- [x] 通知 D-Bus 语义第一批（2026-12-18 10:44）：replaces_id 活跃校验；expire_timeout>0 到期消失并发 reason 1；D-Bus CloseNotification reason 3；UI ×/清空全部接 reason 2 信号（代码已接，按钮未实际点击）；GetCapabilities 只声明 body。dbus-monitor 已实测替换/到期/关闭信号。
+- [ ] 通知 D-Bus 剩余：ActionInvoked/actions/hints、markup、expire_timeout=-1 默认语义、实点 UI ×/清空确认 reason 2 信号
 - [ ] 完整重启后 PaPaPad 自启并接管 `org.freedesktop.Notifications`
 - [ ] 最终 CP3/CP4 验收文档、任务树收尾与提交同步
 

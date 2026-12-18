@@ -182,8 +182,13 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 }
                 Some(AppCommand::CloseNotification { id }) => {
                     let _ = events.send(AppEvent::NotificationClosed { id }).await;
+                    notify::notify_closed(id, 2).await;
                 }
                 Some(AppCommand::ClearNotifications) => {
+                    let ids = notify::clear_all(2).await;
+                    for id in ids {
+                        let _ = events.send(AppEvent::NotificationClosed { id }).await;
+                    }
                     let _ = events.send(AppEvent::NotificationsCleared).await;
                 }
                 Some(AppCommand::SetDnd { enabled }) => {

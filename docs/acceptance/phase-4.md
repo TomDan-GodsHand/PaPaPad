@@ -54,3 +54,13 @@
 - `Notifications` 接口新增 `#[zbus(signal)] async fn notification_closed(context: &SignalEmitter<'_>, id: u32, reason: u32)`；`CloseNotification` 改为 async 方法并使用 `#[zbus(signal_emitter)] emitter`，发 `AppEvent::NotificationClosed { id }` 后调用 `Self::notification_closed(&emitter, id, 3).await`（reason 3 = closed by CloseNotification）。
 - 真机验证：重启到新二进制后 `timeout 5 dbus-monitor --session "type='signal',interface='org.freedesktop.Notifications'"` 捕获到 `path=/org/freedesktop/Notifications; interface=org.freedesktop.Notifications; member=NotificationClosed  uint32 <id>  uint32 3`（测试脚本从 `uint32 1` 误提取了 32，传给 CloseNotification 的是 32，信号也返回 32，说明参数透传正确）。
 - 仍未做：UI 侧 × / 清空全部 不向 D-Bus 发 NotificationClosed（仅 CloseNotification 调用路径发）；expire_timeout 到期不自动关闭；actions / ActionInvoked / hints 尚未实现。
+
+### 5.1 通知语义扩展（2026-12-18 10:44）
+
+- **replaces_id 校验**：`ACTIVE: Mutex<HashMap<u32,u64>>` 记录活跃 id + token；只有 replaces_id 仍在活跃表才复用，否则分配新 id。
+- **expire_timeout**：`>0` 时 tokio 定时，到期确认 token 仍是当前（未被替换/关闭）后移除活跃记录、发 `AppEvent::NotificationClosed { id }` 从历史消失、并发 D-Bus `NotificationClosed(id, 1)`（reason 1=expired）。`<=0` 暂不自动关闭；上限 24h。
+- **UI × 关闭**：`AppCommand::CloseNotification` 发 AppEvent 后调 `notify::notify_closed(id, 2)`（reason 2=dismissed by user），移除活跃记录并回 D-Bus 信号。
+- **清空全部**：`AppCommand::ClearNotifications` 先 `notify::clear_all(2)` 收集并清空活跃 id、逐个 emit reason 2，再发每条 AppEvent::NotificationClosed 与 NotificationsCleared。
+- **GetCapabilities** 改为只声明 `body`（当前不解析 body-markup）。
+- 真机验证（dbus-monitor）：`Notify("A-Long", expire 5000) → id=1`；`Notify(replaces_id=1,"A-Replaced") → 返回 id=1`；`Notify("C-Expire", expire 700) → id=2`；`CloseNotification(1)` 捕获 `NotificationClosed 1 reason 3`；约 700ms 后捕获 `NotificationClosed 2 reason 1`。日志三次 `收到 D-Bus 通知`（id 1,1,2）。`cargo test` 27 passed、构建无 warning。
+- 仍未做/未点测：UI 的 × 与清空全部按钮发 reason 2 信号（代码已接，未实际点击验证）；actions / ActionInvoked / hints；markup；`expire_timeout=-1` 的默认超时语义。

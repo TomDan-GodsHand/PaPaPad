@@ -54,3 +54,11 @@
   - 屏幕关闭中按电源：按唤醒处理（`power-on-monitors`，保留锁屏；不重置 `lock_triggered`，避免短时间内重复锁屏）。
 - 构建无 warning、`cargo test` 29 passed；14:00 重启主程序（pid 6412）后 `已持有 handle-power-key 抑制锁 pid=6431` / idle 已启动。
 - 待用户测试：桌面按电源 → 应锁屏并黑屏；再按电源 → 亮屏显示自研锁屏；输入密码解锁。
+
+## 2026-12-18 14:07 增加空闲后系统休眠（hibernate）
+
+- 用户要求：配置项“多久空闲后息屏，多久后休眠（Windows 的休眠 = hibernate）”。
+- `[idle]` 新增 `hibernate_after_secs`（默认 **0 = 关闭**；设置应用新增行“系统休眠 hibernate (0=关闭，秒)”，校验：非 0 时须 ≥ 息屏时间）。`spawn(lock_after, off_after, hibernate_after)`；环境变量覆盖 `PAPAPAD_IDLE_HIBERNATE_SECS`。
+- idle 逻辑：到点 `systemctl hibernate`（新线程，stdout/stderr 静默，成功/失败写日志）；`hibernate_triggered` 防重复，任何活动/电源键唤醒后清除重新武装；系统在睡眠前仍由 logind PrepareForSleep 触发自研锁屏。
+- **本机当前 hibernate 不可用**：`busctl ... CanHibernate` 返回 `s "na"`；只有 3.8G zram swap，无磁盘 swap/resume 参数（cmdline 无 `resume=`）。所以设了时间后到点会尝试 `systemctl hibernate` 并失败（日志会警告），不会真的休眠。要启用 Windows 式硬盘休眠需要 root 配置 btrfs swapfile（≥ RAM 大小）、`resume=UUID=... resume_offset=...`、resume hook / initramfs，再验证；尚未做。
+- 构建/测试状态：见后续提交日志。

@@ -20,16 +20,17 @@ struct InputDevice {
     device: Device,
 }
 
-pub fn spawn(lock_after_secs: u64, off_after_secs: u64) {
+pub fn spawn(lock_after_secs: u64, off_after_secs: u64, hibernate_after_secs: u64) {
     let _ = std::thread::Builder::new()
         .name("papapad-idle".into())
-        .spawn(move || run_idle(lock_after_secs, off_after_secs));
+        .spawn(move || run_idle(lock_after_secs, off_after_secs, hibernate_after_secs));
     spawn_sleep_watcher();
 }
 
-fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
+fn run_idle(lock_after_secs: u64, off_after_secs: u64, hibernate_after_secs: u64) {
     let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", lock_after_secs);
     let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", off_after_secs);
+    let hibernate_after = env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", hibernate_after_secs);
     // 接管电源键：否则 logind 默认 HandlePowerKey=poweroff 会把“按电源键唤醒”变成关机，
     // 表现为屏幕亮一下又黑。抑制后由本进程 evdev idle 把电源键当普通活动唤醒显示器。
     let mut power_inhibitor = spawn_power_key_inhibitor();
@@ -38,6 +39,7 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
         count = devices.len(),
         lock_after_secs = lock_after.as_secs(),
         off_after_secs = off_after.as_secs(),
+        hibernate_after_secs = hibernate_after.map(|d| d.as_secs()).unwrap_or(0),
         "自研 idle 监视已启动"
     );
 
@@ -45,6 +47,7 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
     let mut last_activity = Instant::now();
     let mut lock_triggered = false;
     let mut monitors_off = false;
+    let mut hibernate_triggered = false;
     loop {
         if let Some(child) = power_inhibitor.as_mut() {
             match child.try_wait() {
@@ -137,6 +140,7 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
             monitors_off = true;
         } else if activity || (power_pressed && monitors_off) {
             last_activity = Instant::now();
+            hibernate_triggered = false;
             if power_pressed && monitors_off {
                 info!("电源键（屏幕关闭）→ 唤醒显示器（锁屏保持）");
             }
@@ -169,6 +173,16 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
             set_monitors_power(false);
             monitors_off = true;
         }
+        if let Some(hibernate_after) = hibernate_after {
+            if idle >= hibernate_after && !hibernate_triggered {
+                info!(
+                    idle_secs = idle.as_secs(),
+                    "空闲超时 → 系统休眠（hibernate）"
+                );
+                spawn_hibernate();
+                hibernate_triggered = true;
+            }
+        }
     }
 }
 
@@ -178,6 +192,18 @@ fn env_secs(name: &str, default: u64) -> Duration {
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(default);
     Duration::from_secs(secs.max(1))
+}
+
+fn env_secs_opt(name: &str, default: u64) -> Option<Duration> {
+    let secs = std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(default);
+    if secs == 0 {
+        None
+    } else {
+        Some(Duration::from_secs(secs))
+    }
 }
 
 fn collect_devices() -> Vec<InputDevice> {
@@ -240,6 +266,26 @@ fn spawn_power_key_inhibitor() -> Option<Child> {
             None
         }
     }
+}
+
+fn spawn_hibernate() {
+    std::thread::spawn(|| {
+        info!("执行 systemctl hibernate（系统需已配置 swap + resume）");
+        match Command::new("systemctl")
+            .arg("hibernate")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            Ok(status) if status.success() => {
+                info!("systemctl hibernate 已返回（唤醒/完成）");
+            }
+            Ok(status) => {
+                warn!(%status, "systemctl hibernate 失败（本机是否尚未配置可恢复的 swap/resume？）");
+            }
+            Err(error) => warn!(%error, "执行 systemctl hibernate 失败"),
+        }
+    });
 }
 
 fn spawn_lock() -> Result<Child, String> {

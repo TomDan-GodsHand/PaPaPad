@@ -38,6 +38,7 @@ portrait_height = 340
 [idle]
 lock_after_secs = 300
 display_off_after_secs = 480
+hibernate_after_secs = 0
 
 [wallpaper]
 enabled = false

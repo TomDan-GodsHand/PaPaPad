@@ -190,6 +190,8 @@ impl Default for VkbdConfig {
 pub struct IdleConfig {
     pub lock_after_secs: u64,
     pub display_off_after_secs: u64,
+    /// 空闲后系统休眠（hibernate，S4）的秒数；0 = 关闭。需要系统已配置可恢复的 swap/resume。
+    pub hibernate_after_secs: u64,
 }
 
 impl Default for IdleConfig {
@@ -197,6 +199,7 @@ impl Default for IdleConfig {
         Self {
             lock_after_secs: 300,
             display_off_after_secs: 480,
+            hibernate_after_secs: 0,
         }
     }
 }

@@ -96,6 +96,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     idle::spawn(
         config.idle.lock_after_secs,
         config.idle.display_off_after_secs,
+        config.idle.hibernate_after_secs,
     );
 
     battery::spawn(events.clone());

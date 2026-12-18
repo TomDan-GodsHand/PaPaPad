@@ -1,7 +1,7 @@
 //! 双页面板：左页通知中心、右页控制中心（Phase 3 最简可用版）。
 //! - 左上/右上下拉由 TopBar 上的手势打开对应页（gesture 在 topbar.rs 接入后落地）。
 //! - 面板内横向 swipe：通知中心向左滑 → 控制中心；控制中心向右滑 → 通知中心。
-//! - 点击外部遮罩 / 关闭 / Esc 关闭。
+//! - 关闭：面板内上滑跟手、松手确认；关闭按钮 / Esc。轻点遮罩不关闭。
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -412,7 +412,7 @@ impl CenterPanelUi {
         });
 
         // 外部点击关闭 / 关闭按钮 / Esc。
-        // 遮罩/面板拖拽：上滑跟手关闭；水平滑动切页；轻点遮罩关闭。
+        // 遮罩/面板拖拽：上滑跟手关闭；水平滑动切页；轻点遮罩不关闭。
         let backdrop_drag = gtk::GestureDrag::new();
         let p = Rc::clone(&ui);
         backdrop_drag.connect_drag_update(move |_, offset_x, offset_y| {
@@ -420,18 +420,9 @@ impl CenterPanelUi {
         });
         let p = Rc::clone(&ui);
         backdrop_drag.connect_drag_end(move |_, offset_x, offset_y| {
-            p.handle_drag_end(offset_x, offset_y, true);
+            p.handle_drag_end(offset_x, offset_y);
         });
         backdrop.add_controller(backdrop_drag);
-
-        let weak = Rc::downgrade(&ui);
-        let backdrop_click = gtk::GestureClick::new();
-        backdrop_click.connect_released(move |_, _, _, _| {
-            if let Some(ui) = weak.upgrade() {
-                ui.close();
-            }
-        });
-        backdrop.add_controller(backdrop_click);
 
         let panel_drag = gtk::GestureDrag::new();
         let p = Rc::clone(&ui);
@@ -440,7 +431,7 @@ impl CenterPanelUi {
         });
         let p = Rc::clone(&ui);
         panel_drag.connect_drag_end(move |_, offset_x, offset_y| {
-            p.handle_drag_end(offset_x, offset_y, false);
+            p.handle_drag_end(offset_x, offset_y);
         });
         panel.add_controller(panel_drag);
 
@@ -559,17 +550,14 @@ impl CenterPanelUi {
         }
     }
 
-    fn handle_drag_end(self: &Rc<Self>, offset_x: f64, offset_y: f64, allow_tap_close: bool) {
+    fn handle_drag_end(self: &Rc<Self>, offset_x: f64, offset_y: f64) {
         if !self.open.get() || self.top_dragging.get() {
             return;
         }
         let height = self.monitor_height();
         if offset_x.abs() < 8.0 && offset_y.abs() < 8.0 {
-            if allow_tap_close {
-                self.close();
-            } else {
-                self.animate_to(1.0, false);
-            }
+            // 轻点遮罩/面板不关闭；只允许上滑跟手后松手确认，或关闭按钮 / Esc。
+            self.animate_to(1.0, false);
             return;
         }
         if offset_y.abs() >= offset_x.abs() && offset_y < -4.0 {

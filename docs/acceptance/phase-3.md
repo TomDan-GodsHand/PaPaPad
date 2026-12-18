@@ -46,7 +46,7 @@
 
 ## 4. 双页面板初版：通知中心（左）/ 控制中心（右）（2026-12-17 18:23）
 
-新增 `src/ui/center_panel.rs`：一个全屏 `Layer::Overlay` 窗口（namespace `papapad-center-panel`，键盘交互 `OnDemand`）内用 `GtkStack` 承载两页；`GtkOverlay` 的底层遮罩点击关闭、Esc 关闭、关闭按钮关闭。
+新增 `src/ui/center_panel.rs`：一个全屏 `Layer::Overlay` 窗口（namespace `papapad-center-panel`，键盘交互 `OnDemand`）内用 `GtkStack` 承载两页；初版支持 `GtkOverlay` 的底层遮罩点击关闭、Esc 关闭、关闭按钮关闭。**（2026-12-18 后续修订：轻点遮罩不再关闭，见 §8；以最新行为为准。）**
 
 ### 4.1 入口与滑动切换
 
@@ -122,5 +122,5 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 
 - **顶边下拉跟手（开）**：`gesture.rs` 把之前一次性的 `TopEdgeSwipe` 改为连续事件：单指在顶部 6% 内起手，向下超过约 1.2% 屏高后进入 drag，每个 SYN_REPORT 发 `TopEdgeDrag { progress, left }`（progress=(y−start_y)/7200，clamp 0..1），抬指（count==0）发 `TopEdgeDragEnd { open: last_progress >= 0.04, left }`。若中途拖回起点再松手，`last_progress < 0.04` → open=false；若松手时 progress ≥4%（约 42px）→ 快速展开。超过 1 指则结束为 open=false。日志 `顶边拖拽开始 → TopEdgeDrag`、`顶边拖拽松手 open=…`。
 - **CenterPanelUi 跟手**：新增 `begin_top_drag`/`end_top_drag`/`apply_reveal_fraction`。`apply_reveal_fraction` 通过 `window.set_margin(Edge::Bottom, h*(1−fraction))` 改变 layer surface 可见高度（底部边缘跟手）；首次 drag 事件时 present 并选择左/右页，后续事件实时更新。松手 `animate_to(1.0,false)` 或 `animate_to(0.0,true)`：9 步×16ms quadratic ease-out ≈144ms；归零后隐藏并把 open 置 false。面板已打开时忽略新的顶边 drag。
-- **面板内上滑关闭（跟手）**：原来 `GtkGestureSwipe` 换为 `GtkGestureDrag`，挂在 backdrop 与 panel 上（默认 bubble；子控件按钮/滑块自行 claim 的拖动仍优先）。向上拖动时 `fraction=(h + offset_y)/h`，surface 底边跟手上移；`drag_end` 时如果 `fraction <= 0.90`（上拖超过约 10% 屏高）→ animate 关闭，否则 animate 回全开。↑ 拖到一半又 ↓ 拖回来，offset_y 回到 0 → 松手确认仍全开。水平拖 >80 仍切页（左滑 NOTIF→CTRL，右滑 CTRL→NOTIF）。轻点 backdrop 仍由 GestureClick 关闭；关闭按钮/Esc 不变。
+- **面板内上滑关闭（跟手）**：原来 `GtkGestureSwipe` 换为 `GtkGestureDrag`，挂在 backdrop 与 panel 上（默认 bubble；子控件按钮/滑块自行 claim 的拖动仍优先）。向上拖动时 `fraction=(h + offset_y)/h`，surface 底边跟手上移；`drag_end` 时如果 `fraction <= 0.90`（上拖超过约 10% 屏高）→ animate 关闭，否则 animate 回全开。↑ 拖到一半又 ↓ 拖回来，offset_y 回到 0 → 松手确认仍全开。水平拖 >80 仍切页（左滑 NOTIF→CTRL，右滑 CTRL→NOTIF）。**轻点遮罩不关闭（按用户要求已移除 backdrop 的 GestureClick；小幅轻点 drag_end 只恢复全开）**；关闭按钮/Esc 保留。
 - **验证**：构建 exit 0 无 warning；`cargo test` **26 passed**（新增 `top_edge_drag_reports_progress_and_release`、`top_edge_drag_back_cancels_open`）。用临时 `PAPAPAD_SHOW_CENTER=control PAPAPAD_CENTER_FRACTION=0.45` 截图 `p3-center-partial-test.png`：确认 layer surface 只露出顶部 45%、面板被裁切、下方是桌面，证明动态改变 bottom margin 的跟手基础可行。真实触屏跟手/拖回/松手动画尚待用户实测。

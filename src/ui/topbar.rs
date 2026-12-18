@@ -22,6 +22,7 @@ use crate::core::theme::{ThemeManager, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::dock::DockUi;
+use crate::ui::island_card::IslandCardUi;
 use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::rotation_fade::RotationFade;
 use crate::ui::start_menu::StartMenuUi;
@@ -81,6 +82,7 @@ pub fn present(
     let rotation_fade = RotationFade::new(app);
     let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
     let power_menu = PowerMenuUi::new(app, commands.clone(), theme_class);
+    let island_card = IslandCardUi::new(app, commands.clone(), theme_class);
     let dock = DockUi::new(
         app,
         commands.clone(),
@@ -155,8 +157,7 @@ pub fn present(
     island_button.add_css_class("dynamic-island");
     island_button.set_child(Some(&island_stack));
     island_button.set_valign(gtk::Align::Center);
-    island_button.set_tooltip_text(Some("灵动岛（展开卡片将在后续 Phase 实现）"));
-    island_button.connect_clicked(|_| info!("点击灵动岛（IslandCard 将在后续 Phase 实现）"));
+    island_button.set_tooltip_text(Some("点击展开媒体卡片"));
 
     // ── 右簇：Wi-Fi + 蓝牙 + 电量（不显示形态文字，降级改为灵动岛通知） ──
     let wifi_label = gtk::Label::new(Some("Wi-Fi …"));
@@ -218,6 +219,7 @@ pub fn present(
         dock,
         start_menu,
         power_menu,
+        island_card,
         center_panel,
         rotation_fade,
         last_orientation: Cell::new(initial_orientation),
@@ -228,10 +230,20 @@ pub fn present(
     let initial_state = ui.store.borrow().state().clone();
     ui.start_menu.set_form(initial_state.form_factor);
     ui.power_menu.set_form(initial_state.form_factor);
+    ui.island_card.set_form(initial_state.form_factor);
+    ui.island_card.set_track(initial_state.mpris.as_ref());
     ui.dock.apply_contrast(initial_state.use_light_text);
     ui.dock.refresh(&initial_state);
     ui.start_menu.update_apps(&initial_state.apps);
     ui.center_panel.refresh(&initial_state);
+    {
+        let weak = Rc::downgrade(&ui);
+        ui.island_button.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.island_card.toggle();
+            }
+        });
+    }
 
     // 桌面模式鼠标/触控板入口：从顶栏按住向下拖（触屏仍由 evdev 手势引擎处理）。
     {
@@ -388,6 +400,20 @@ pub fn present(
     if std::env::var_os("PAPAPAD_SHOW_POWER_MENU").is_some() {
         ui.power_menu.open();
     }
+    if std::env::var_os("PAPAPAD_SHOW_ISLAND_CARD").is_some() {
+        // 等启动阶段后端的 MprisUpdated(None) 事件过去后再注入演示曲目，便于截图。
+        let ui_demo = Rc::clone(&ui);
+        let _ = gtk::glib::timeout_add_local_once(Duration::from_millis(1500), move || {
+            let demo = MprisTrackState {
+                player_name: "PaPaPad".into(),
+                title: "灵动岛媒体卡片".into(),
+                artist: "PaPaPad 自研桌面".into(),
+                playing: true,
+            };
+            ui_demo.island_card.set_track(Some(&demo));
+            ui_demo.island_card.open();
+        });
+    }
 
     let ui_for_present = Rc::clone(&ui);
     drop(ui);
@@ -428,6 +454,7 @@ struct TopBarUi {
     dock: Rc<DockUi>,
     start_menu: Rc<StartMenuUi>,
     power_menu: Rc<PowerMenuUi>,
+    island_card: Rc<IslandCardUi>,
     center_panel: Rc<CenterPanelUi>,
     rotation_fade: Rc<RotationFade>,
     last_orientation: Cell<ScreenOrientation>,
@@ -513,6 +540,8 @@ impl TopBarUi {
             }
             AppEvent::MprisUpdated(_) => {
                 self.refresh_island();
+                let mpris = self.store.borrow().state().mpris.clone();
+                self.island_card.set_track(mpris.as_ref());
             }
             AppEvent::OrientationChanged {
                 orientation,
@@ -596,6 +625,7 @@ impl TopBarUi {
                 }
             }
             AppEvent::TopEdgeDrag { progress, left } => {
+                self.island_card.close();
                 self.center_panel.begin_top_drag(progress, left);
             }
             AppEvent::TopEdgeDragEnd { open, left } => {
@@ -604,6 +634,7 @@ impl TopBarUi {
             AppEvent::PowerMenuRequested => {
                 self.center_panel.close();
                 self.start_menu.close();
+                self.island_card.close();
                 self.power_menu.open();
             }
             AppEvent::ThemeChanged { scheme } => {
@@ -632,6 +663,7 @@ impl TopBarUi {
         self.dock.set_form(form);
         self.start_menu.set_form(form);
         self.power_menu.set_form(form);
+        self.island_card.set_form(form);
         self.dock.refresh(&state);
         self.center_panel.refresh(&state);
     }
@@ -660,6 +692,7 @@ impl TopBarUi {
         self.center_panel.set_theme_class(class);
         self.start_menu.set_theme_class(class);
         self.power_menu.set_theme_class(class);
+        self.island_card.set_theme_class(class);
         self.dock.set_theme_class(class);
         info!(?scheme, class, "主题方案已切换");
     }

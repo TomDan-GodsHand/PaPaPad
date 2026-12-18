@@ -3,6 +3,7 @@
 pub mod center_panel;
 pub mod dock;
 pub mod greeter;
+pub mod island_card;
 pub mod lock_screen;
 pub mod metrics;
 pub mod power_menu;

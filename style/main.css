@@ -676,3 +676,66 @@ window.papapad-surface {
   background-color: @papapad_button_dark;
   color: @papapad_text_dark;
 }
+
+/* ── 灵动岛展开媒体卡片 ─────────────────────────────────────────────── */
+.island-card-window,
+.island-card-root {
+  background-color: transparent;
+}
+
+.island-card-backdrop {
+  background-color: rgba(0, 0, 0, 0.22);
+}
+
+.island-card-panel {
+  min-width: 420px;
+  padding: 16px 18px;
+  border-radius: 22px;
+  background-color: @papapad_surface_strong_light;
+  border: 1px solid @papapad_border_light;
+  box-shadow: 0 14px 40px @papapad_shadow_light;
+  color: @papapad_text_light;
+}
+
+.theme-dark .island-card-panel {
+  background-color: @papapad_surface_strong_dark;
+  border-color: @papapad_border_dark;
+  color: @papapad_text_dark;
+}
+
+.island-card-cover {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 12px;
+  background-color: #0a84ff;
+  color: #ffffff;
+  font-size: 24px;
+}
+
+.island-card-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.island-card-artist {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.island-card-control {
+  min-width: 52px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 14px;
+  border: none;
+  background-color: @papapad_button_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_light;
+  font-size: 20px;
+}
+
+.theme-dark .island-card-control {
+  background-color: @papapad_button_dark;
+  color: @papapad_text_dark;
+}

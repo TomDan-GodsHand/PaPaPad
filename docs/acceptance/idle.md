@@ -70,6 +70,12 @@
 - 控制中心电源栏：按 Windows 开始菜单习惯只保留「锁屏 / 睡眠 / 重启 / 关机」；**不直接提供手动“休眠”按钮**。`睡眠` → `systemctl suspend`；长期不关机的设备由 idle 自动在睡眠后转 hibernate（`hibernate_after_secs` / `HibernateDelaySec`）管理，等价手机式长期待机。协议/后端临时加的 `AppCommand::Hibernate` 已随按钮一起移除。
 - 待验证：`sudo bash scripts/install-hibernate.sh` 重跑同步 sleep.conf.d + 重启主程序后，15 分钟空闲 → s2idle；30 分钟（HibernateDelaySec=1800）后自动从 s2idle 转 hibernate；按电源键唤醒。
 
+### 16:12 真机自动 Modern Standby 链验证
+- 15:28:06 主程序重启（新配置 300/480/900/1800 + `HibernateDelaySec=1800s`）。
+- 15:38:01 空闲 300s → 自研锁屏；15:41:01 空闲 480s → 关闭显示器；**15:48:01 空闲 900s → `systemctl suspend-then-hibernate`**；日志 `logind PrepareForSleep(start=true) → 启动自研锁屏`、`The system will suspend and later hibernate now!`、`PM: suspend entry (s2idle)`，SSH 断开（进入 Modern Standby）。
+- 16:12:40 用户按电源键唤醒（早于 30 分钟的 HibernateDelaySec，因此本次未转 hibernate，属正常）；`PM: Waking up`/`System returned from sleep operation 'suspend-then-hibernate'`；自研 idle 日志 `电源键（屏幕关闭）→ 唤醒显示器（锁屏保持）`，随后 PAM 解锁成功（16:12:44）。**自动 Modern Standby + 电源键唤醒+锁屏保持已验证。**
+- 之后 16:14 重启主程序为 105378 并继续功能测试；在未被打断时 30 分钟后自动转 hibernate 的完整链仍待一次不被打扰的休眠周期验证（S4 本身已实测可恢复，见 hibernate-setup.md）。
+
 ## 2026-12-18 14:07 增加空闲后系统休眠（hibernate）
 
 - 用户要求：配置项“多久空闲后息屏，多久后休眠（Windows 的休眠 = hibernate）”。

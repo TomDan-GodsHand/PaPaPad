@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# PaPaPad 启用真正的 hibernate（S4）：btrfs swapfile + resume= 启动参数 + initramfs resume hook。
+# PaPaPad 启用真正的 hibernate（S4）：btrfs swapfile + initramfs resume hook；
+# 恢复位置由 systemd-hibernate-resume 的 EFI HibernateLocation 自动提供（不再写 resume= 启动参数，
+# 否则冷启动时 initramfs 会尝试从空 hibernation image 恢复并打印 "Unable to resume ... continuing boot process"）。
 # 需要 root：sudo bash scripts/install-hibernate.sh
 # 会备份 /etc/fstab、/etc/mkinitcpio.conf 和修改的 /boot/loader/entries/*.conf 到
 # /var/backups/papapad-hibernate-<时间>/（包含 rollback.sh）。重启后才生效。
@@ -86,7 +88,7 @@ case "$OFFSET" in
   ''|*[!0-9]*) echo "无法获取 swapfile 的 resume offset：$OFFSET" >&2; exit 1 ;;
 esac
 
-echo "== 2/5 写入 systemd-boot 启动参数（resume=UUID resume_offset） =="
+echo "== 2/5 清理 systemd-boot 启动参数（移除 resume=/resume_offset=，改用 EFI HibernateLocation） =="
 export ROOT_UUID ROOT_PARTUUID OFFSET
 python3 - <<'PY'
 import glob, os, re
@@ -106,7 +108,6 @@ for path in sorted(glob.glob("/boot/loader/entries/*.conf")):
             continue
         parts = [p for p in stripped.split()
                  if not p.startswith("resume=") and not p.startswith("resume_offset=")]
-        parts += [f"resume=UUID={uuid}", f"resume_offset={offset}"]
         lines[i] = " ".join(parts)
         changed = True
     if changed:
@@ -185,7 +186,7 @@ chmod +x "$BACKUP/rollback.sh"
 
 echo "== 5/5 完成 =="
 echo "备份/回滚：$BACKUP/rollback.sh"
-echo "root UUID=$ROOT_UUID PARTUUID=$ROOT_PARTUUID resume_offset=$OFFSET"
+echo "root UUID=$ROOT_UUID PARTUUID=$ROOT_PARTUUID swapfile_offset=$OFFSET（由 EFI HibernateLocation 自动使用）"
 echo "HibernateDelaySec=${HIBERNATE_DELAY}s（来自 ${TARGET_USER} 的 PaPaPad 配置；无配置时默认 1800）"
 echo
 echo "请手动重启电脑（不要现在 systemctl hibernate）。"

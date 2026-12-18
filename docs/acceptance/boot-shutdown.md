@@ -64,3 +64,11 @@
 - 判断：cage 退出、niri 接管 DRM 前，VT1 的 fbcon 重新显示了 **启动时的旧日志滚动缓冲**（即使 quiet，也可能有早期输出）。
 - 额外修复：`boot_splash.rs` 的 boot 模式在画启动图前向 `/dev/tty1` 写 `\x1b[2J\x1b[H\x1b[3J` 清屏并清滚动缓冲，随后立刻整幅绘制启动图；这样 cage 退出时 fbcon 恢复的是清空后的屏幕而不是旧文字。debug/release 重构建（无 warning，29 tests passed）；已重装 release `/usr/local/bin/papapad-splash`。
 - 需下一次重启验证：新 cmdline flags + 清空控制台缓冲 + niri 日志重定向一起生效后，开机/登录不应再闪文字界面。
+
+## 16:55：「Unable to resume …」来自 initramfs 的 systemd-hibernate-resume
+- 16:54:41 重启已使用新 cmdline：`quiet loglevel=3 systemd.show_status=never systemd.log_level=err udev.log_level=3`；但启动图出现前仍看到一行 “unable to resume”。
+- 定位：`strings /usr/lib/systemd/systemd-hibernate-resume` 有 `Unable to resume from device '%s' (%u:%u) offset %lu, continuing boot process.`；`/usr/lib/initcpio/hooks/resume` 会先运行 `/usr/lib/systemd/systemd-hibernate-resume`。原因是我们把 `resume=UUID=… resume_offset=…` 写进了内核 cmdline，正常冷启动时 initramfs 也尝试从 swap offset 恢复，发现没有 hibernation image → 打印这行 warning。
+- 修复：不写 `resume=`/`resume_offset=` 内核参数（systemd 262 的 hibernate 会把恢复位置写入 EFI `HibernateLocation` 变量；之前真机 hibernate 恢复日志里就有 `efivarfs: removing variable HibernateLocation-8cf...`，systemd-hibernate-resume 在 initramfs 会读取它）；保留 swapfile、initramfs `resume` hook 和 `HibernateDelaySec`。
+  - `install-hibernate.sh` 已改：不再添加 resume 参数，反而会清除 loader entries 中的 `resume=`/`resume_offset=`；已 sudo 重跑（备份 `/var/backups/papapad-hibernate-20261218-170031`），两套 entry options 现在无 resume 参数；HOOKS 仍有 resume；sleep.conf.d `HibernateDelaySec=1800s` 保留。
+  - 旧的 `resume=` 方案备份仍可回滚；**下次真正 hibernate 后的恢复仍需一次实测**（EFI HibernateLocation 理论上自动处理）。
+- 当前 boot 16:54 已加载的 initramfs 还是旧参数版本；下一次重启才会用新 initramfs/无 resume 参数的 entry，预期待机文字不再出现。

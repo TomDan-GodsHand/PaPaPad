@@ -42,3 +42,8 @@ sudo systemctl hibernate
 - `scripts/install-hibernate.sh` 会额外写 `/etc/systemd/sleep.conf.d/90-papapad-hibernate.conf`：`[Sleep]\nHibernateDelaySec=<idle.hibernate_after_secs 或 1800>s`（备份旧文件，rollback 时恢复/删除）。
 - PaPaPad idle 到 `sleep_after_secs`（默认900）执行 `systemctl suspend-then-hibernate`（若 hibernate_after_secs>0）或 `systemctl suspend`（若=0）；systemd RTC 在 HibernateDelaySec 后唤醒并转 hibernate。
 - **需重新运行 `sudo bash /home/tomdan/PaPaPad/scripts/install-hibernate.sh`** 以写入/更新 sleep.conf.d；并在修改 PaPaPad 设置里的休眠延迟后再跑一次。
+
+## 2026-12-18 17:00 改用 EFI HibernateLocation（移除 resume= 启动参数）
+- 16:54 重启启动图前出现 `Unable to resume ... continuing boot process`；来源是 initramfs `/usr/lib/systemd/systemd-hibernate-resume`，因为 cmdline 里的 `resume=UUID resume_offset` 让正常冷启动也尝试恢复（无 hibernation image）。
+- `install-hibernate.sh` 已改为**移除** loader entries 的 `resume=` 与 `resume_offset=` 参数（仍保留 swapfile / 12G / fstab / HibernateDelaySec=1800s / initramfs `resume` hook）。systemd 262 在 hibernate 时写 EFI `HibernateLocation` 变量（之前实际恢复日志有 `efivarfs: removing variable HibernateLocation-8cf2644b-…`），`systemd-hibernate-resume` 在 initramfs 自动读取该变量；无变量时安静跳过。
+- 已 sudo 重跑：备份 `/var/backups/papapad-hibernate-20261218-170031`；entry options 已无 resume 参数；`HOOKS` 仍含 resume；`HibernateDelaySec=1800s`。需下次重启 + 一次真实 hibernate 测试确认恢复仍然工作。

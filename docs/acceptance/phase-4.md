@@ -64,3 +64,11 @@
 - **GetCapabilities** 改为只声明 `body`（当前不解析 body-markup）。
 - 真机验证（dbus-monitor）：`Notify("A-Long", expire 5000) → id=1`；`Notify(replaces_id=1,"A-Replaced") → 返回 id=1`；`Notify("C-Expire", expire 700) → id=2`；`CloseNotification(1)` 捕获 `NotificationClosed 1 reason 3`；约 700ms 后捕获 `NotificationClosed 2 reason 1`。日志三次 `收到 D-Bus 通知`（id 1,1,2）。`cargo test` 27 passed、构建无 warning。
 - 仍未做/未点测：UI 的 × 与清空全部按钮发 reason 2 信号（代码已接，未实际点击验证）；actions / ActionInvoked / hints；markup；`expire_timeout=-1` 的默认超时语义。
+
+## 6. 重启后自启 / 通知接管复核（2026-12-18 11:08）
+
+- 用户开机后登录 `niri-session`，PaPaPad 由 niri `spawn-at-startup` **自动启动**：pid 952（`./target/debug/papapad`），fcitx5 pid 964；`/tmp/papapad-run.log` 显示 `通知服务已注册 org.freedesktop.Notifications`、`NiriAdapter 已连接`、`触屏手势引擎已启动 y_min=0 y_max=7200 x_min=0 x_max=9600`（重启后触屏 evdev 节点变为 `/dev/input/event31`，引擎自动发现成功）。
+- 通知接管：`gdbus GetServerInformation` 返回 `('PaPaPad','PaPaPad','0.1.0','1.2')`；`pgrep -x mako` 为空；服务名未被 mako 抢走（mako 保护已生效）。
+- **发现并修复 waybar 重叠**：niri config 第 78 行仍在 `spawn-at-startup "waybar"`，重启后 waybar 出现在 Top 层、压在 PaPaPad TopBar 上面，截图可见两条顶栏。已备份 `config.kdl.bak-papapad-waybar-1110`，把该行注释为 `// spawn-at-startup "waybar"`；`niri validate` 通过；`pkill -x waybar` 后 `niri layers` 仅剩 `awww-daemon`、`papapad-topbar`、`papapad-dock`，截图 `postboot.png` 只有一条 PaPaPad 顶栏。
+- 本次日志没有任何 `顶边拖拽` 记录，当前 layers 也没有 `papapad-center-panel`；重启后没有卡在通知中心。上一次“卡在通知中心”原因未定位（当时无法 SSH），可能与 waybar 恢复重叠/操作残留有关；继续观察。
+- 当前 `swayidle`（含 gtklock 定时锁屏）仍由 niri 自启，未改动。

@@ -13,7 +13,8 @@
 - [ ] VKBD 旋转后键盘高度适配
 - [x] 通知 D-Bus 语义第一批（2026-12-18 10:44）：replaces_id 活跃校验；expire_timeout>0 到期消失并发 reason 1；D-Bus CloseNotification reason 3；UI ×/清空全部接 reason 2 信号（代码已接，按钮未实际点击）；GetCapabilities 只声明 body。dbus-monitor 已实测替换/到期/关闭信号。
 - [ ] 通知 D-Bus 剩余：ActionInvoked/actions/hints、markup、expire_timeout=-1 默认语义、实点 UI ×/清空确认 reason 2 信号
-- [ ] 完整重启后 PaPaPad 自启并接管 `org.freedesktop.Notifications`
+- [x] 完整重启（用户开机并登录 niri-session）后 PaPaPad 自启成功、通知服务 owner 为 PaPaPad、mako 未抢名（2026-12-18 11:08）
+- [x] 重启后发现 waybar 自启重叠顶栏 → 已注释 niri config 的 waybar spawn，niri validate 通过，只保留 PaPaPad topbar/dock
 - [ ] 最终 CP3/CP4 验收文档、任务树收尾与提交同步
 
 ## 1. 样式（iPadOS 风格）

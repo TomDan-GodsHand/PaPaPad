@@ -186,6 +186,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 }
                 Some(AppCommand::ClearNotifications) => {
                     let ids = notify::clear_all(2).await;
+                    info!(count = ids.len(), "收到 ClearNotifications");
                     for id in ids {
                         let _ = events.send(AppEvent::NotificationClosed { id }).await;
                     }

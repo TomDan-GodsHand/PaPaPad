@@ -147,3 +147,8 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 第三版精调（10:00）：滑杆改 iPadOS 风格细长胶囊（trough 10px、rgba(255,255,255,.22) 底、#0a84ff 填充、24px 白圆钮带阴影）；控制磁贴/关闭按钮增加 hover（26% 白）与 active（34% 白）状态；截图已更新。
 
 第四版精调（10:01）：通知中心在“通知中心”标题下加上 iPadOS 风格日期+大时钟（`{}月{}日 周X` 小日期 + 40px 细体 `HH:MM`，随 `refresh`/Uptime 每秒刷新）；通知行左侧加 34px 半透明圆形 app 首字母徽章。`phase-3-notification-center.png` 已更新。
+
+## 11. 功能修复：清空全部点击 + 桌面模式入口（2026-12-18 10:46）
+
+- **“清空全部”点不了**：排查后移除挂在 `panel` 整个外层的 `GtkGestureDrag`；父级拖拽会抢走子控件的触摸/点击手势，导致面板内按钮收不到点击。现在关闭上滑拖拽只挂在遮罩 backdrop（仍从任意位置向上拖，不要求从底部开始）；面板内容里的关闭按钮、×、清空全部、磁贴、滑杆不再被拖拽控制器竞争。`AppCommand::ClearNotifications` 处理增加 `info!(count, "收到 ClearNotifications")` 便于复测。**修复还未点测，待用户点“清空全部”确认。**
+- **桌面模式入口**：之前只有 evdev 触屏顶部下滑，鼠标/触控板用户无法在桌面模式打开面板。`topbar.rs` 新增一个 Capture `GtkGestureDrag`：只接受 Mouse/Touchpad/Pen（Touchscreen 忽略，仍走 evdev）；从顶栏按下向下拖，按起点左右半进入通知中心/控制中心，跟手、回拖取消、松手确认（阈值与 evdev 相同：0.5% 开始跟手、1% 松手展开、回拖 ≥2% 取消）。顶栏左右半仍分别对应通知/控制。`cargo build` exit 0 无 warning、`cargo test` 27 passed。**鼠标拖动实际体验待用户确认**。

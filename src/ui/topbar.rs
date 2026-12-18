@@ -229,6 +229,85 @@ pub fn present(
     ui.start_menu.update_apps(&initial_state.apps);
     ui.center_panel.refresh(&initial_state);
 
+    // 桌面模式鼠标/触控板入口：从顶栏按住向下拖（触屏仍由 evdev 手势引擎处理）。
+    {
+        let start_x = Rc::new(Cell::new(0.0));
+        let allowed = Rc::new(Cell::new(false));
+        let max_progress = Rc::new(Cell::new(0.0f64));
+        let reversed = Rc::new(Cell::new(false));
+        let drag = gtk::GestureDrag::new();
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        {
+            let start_x = Rc::clone(&start_x);
+            let allowed = Rc::clone(&allowed);
+            let max_progress = Rc::clone(&max_progress);
+            let reversed = Rc::clone(&reversed);
+            drag.connect_drag_begin(move |gesture, x, _| {
+                let ok = gesture
+                    .device()
+                    .map(|device| {
+                        matches!(
+                            device.source(),
+                            gtk::gdk::InputSource::Mouse
+                                | gtk::gdk::InputSource::Touchpad
+                                | gtk::gdk::InputSource::Pen
+                        )
+                    })
+                    .unwrap_or(false);
+                allowed.set(ok);
+                start_x.set(x);
+                max_progress.set(0.0);
+                reversed.set(false);
+            });
+        }
+        {
+            let start_x = Rc::clone(&start_x);
+            let allowed = Rc::clone(&allowed);
+            let max_progress = Rc::clone(&max_progress);
+            let reversed = Rc::clone(&reversed);
+            let weak = Rc::downgrade(&ui);
+            drag.connect_drag_update(move |_, _offset_x, offset_y| {
+                if !allowed.get() {
+                    return;
+                }
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                if offset_y <= 0.0 && !ui.center_panel.is_top_dragging() {
+                    return;
+                }
+                let progress = (offset_y / monitor_height()).clamp(0.0, 1.0);
+                if progress > max_progress.get() {
+                    max_progress.set(progress);
+                    reversed.set(false);
+                } else if max_progress.get() - progress >= 0.02 {
+                    reversed.set(true);
+                }
+                let left = start_x.get() < f64::from(ui.window.width()) / 2.0;
+                ui.center_panel.begin_top_drag(progress, left);
+            });
+        }
+        {
+            let start_x = Rc::clone(&start_x);
+            let allowed = Rc::clone(&allowed);
+            let reversed = Rc::clone(&reversed);
+            let weak = Rc::downgrade(&ui);
+            drag.connect_drag_end(move |_, _offset_x, offset_y| {
+                if !allowed.get() {
+                    return;
+                }
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                let progress = (offset_y / monitor_height()).clamp(0.0, 1.0);
+                let left = start_x.get() < f64::from(ui.window.width()) / 2.0;
+                let open = !reversed.get() && progress >= 0.01;
+                ui.center_panel.end_top_drag(open, left);
+            });
+        }
+        ui.root.add_controller(drag);
+    }
+
     // 面板入口改为纯手势：evdev 手势引擎从屏幕顶边左半/右半向下滑 → TopEdgeSwipe。
     // 顶栏按钮不再响应点击（iPadOS/Android 的形式：顶部边缘下拉，而不是点状态栏）。
 
@@ -696,6 +775,15 @@ fn clock_text() -> String {
         now.hour(),
         now.minute()
     )
+}
+
+fn monitor_height() -> f64 {
+    gtk::gdk::Display::default()
+        .and_then(|display| display.monitors().item(0))
+        .and_downcast::<gtk::gdk::Monitor>()
+        .map(|monitor| f64::from(monitor.geometry().height()))
+        .filter(|height| *height > 0.0)
+        .unwrap_or(1042.0)
 }
 
 #[cfg(test)]

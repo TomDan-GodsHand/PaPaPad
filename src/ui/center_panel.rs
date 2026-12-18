@@ -457,21 +457,6 @@ impl CenterPanelUi {
         });
         backdrop.add_controller(backdrop_drag);
 
-        let panel_drag = gtk::GestureDrag::new();
-        let p = Rc::clone(&ui);
-        panel_drag.connect_drag_begin(move |_, _, _| {
-            p.begin_close_drag();
-        });
-        let p = Rc::clone(&ui);
-        panel_drag.connect_drag_update(move |_, offset_x, offset_y| {
-            p.handle_drag_update(offset_x, offset_y);
-        });
-        let p = Rc::clone(&ui);
-        panel_drag.connect_drag_end(move |_, offset_x, offset_y| {
-            p.handle_drag_end(offset_x, offset_y);
-        });
-        panel.add_controller(panel_drag);
-
         let weak = Rc::downgrade(&ui);
         close_button.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
@@ -576,6 +561,10 @@ impl CenterPanelUi {
         } else {
             self.animate_to(0.0, true);
         }
+    }
+
+    pub fn is_top_dragging(&self) -> bool {
+        self.top_dragging.get()
     }
 
     fn begin_close_drag(&self) {

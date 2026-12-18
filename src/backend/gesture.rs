@@ -15,8 +15,12 @@ use tracing::{info, warn};
 
 use crate::protocol::AppEvent;
 
-/// 顶边下拉松手时至少达到屏幕高度 4% 就快速展开面板（约 42px / 1042px）。
-const TOP_DRAG_OPEN_THRESHOLD: f64 = 0.04;
+/// 顶边下拉移动超过 0.5% 屏高就开始跟手露出（约 5px / 1042px）。
+const TOP_DRAG_START_THRESHOLD: f64 = 0.005;
+/// 松手时只要还在下拉位置（≥1% 屏高，约 10px）且中途没有回拖超过 2% 屏高 → 快速展开。
+const TOP_DRAG_OPEN_THRESHOLD: f64 = 0.01;
+/// 下拉过程中从最高点往回（上）拖超过 2% 屏高 → 视为拖回取消，松手不打开；再创新高才重新武装。
+const TOP_DRAG_REVERSED_DROP: f64 = 0.02;
 
 pub fn spawn(events: Sender<AppEvent>) {
     let _ = std::thread::Builder::new()
@@ -50,6 +54,7 @@ struct TopDrag {
     start_y: i32,
     last_progress: f64,
     max_progress: f64,
+    reversed: bool,
 }
 
 fn find_touchscreen() -> Result<Device, String> {
@@ -218,10 +223,11 @@ fn evaluate(
         edge.origin = None;
         edge.top_origin = None;
         if let Some(drag) = edge.top_drag.take() {
-            let open = drag.last_progress >= TOP_DRAG_OPEN_THRESHOLD;
+            let open = !drag.reversed && drag.last_progress >= TOP_DRAG_OPEN_THRESHOLD;
             info!(
                 open,
                 left = drag.left,
+                reversed = drag.reversed,
                 last_progress = drag.last_progress,
                 max_progress = drag.max_progress,
                 "顶边拖拽松手"
@@ -236,7 +242,12 @@ fn evaluate(
         if let Some(mut drag) = edge.top_drag.take() {
             let progress = ((f64::from(y) - f64::from(drag.start_y)) / y_range).clamp(0.0, 1.0);
             drag.last_progress = progress;
-            drag.max_progress = drag.max_progress.max(progress);
+            if progress > drag.max_progress {
+                drag.max_progress = progress;
+                drag.reversed = false;
+            } else if drag.max_progress - progress >= TOP_DRAG_REVERSED_DROP {
+                drag.reversed = true;
+            }
             let _ = events.try_send(AppEvent::TopEdgeDrag {
                 progress,
                 left: drag.left,
@@ -246,7 +257,7 @@ fn evaluate(
             edge.top_origin = None;
         } else if let Some((start_x, start_y, start_time)) = edge.top_origin {
             let dy = f64::from(y) - f64::from(start_y);
-            if dy > y_range * 0.012 {
+            if dy > y_range * TOP_DRAG_START_THRESHOLD {
                 let left = f64::from(start_x) < x_mid;
                 let progress = (dy / y_range).clamp(0.0, 1.0);
                 info!(left, progress, "顶边拖拽开始 → TopEdgeDrag");
@@ -256,6 +267,7 @@ fn evaluate(
                     start_y,
                     last_progress: progress,
                     max_progress: progress,
+                    reversed: false,
                 });
                 edge.top_origin = None;
                 edge.origin = None;
@@ -422,6 +434,39 @@ mod tests {
             Ok(AppEvent::TopEdgeDragEnd {
                 open: false,
                 left: false
+            })
+        ));
+    }
+
+    #[test]
+    fn top_edge_drag_back_above_threshold_still_cancels() {
+        let (tx, rx) = async_channel::unbounded();
+        let mut pinch = Pinch::default();
+        let mut edge = EdgeSwipe {
+            origin: None,
+            top_origin: None,
+            top_drag: None,
+        };
+        let mut slots = HashMap::new();
+        slots.insert(0, (1000, 200));
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        slots.insert(0, (1000, 1300));
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::TopEdgeDrag { progress, left: true }) if progress > 0.1
+        ));
+        // 回拖到 900：剩余 progress 仍 >1% 阈值，但比最高点回落 >2% → 必须取消打开。
+        slots.insert(0, (1000, 900));
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        let _ = rx.try_recv();
+        slots.clear();
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::TopEdgeDragEnd {
+                open: false,
+                left: true
             })
         ));
     }

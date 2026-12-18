@@ -124,3 +124,16 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 - **CenterPanelUi 跟手**：新增 `begin_top_drag`/`end_top_drag`/`apply_reveal_fraction`。`apply_reveal_fraction` 通过 `window.set_margin(Edge::Bottom, h*(1−fraction))` 改变 layer surface 可见高度（底部边缘跟手）；首次 drag 事件时 present 并选择左/右页，后续事件实时更新。松手 `animate_to(1.0,false)` 或 `animate_to(0.0,true)`：9 步×16ms quadratic ease-out ≈144ms；归零后隐藏并把 open 置 false。面板已打开时忽略新的顶边 drag。
 - **面板内上滑关闭（跟手）**：原来 `GtkGestureSwipe` 换为 `GtkGestureDrag`，挂在 backdrop 与 panel 上（默认 bubble；子控件按钮/滑块自行 claim 的拖动仍优先）。向上拖动时 `fraction=(h + offset_y)/h`，surface 底边跟手上移；`drag_end` 时如果 `fraction <= 0.90`（上拖超过约 10% 屏高）→ animate 关闭，否则 animate 回全开。↑ 拖到一半又 ↓ 拖回来，offset_y 回到 0 → 松手确认仍全开。水平拖 >80 仍切页（左滑 NOTIF→CTRL，右滑 CTRL→NOTIF）。**轻点遮罩不关闭（按用户要求已移除 backdrop 的 GestureClick；小幅轻点 drag_end 只恢复全开）**；关闭按钮/Esc 保留。
 - **验证**：构建 exit 0 无 warning；`cargo test` **26 passed**（新增 `top_edge_drag_reports_progress_and_release`、`top_edge_drag_back_cancels_open`）。用临时 `PAPAPAD_SHOW_CENTER=control PAPAPAD_CENTER_FRACTION=0.45` 截图 `p3-center-partial-test.png`：确认 layer surface 只露出顶部 45%、面板被裁切、下方是桌面，证明动态改变 bottom margin 的跟手基础可行。真实触屏跟手/拖回/松手动画尚待用户实测。
+
+## 9. 跟手 bug 修复 + 控制中心靠右 / 通知中心去背景框（2026-12-18 09:33）
+
+用户反馈：跟手有效果但“不是很跟手，好像有 bug”；控制面板要靠右；通知中心居中即可但不要外层背景框。
+
+从用户实测日志（01:29:40–01:31:12）看到关键案例：顶边下拉 `max_progress=0.571` 后回拖到 `last_progress=0.236` 松手，旧逻辑仅按最后 progress ≥4% 仍判 open=true；另一笔短拖 `last_progress=0.0315` 却因 <4% 判关闭。据此修正：
+
+- **开手势的阈值/回拖判定**：起手跟手阈值 1.2%→**0.5%**（≈5px），松手打开阈值 4%→**1%**（≈10px）。`TopDrag` 记录 `max_progress` 与 `reversed`：progress 从最高点回落 ≥2% 屏高即 `reversed=true`（回拖取消，松手不打开；哪怕剩余 progress 仍 >1%）；只有继续下拉创出新高才清除 reversed。日志增加 `reversed=…`。
+- **关手势的回拖 bug**：旧 `handle_drag_update` 只在 `offset_y < -4` 时更新，上拖一段后往回（下）拖时窗口不恢复——已改为只要竖向占优就按当前 `offset_y` 实时 `apply_reveal_fraction`（往下回到 0 时恢复全屏）。`begin_close_drag` 会在按下时取消仍在跑的过渡。新增 `close_drag_min_fraction` / `close_drag_reversed`：上拖后往下回拖 ≥2.5% 屏高即取消关闭；松手时 `!reversed && fraction<=0.90` 才关闭。
+- **布局**：`CenterPanelUi` 保存外层 `panel`，`switch_page` 动态切换：
+  - 控制中心：`halign=End`，`margin_end=36` → 靠右；保留卡片背景；截图 `phase-3-control-center.png` 已更新。
+  - 通知中心：`halign=Center`；加 `.center-panel-notifications`，外层背景/边框/阴影全移除（不要背景框）；通知标题/摘要改白色、正文次要文字 78% 白、通知行半透明浅色以在暗遮罩上保持可读（仍保留每条通知卡片）；截图 `phase-3-notification-center.png` 已更新（含一条 `notify-send` 测试通知）。
+- **验证**：`cargo build` exit 0 无 warning；`cargo test` **27 passed**（新增回拖超过阈值仍取消的测试）。真实触屏的跟手/回拖/弹回尚待用户复测。

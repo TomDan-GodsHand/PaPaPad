@@ -40,6 +40,7 @@ impl CenterPage {
 
 pub struct CenterPanelUi {
     window: gtk::ApplicationWindow,
+    panel: gtk::Box,
     stack: gtk::Stack,
     title_label: gtk::Label,
     notifications_title: gtk::Label,
@@ -51,6 +52,8 @@ pub struct CenterPanelUi {
     top_dragging: Cell<bool>,
     reveal_generation: Cell<u64>,
     reveal_fraction: Cell<f64>,
+    close_drag_min_fraction: Cell<f64>,
+    close_drag_reversed: Cell<bool>,
     page: Cell<CenterPage>,
 
     volume_scale: gtk::Scale,
@@ -267,6 +270,7 @@ impl CenterPanelUi {
 
         let ui = Rc::new(Self {
             window,
+            panel: panel.clone(),
             stack,
             title_label,
             notifications_title,
@@ -278,6 +282,8 @@ impl CenterPanelUi {
             top_dragging: Cell::new(false),
             reveal_generation: Cell::new(0),
             reveal_fraction: Cell::new(1.0),
+            close_drag_min_fraction: Cell::new(1.0),
+            close_drag_reversed: Cell::new(false),
             page: Cell::new(CenterPage::Notifications),
             volume_scale,
             volume_label,
@@ -415,6 +421,10 @@ impl CenterPanelUi {
         // 遮罩/面板拖拽：上滑跟手关闭；水平滑动切页；轻点遮罩不关闭。
         let backdrop_drag = gtk::GestureDrag::new();
         let p = Rc::clone(&ui);
+        backdrop_drag.connect_drag_begin(move |_, _, _| {
+            p.begin_close_drag();
+        });
+        let p = Rc::clone(&ui);
         backdrop_drag.connect_drag_update(move |_, offset_x, offset_y| {
             p.handle_drag_update(offset_x, offset_y);
         });
@@ -425,6 +435,10 @@ impl CenterPanelUi {
         backdrop.add_controller(backdrop_drag);
 
         let panel_drag = gtk::GestureDrag::new();
+        let p = Rc::clone(&ui);
+        panel_drag.connect_drag_begin(move |_, _, _| {
+            p.begin_close_drag();
+        });
         let p = Rc::clone(&ui);
         panel_drag.connect_drag_update(move |_, offset_x, offset_y| {
             p.handle_drag_update(offset_x, offset_y);
@@ -538,14 +552,30 @@ impl CenterPanelUi {
         }
     }
 
-    /// 面板内向上拖拽：surface 底边跟手上移（从全屏高度缩短）。
+    fn begin_close_drag(&self) {
+        // 取消可能还在跑的展开/收回过渡，从当前 reveal 值开始跟手。
+        self.reveal_generation.set(self.reveal_generation.get() + 1);
+        self.close_drag_min_fraction.set(self.reveal_fraction.get());
+        self.close_drag_reversed.set(false);
+    }
+
+    /// 面板内向上拖拽：surface 底边跟手上移；往回（下）拖也实时恢复。
     fn handle_drag_update(&self, offset_x: f64, offset_y: f64) {
         if !self.open.get() || self.top_dragging.get() {
             return;
         }
-        if offset_y < -4.0 && offset_y.abs() > offset_x.abs() {
+        if offset_y.abs() > offset_x.abs() && offset_y.abs() > 1.0 {
             let height = self.monitor_height();
             let fraction = ((height + offset_y) / height).clamp(0.0, 1.0);
+            let min = self.close_drag_min_fraction.get();
+            if fraction < min {
+                // 新的更靠上的位置：还在继续上拖。
+                self.close_drag_min_fraction.set(fraction);
+                self.close_drag_reversed.set(false);
+            } else if fraction - min >= 0.025 {
+                // 上拖一段后又往（下）拖回超过 2.5% 屏高 → 视为拖回取消关闭。
+                self.close_drag_reversed.set(true);
+            }
             self.apply_reveal_fraction(fraction);
         }
     }
@@ -560,9 +590,9 @@ impl CenterPanelUi {
             self.animate_to(1.0, false);
             return;
         }
-        if offset_y.abs() >= offset_x.abs() && offset_y < -4.0 {
+        if offset_y.abs() >= offset_x.abs() && offset_y < 0.0 {
             let fraction = ((height + offset_y) / height).clamp(0.0, 1.0);
-            if fraction <= 0.90 {
+            if !self.close_drag_reversed.get() && fraction <= 0.90 {
                 self.animate_to(0.0, true);
             } else {
                 self.animate_to(1.0, false);
@@ -624,6 +654,20 @@ impl CenterPanelUi {
         self.page.set(page);
         self.stack.set_visible_child_name(page.stack_name());
         self.title_label.set_text(page.title());
+        self.panel.remove_css_class("center-panel-notifications");
+        self.panel.remove_css_class("center-panel-control");
+        match page {
+            CenterPage::Notifications => {
+                self.panel.add_css_class("center-panel-notifications");
+                self.panel.set_halign(gtk::Align::Center);
+                self.panel.set_margin_end(0);
+            }
+            CenterPage::Control => {
+                self.panel.add_css_class("center-panel-control");
+                self.panel.set_halign(gtk::Align::End);
+                self.panel.set_margin_end(36);
+            }
+        }
     }
 
     pub fn refresh(&self, state: &AppState) {

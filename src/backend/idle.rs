@@ -106,7 +106,15 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
         let idle = last_activity.elapsed();
         if idle >= lock_after && !lock_triggered {
             info!(idle_secs = idle.as_secs(), "空闲超时 → 启动自研锁屏");
-            let _ = spawn_lock();
+            match spawn_lock() {
+                Ok(mut child) => {
+                    info!(pid = child.id(), "自研 idle 已启动锁屏进程");
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                }
+                Err(_) => {}
+            }
             lock_triggered = true;
         }
         if idle >= off_after && !monitors_off {
@@ -162,23 +170,34 @@ fn set_monitors_power(on: bool) {
 }
 
 fn spawn_lock() -> Result<Child, String> {
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut command = Command::new(exe);
-    command.arg("--lock").stdin(Stdio::null());
-    match File::create("/tmp/papapad-lock.log") {
-        Ok(file) => match file.try_clone() {
-            Ok(stderr) => {
-                command.stdout(Stdio::from(file));
-                command.stderr(Stdio::from(stderr));
-            }
+    // 优先走仓库启动脚本：即使当前进程的旧二进制已被重新编译覆盖（current_exe 路径
+    // 可能变成 ENOENT），脚本仍能启动新二进制；脚本自带日志重定向。
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scripts")
+        .join("papapad-lock.sh");
+    let mut command = if script.is_file() {
+        Command::new(script)
+    } else {
+        let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+        let mut command = Command::new(exe);
+        command.arg("--lock");
+        match File::create("/tmp/papapad-lock.log") {
+            Ok(file) => match file.try_clone() {
+                Ok(stderr) => {
+                    command.stdout(Stdio::from(file));
+                    command.stderr(Stdio::from(stderr));
+                }
+                Err(_) => {
+                    command.stdout(Stdio::null()).stderr(Stdio::null());
+                }
+            },
             Err(_) => {
                 command.stdout(Stdio::null()).stderr(Stdio::null());
             }
-        },
-        Err(_) => {
-            command.stdout(Stdio::null()).stderr(Stdio::null());
         }
-    }
+        command
+    };
+    command.stdin(Stdio::null());
     let child = command.spawn().map_err(|error| {
         let message = format!("启动锁屏失败：{error}");
         warn!(%message);

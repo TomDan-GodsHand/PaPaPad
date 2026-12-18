@@ -4,7 +4,7 @@
 
 ## 已完成 / 进行中
 - [x] **锁屏**（替换 gtklock）：`papapad --lock`，GTK4 + ext-session-lock + PAM；真机解锁成功；`docs/acceptance/lock-screen.md`
-- [~] **idle 监视**（替换 swayidle）：`src/backend/idle.rs`；evdev 活动计时、300s 锁屏、480s 关显示器、logind PrepareForSleep 前锁屏；niri 已注释 swayidle 自启；**代码已完成、启动日志已验证**（`自研 idle 监视已启动 count=39 ...`、`已订阅 logind PrepareForSleep`），实际 300s/480s 超时与 suspend 真机触发待测。`docs/acceptance/idle.md`
+- [~] **idle 监视**（替换 swayidle）：`src/backend/idle.rs`；evdev 活动计时、300s 锁屏、480s 关显示器、logind PrepareForSleep 前锁屏；niri 已注释 swayidle 自启。12:06 修复了“300s 触发时旧二进制被重建、current_exe ENOENT 导致锁屏启动失败”的问题：优先执行 `scripts/papapad-lock.sh`；480s 关机已实测成功。**待下一次空闲 300s 确认锁屏成功、输入活动重置确认。** 详见 `docs/acceptance/idle.md`。
 - [~] **设置应用**（独立进程）：`papapad --settings`；简单 GTK 表单（外观/模式、顶栏、Dock、VKBD、空闲与锁屏、壁纸）；写真实 config.toml；控制 socket `$XDG_RUNTIME_DIR/papapad-control.sock`；保存后 `reload-config` 即时应用主题/模式，其余重启生效。已真机打开并截图 `settings1.png`；保存/即时生效的点击流程待用户/下一步验证。`docs/acceptance/settings-app.md`
 
 ## 接下来（顺序）

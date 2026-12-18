@@ -279,27 +279,37 @@ async fn run_system_command(program: &str, args: &[&str]) -> Result<(), String> 
 }
 
 fn spawn_lock_process() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|error| format!("获取程序路径失败：{error}"))?;
-    let mut command = tokio::process::Command::new(exe);
-    command.arg("--lock").stdin(process::Stdio::null());
-    match std::fs::File::create("/tmp/papapad-lock.log") {
-        Ok(file) => match file.try_clone() {
-            Ok(err_file) => {
-                command.stdout(process::Stdio::from(file));
-                command.stderr(process::Stdio::from(err_file));
-            }
+    // 优先走仓库启动脚本：即使当前二进制已被重新编译覆盖，脚本仍能启动新二进制。
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scripts")
+        .join("papapad-lock.sh");
+    let mut command = if script.is_file() {
+        tokio::process::Command::new(script)
+    } else {
+        let exe = std::env::current_exe().map_err(|error| format!("获取程序路径失败：{error}"))?;
+        let mut command = tokio::process::Command::new(exe);
+        command.arg("--lock");
+        match std::fs::File::create("/tmp/papapad-lock.log") {
+            Ok(file) => match file.try_clone() {
+                Ok(err_file) => {
+                    command.stdout(process::Stdio::from(file));
+                    command.stderr(process::Stdio::from(err_file));
+                }
+                Err(_) => {
+                    command
+                        .stdout(process::Stdio::null())
+                        .stderr(process::Stdio::null());
+                }
+            },
             Err(_) => {
                 command
                     .stdout(process::Stdio::null())
                     .stderr(process::Stdio::null());
             }
-        },
-        Err(_) => {
-            command
-                .stdout(process::Stdio::null())
-                .stderr(process::Stdio::null());
         }
-    }
+        command
+    };
+    command.stdin(process::Stdio::null());
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动锁屏进程失败：{error}"))?;

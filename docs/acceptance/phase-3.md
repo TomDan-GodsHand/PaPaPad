@@ -145,3 +145,5 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 第二版精调（09:58）：控制中心磁贴全部加 Adwaita symbolic 图标（18px 白）：静音/旋转锁/模式/勿扰/Wi-Fi/蓝牙/电源/VKBD/主题 + 锁屏/休眠/重启/关机；`set_tile_text` 保留图标只更新文字。横向拖拽切页由直接切换改为 GtkStack `SlideLeft`（通知→控制）/ `SlideRight`（控制→通知），180ms；普通打开/切换仍 Crossfade 160ms。`cargo build` 无 warning、27 tests passed；`phase-3-control-center.png` 已更新。
 
 第三版精调（10:00）：滑杆改 iPadOS 风格细长胶囊（trough 10px、rgba(255,255,255,.22) 底、#0a84ff 填充、24px 白圆钮带阴影）；控制磁贴/关闭按钮增加 hover（26% 白）与 active（34% 白）状态；截图已更新。
+
+第四版精调（10:01）：通知中心在“通知中心”标题下加上 iPadOS 风格日期+大时钟（`{}月{}日 周X` 小日期 + 40px 细体 `HH:MM`，随 `refresh`/Uptime 每秒刷新）；通知行左侧加 34px 半透明圆形 app 首字母徽章。`phase-3-notification-center.png` 已更新。

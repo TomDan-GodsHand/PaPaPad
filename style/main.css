@@ -428,6 +428,29 @@ window.papapad-surface {
   color: @papapad_text_dark;
 }
 
+.center-clock {
+  font-size: 40px;
+  font-weight: 300;
+  color: #ffffff;
+}
+
+.center-date {
+  font-size: 14px;
+  font-weight: bold;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.center-notification-icon {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: bold;
+}
+
 .center-empty-title {
   font-size: 16px;
   font-weight: bold;

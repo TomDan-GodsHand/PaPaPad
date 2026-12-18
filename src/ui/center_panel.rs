@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+use chrono::Datelike;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -44,6 +45,8 @@ pub struct CenterPanelUi {
     backdrop: gtk::Box,
     stack: gtk::Stack,
     title_label: gtk::Label,
+    notifications_clock: gtk::Label,
+    notifications_date: gtk::Label,
     notifications_title: gtk::Label,
     notifications_hint: gtk::Label,
     notifications_list: gtk::Box,
@@ -144,6 +147,18 @@ impl CenterPanelUi {
         // ── 通知中心页（原生通知服务接入后显示历史） ───────────────────────
         let notifications_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
         notifications_page.add_css_class("center-page");
+        let notifications_clock = gtk::Label::new(Some("--:--"));
+        notifications_clock.add_css_class("center-clock");
+        notifications_clock.set_xalign(0.0);
+        let notifications_date = gtk::Label::new(Some(""));
+        notifications_date.add_css_class("center-date");
+        notifications_date.set_xalign(0.0);
+        let notifications_clock_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        notifications_clock_box.set_margin_top(4);
+        notifications_clock_box.set_margin_bottom(6);
+        notifications_clock_box.append(&notifications_date);
+        notifications_clock_box.append(&notifications_clock);
+        notifications_page.append(&notifications_clock_box);
         let notifications_title = gtk::Label::new(Some("暂无通知"));
         notifications_title.add_css_class("center-empty-title");
         notifications_title.set_xalign(0.0);
@@ -279,6 +294,8 @@ impl CenterPanelUi {
             backdrop: backdrop.clone(),
             stack,
             title_label,
+            notifications_clock,
+            notifications_date,
             notifications_title,
             notifications_hint,
             notifications_list,
@@ -702,6 +719,14 @@ impl CenterPanelUi {
     }
 
     pub fn refresh(&self, state: &AppState) {
+        let now = chrono::Local::now();
+        let weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+            [now.weekday().num_days_from_monday() as usize];
+        self.notifications_date
+            .set_text(&format!("{}月{}日 {weekday}", now.month(), now.day()));
+        self.notifications_clock
+            .set_text(&now.format("%H:%M").to_string());
+
         let volume = f64::from(state.audio.volume_pct);
         if (self.volume_scale.value() - volume).abs() > 0.5 {
             self.updating_volume.set(true);
@@ -838,6 +863,17 @@ impl CenterPanelUi {
         for notification in notifications {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.add_css_class("center-notification-row");
+            let badge = gtk::Label::new(Some(
+                &notification
+                    .app_name
+                    .chars()
+                    .next()
+                    .unwrap_or('•')
+                    .to_string(),
+            ));
+            badge.add_css_class("center-notification-icon");
+            badge.set_valign(gtk::Align::Start);
+            badge.set_halign(gtk::Align::Center);
             let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
             texts.set_hexpand(true);
             let summary = gtk::Label::new(Some(&notification.summary));
@@ -864,6 +900,7 @@ impl CenterPanelUi {
             if !body_text.is_empty() {
                 texts.append(&body);
             }
+            row.append(&badge);
             row.append(&texts);
             let close = gtk::Button::with_label("×");
             close.add_css_class("center-notification-close");

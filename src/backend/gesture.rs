@@ -147,8 +147,9 @@ fn evaluate(
     let count = points.len();
     let now = Instant::now();
 
-    // ── 五指向内捏合 ──────────────────────────────────────────────
-    if count >= 5 {
+    // ── 四指或五指向内捏合 ────────────────────────────────────────
+    // Surface 触屏上 5 指常被固件/手掌抑制吃掉一两个触点；4 指也能可靠触发 Overview。
+    if count >= 4 {
         let cx = points.iter().map(|p| p.0).sum::<f64>() / count as f64;
         let cy = points.iter().map(|p| p.1).sum::<f64>() / count as f64;
         let spread = points
@@ -161,16 +162,19 @@ fn evaluate(
             pinch.start = Some(now);
             pinch.initial_spread = spread;
             pinch.triggered = false;
+            info!(count, spread, "检测到多指捏合候选开始");
         } else if !pinch.triggered {
             if let Some(start) = pinch.start {
-                if now.duration_since(start) < Duration::from_millis(1500)
+                if now.duration_since(start) < Duration::from_millis(2500)
                     && pinch.initial_spread > 30.0
-                    && spread < pinch.initial_spread * 0.72
+                    && spread < pinch.initial_spread * 0.80
                 {
                     pinch.triggered = true;
                     info!(
+                        count,
                         initial_spread = pinch.initial_spread,
-                        spread, "检测到五指向内捏合 → ToggleOverview"
+                        spread,
+                        "检测到多指向内捏合 → ToggleOverview"
                     );
                     let _ = events.try_send(AppEvent::FiveFingerPinch);
                 }
@@ -246,5 +250,23 @@ mod tests {
         slots.insert(0, (1000, 6000));
         evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::DockEdgeSwipe)));
+    }
+
+    #[test]
+    fn four_finger_inward_pinch_triggers() {
+        let (tx, rx) = async_channel::unbounded();
+        let mut pinch = Pinch::default();
+        let mut edge = EdgeSwipe { origin: None };
+        let mut slots = HashMap::new();
+        let initial = [(-200, 0), (200, 0), (0, -200), (0, 200)];
+        for (slot, point) in initial.iter().enumerate() {
+            slots.insert(slot as i32, *point);
+        }
+        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        for (slot, (x, y)) in initial.iter().enumerate() {
+            slots.insert(slot as i32, (x * 7 / 10, y * 7 / 10));
+        }
+        evaluate(&slots, 0, 7200, 7200.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::FiveFingerPinch)));
     }
 }

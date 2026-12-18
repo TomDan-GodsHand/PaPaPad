@@ -45,7 +45,10 @@ impl StartMenuUi {
                 window.set_anchor(edge, true);
             }
             window.set_exclusive_zone(-1);
-            window.set_keyboard_mode(KeyboardMode::OnDemand);
+            // 搜索框要给 wvkbd 打字时必须持有键盘焦点：niri 26.04 中触摸另一个
+            // 非 OnDemand 的 layer surface（wvkbd）会清掉本层 OnDemand 焦点，
+            // 导致 fcitx FocusOut、VKBD 自动隐藏。因此打开期间使用 Exclusive。
+            window.set_keyboard_mode(KeyboardMode::Exclusive);
         }
 
         let root = gtk::Overlay::new();
@@ -152,7 +155,7 @@ impl StartMenuUi {
         } else {
             self.open.set(true);
             resize_to_monitor(&self.window);
-            self.window.set_keyboard_mode(KeyboardMode::OnDemand);
+            self.window.set_keyboard_mode(KeyboardMode::Exclusive);
             self.window.present();
             self.search.grab_focus();
             self.rebuild();

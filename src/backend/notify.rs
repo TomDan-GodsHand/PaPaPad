@@ -71,6 +71,9 @@ impl Notifications {
 
 pub fn spawn(events: Sender<AppEvent>) {
     tokio::spawn(async move {
+        // mako 的 D-Bus activation 可能在 PaPaPad 启动/重启的空档被触发并抢走名称；
+        // 既然已用 PaPaPad 的通知服务替代 mako，启动和重试前都清掉遗留 mako。
+        stop_legacy_mako().await;
         loop {
             match register_service(events.clone()).await {
                 Ok(_connection) => {
@@ -80,11 +83,22 @@ pub fn spawn(events: Sender<AppEvent>) {
                 }
                 Err(error) => {
                     warn!(%error, "注册 org.freedesktop.Notifications 失败，2 秒后重试");
+                    stop_legacy_mako().await;
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             }
         }
     });
+}
+
+async fn stop_legacy_mako() {
+    let _ = tokio::process::Command::new("pkill")
+        .arg("-x")
+        .arg("mako")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await;
 }
 
 async fn register_service(events: Sender<AppEvent>) -> Result<zbus::Connection, String> {

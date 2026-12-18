@@ -44,3 +44,7 @@
 - 新增 `src/ui/rotation_fade.rs`：一个全屏 overlay 黑幕窗口（namespace `papapad-rotation-fade`，默认不 present，keyboard None，exclusive zone -1）。`TopBarUi` 在 `OrientationChanged` 且方向真的变化时调用 `play()`：全屏黑色不透明度从 0.92 按 16ms 一帧在约 320ms 内淡出到 0，然后隐藏 surface。
 - 这是输出 transform 切换后的**淡入淡出过渡**，不是真正的旋转位移动画。
 - 已构建，`cargo test` 23 passed；尚未用物理旋转确认视觉效果。控制中心也新增了「主题：跟随系统/亮色/暗色」循环磁贴（`ThemeChanged` → 重新套用 `.theme-light/.theme-dark` 到 TopBar/Dock/StartMenu/CenterPanel），已构建、截图展示了按钮，未实际点击验证。
+
+## 4. mako D-Bus activation 抢名修复（2026-12-18 上午）
+
+实测 PaPaPad 重启的空档里若有通知请求 `org.freedesktop.Notifications`，D-Bus activation 会再次拉起 mako 并占住 well-known name；PaPaPad 的注册重试因此永远失败。现 `backend/notify.rs` 在启动和每次注册重试前执行 `pkill -x mako`（无进程时忽略）。重启后确认日志 `通知服务已注册 org.freedesktop.Notifications`、owner 查询返回 PaPaPad、`mako=0`。

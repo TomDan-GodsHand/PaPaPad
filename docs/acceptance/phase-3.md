@@ -100,3 +100,17 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 - `vkbd.rs` 新增 `VkbdCommand::Toggle` 与控制中心「VKBD 切换」按钮；Tablet 下点击将在当前可见状态上取反，并保持到下一次焦点变化/双态变化；Desktop 点击只记日志不启动。未点击真机验证。
 - **遗留进程清理**：启动 wvkbd 时把 pid 写入 `$XDG_RUNTIME_DIR/papapad-wvkbd.pid`；离开 Tablet/子进程退出/正常退出时删除 pidfile；VkbdBridge 启动时读 pidfile，若 `/proc/<pid>/comm` 含 `wvkbd` 则发 SIGTERM 并删除。
 - 真机验证：ForceTablet 下启动 `focus_test` 使 wvkbd 显示（pid 25548，pidfile 存在）→ `kill -9` 强杀 PaPaPad → wvkbd 仍存活、pidfile 仍在；删除 ForceTablet 配置后用 niri spawn 重新启动 PaPaPad（Desktop）→ 日志 `已清理上次遗留的 wvkbd-mobintl 进程 pid=25548`、`wvkbd procs now: 0`，自动恢复 Auto/Desktop。
+
+## 7. 2026-12-18 上午用户真机反馈后的修正
+
+### 7.1 VKBD 一碰就消失 / 打不了字
+
+日志（00:59:51–01:00:04）显示每 0.8–1.3 秒交替：`fcitx 输入框焦点变化 focused=false/true` → `wvkbd-mobintl 信号已发送 visible=false/true`。根因是开始菜单搜索框所在 layer surface 用 `KeyboardMode::OnDemand`：niri 26.04 在触摸另一个不是 OnDemand 的 layer surface（wvkbd，keyboard_interactivity None）时会清掉该 OnDemand layer 的键盘焦点 → fcitx5 收到 FocusOut → VkbdBridge 自动发 SIGUSR1 隐藏；再点输入框才恢复。
+
+修复：StartMenu 打开期间使用 `KeyboardMode::Exclusive`（关闭回 None）。已重启构建，`niri msg --json layers` 确认 `papapad-start-menu` 的 `keyboard_interactivity: Exclusive`。**待用户重新在开始菜单搜索框 + VKBD 打字（含中文）验证。**
+
+### 7.2 五指向内捏合只成功一次
+
+用户反馈多次仅成功一次。日志：底边内滑两次均成功（`检测到底边向内滑动 → DockEdgeSwipe`）；01:00:06 唯一一次五指向内捏合记录 `initial_spread=2637.8 → spread=1885.4`（比值 0.714，仅刚好过旧阈值 0.72）。判断：不是触屏无事件，而是 5 指同时识别苛刻 + 阈值太紧；Surface/iptsd 在五指开始时可能丢一两个触点。
+
+调整为接受 **4 指或 5 指** 捏合，时间窗 2.5s，平均离散度缩到初始 **80%** 即触发；候选开始时记日志 `检测到多指捏合候选开始 count=… spread=…`。新增四指合成测试，`cargo test` **24 passed**。请用户用 4 指（或 5 指）再试；若日志有 candidate 但未触发，可再调阈值。

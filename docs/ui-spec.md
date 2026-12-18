@@ -187,6 +187,8 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 
 > **[2026-12-18 面板入口修订]** 通知中心/控制中心**不通过点击 TopBar 调用**（iPadOS/Android 形式）：从屏幕顶部边缘左半单指向下滑 → 通知中心，右半下滑 → 控制中心；面板内左右滑互切。TopBar 时钟/状态簇只作展示（原点击打开回调已移除）。触发由 evdev 顶部 6% 起手、800ms 内下移 10% 的滑动手势实现。
 
+> **[2026-12-18 跟手拖拽修订]** 顶边下拉为**连续跟手**：手指移动时面板/遮罩从顶部按 progress 露出（layer-shell bottom margin 实时调整），松手才确认；拖回起点松手不打开；松手时 ≥4% 屏高则约 144ms 展开，否则收回。打开状态下从面板/遮罩**任意位置向上拖**即跟手上移（不要求底部起点）；上拖 >10% 屏高松手才关闭，否则弹回全开；中途向下拖回则不关闭。
+
 ![四边 Dock 变体、手势热区与模态框设计稿](mockups/05-dock-variants-and-gestures.svg)
 
 #### 1. `SmartDockSurface` 横纵自适应规则

@@ -115,3 +115,12 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 用户反馈多次仅成功一次。日志：底边内滑两次均成功（`检测到底边向内滑动 → DockEdgeSwipe`）；01:00:06 唯一一次五指向内捏合记录 `initial_spread=2637.8 → spread=1885.4`（比值 0.714，仅刚好过旧阈值 0.72）。判断：不是触屏无事件，而是 5 指同时识别苛刻 + 阈值太紧；Surface/iptsd 在五指开始时可能丢一两个触点。
 
 调整为接受 **4 指或 5 指** 捏合，时间窗 2.5s，平均离散度缩到初始 **80%** 即触发；候选开始时记日志 `检测到多指捏合候选开始 count=… spread=…`。新增四指合成测试，`cargo test` **24 passed**。请用户用 4 指（或 5 指）再试；若日志有 candidate 但未触发，可再调阈值。
+
+## 8. 可跟手的面板拖拽（2026-12-18 09:22 用户反馈后）
+
+用户要求：遮罩/面板随手指下拉移动；不松手拖回起点则不打开；即使只下拉一小段，松手也要快速向下展开；关闭则是从下往上的手势（**不要求起点在底部**），跟手拖拽、松手才确认。
+
+- **顶边下拉跟手（开）**：`gesture.rs` 把之前一次性的 `TopEdgeSwipe` 改为连续事件：单指在顶部 6% 内起手，向下超过约 1.2% 屏高后进入 drag，每个 SYN_REPORT 发 `TopEdgeDrag { progress, left }`（progress=(y−start_y)/7200，clamp 0..1），抬指（count==0）发 `TopEdgeDragEnd { open: last_progress >= 0.04, left }`。若中途拖回起点再松手，`last_progress < 0.04` → open=false；若松手时 progress ≥4%（约 42px）→ 快速展开。超过 1 指则结束为 open=false。日志 `顶边拖拽开始 → TopEdgeDrag`、`顶边拖拽松手 open=…`。
+- **CenterPanelUi 跟手**：新增 `begin_top_drag`/`end_top_drag`/`apply_reveal_fraction`。`apply_reveal_fraction` 通过 `window.set_margin(Edge::Bottom, h*(1−fraction))` 改变 layer surface 可见高度（底部边缘跟手）；首次 drag 事件时 present 并选择左/右页，后续事件实时更新。松手 `animate_to(1.0,false)` 或 `animate_to(0.0,true)`：9 步×16ms quadratic ease-out ≈144ms；归零后隐藏并把 open 置 false。面板已打开时忽略新的顶边 drag。
+- **面板内上滑关闭（跟手）**：原来 `GtkGestureSwipe` 换为 `GtkGestureDrag`，挂在 backdrop 与 panel 上（默认 bubble；子控件按钮/滑块自行 claim 的拖动仍优先）。向上拖动时 `fraction=(h + offset_y)/h`，surface 底边跟手上移；`drag_end` 时如果 `fraction <= 0.90`（上拖超过约 10% 屏高）→ animate 关闭，否则 animate 回全开。↑ 拖到一半又 ↓ 拖回来，offset_y 回到 0 → 松手确认仍全开。水平拖 >80 仍切页（左滑 NOTIF→CTRL，右滑 CTRL→NOTIF）。轻点 backdrop 仍由 GestureClick 关闭；关闭按钮/Esc 不变。
+- **验证**：构建 exit 0 无 warning；`cargo test` **26 passed**（新增 `top_edge_drag_reports_progress_and_release`、`top_edge_drag_back_cancels_open`）。用临时 `PAPAPAD_SHOW_CENTER=control PAPAPAD_CENTER_FRACTION=0.45` 截图 `p3-center-partial-test.png`：确认 layer surface 只露出顶部 45%、面板被裁切、下方是桌面，证明动态改变 bottom margin 的跟手基础可行。真实触屏跟手/拖回/松手动画尚待用户实测。

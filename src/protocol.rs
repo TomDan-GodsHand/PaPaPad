@@ -67,7 +67,12 @@ pub enum AppEvent {
     },
     FiveFingerPinch,
     DockEdgeSwipe,
-    TopEdgeSwipe {
+    TopEdgeDrag {
+        progress: f64,
+        left: bool,
+    },
+    TopEdgeDragEnd {
+        open: bool,
         left: bool,
     },
     ThemeChanged {

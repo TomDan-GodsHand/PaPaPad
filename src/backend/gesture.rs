@@ -15,6 +15,9 @@ use tracing::{info, warn};
 
 use crate::protocol::AppEvent;
 
+/// 顶边下拉松手时至少达到屏幕高度 4% 就快速展开面板（约 42px / 1042px）。
+const TOP_DRAG_OPEN_THRESHOLD: f64 = 0.04;
+
 pub fn spawn(events: Sender<AppEvent>) {
     let _ = std::thread::Builder::new()
         .name("papapad-gesture".into())
@@ -39,6 +42,14 @@ struct Pinch {
 struct EdgeSwipe {
     origin: Option<(i32, i32, Instant)>,
     top_origin: Option<(i32, i32, Instant)>,
+    top_drag: Option<TopDrag>,
+}
+
+struct TopDrag {
+    left: bool,
+    start_y: i32,
+    last_progress: f64,
+    max_progress: f64,
 }
 
 fn find_touchscreen() -> Result<Device, String> {
@@ -90,6 +101,7 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
     let mut edge = EdgeSwipe {
         origin: None,
         top_origin: None,
+        top_drag: None,
     };
 
     loop {
@@ -199,21 +211,57 @@ fn evaluate(
         pinch.start = None;
     }
 
-    // ── 单指边缘手势：顶边下滑 → 下拉面板；底边内滑 → 呼出 Tablet Dock ─────
-    if count == 1 {
+    // ── 单指边缘手势：顶边连续下拉 → 面板跟手；底边内滑 → 呼出 Tablet Dock ─────
+    let top_threshold = y_min as f64 + y_range * 0.06;
+    let bottom_threshold = y_max as f64 - y_range * 0.06;
+    if count == 0 {
+        edge.origin = None;
+        edge.top_origin = None;
+        if let Some(drag) = edge.top_drag.take() {
+            let open = drag.last_progress >= TOP_DRAG_OPEN_THRESHOLD;
+            info!(
+                open,
+                left = drag.left,
+                last_progress = drag.last_progress,
+                max_progress = drag.max_progress,
+                "顶边拖拽松手"
+            );
+            let _ = events.try_send(AppEvent::TopEdgeDragEnd {
+                open,
+                left: drag.left,
+            });
+        }
+    } else if count == 1 {
         let (x, y) = points[0];
-        let top_threshold = y_min as f64 + y_range * 0.06;
-        let bottom_threshold = y_max as f64 - y_range * 0.06;
-        if let Some((_, start_y, start_time)) = edge.top_origin {
+        if let Some(mut drag) = edge.top_drag.take() {
+            let progress = ((f64::from(y) - f64::from(drag.start_y)) / y_range).clamp(0.0, 1.0);
+            drag.last_progress = progress;
+            drag.max_progress = drag.max_progress.max(progress);
+            let _ = events.try_send(AppEvent::TopEdgeDrag {
+                progress,
+                left: drag.left,
+            });
+            edge.top_drag = Some(drag);
             edge.origin = None;
-            if now.duration_since(start_time) < Duration::from_millis(800) {
-                if f64::from(y) >= f64::from(start_y) + y_range * 0.10 {
-                    let left = f64::from(x) < x_mid;
-                    info!(left, "检测到顶边向下滑动 → TopEdgeSwipe");
-                    let _ = events.try_send(AppEvent::TopEdgeSwipe { left });
-                    edge.top_origin = None;
-                }
-            } else {
+            edge.top_origin = None;
+        } else if let Some((start_x, start_y, start_time)) = edge.top_origin {
+            let dy = f64::from(y) - f64::from(start_y);
+            if dy > y_range * 0.012 {
+                let left = f64::from(start_x) < x_mid;
+                let progress = (dy / y_range).clamp(0.0, 1.0);
+                info!(left, progress, "顶边拖拽开始 → TopEdgeDrag");
+                let _ = events.try_send(AppEvent::TopEdgeDrag { progress, left });
+                edge.top_drag = Some(TopDrag {
+                    left,
+                    start_y,
+                    last_progress: progress,
+                    max_progress: progress,
+                });
+                edge.top_origin = None;
+                edge.origin = None;
+            } else if now.duration_since(start_time) > Duration::from_millis(1200)
+                || dy < -y_range * 0.03
+            {
                 edge.top_origin = None;
             }
         } else if let Some((_, start_y, start_time)) = edge.origin {
@@ -233,6 +281,12 @@ fn evaluate(
             edge.origin = Some((x.round() as i32, y.round() as i32, now));
         }
     } else {
+        if let Some(drag) = edge.top_drag.take() {
+            let _ = events.try_send(AppEvent::TopEdgeDragEnd {
+                open: false,
+                left: drag.left,
+            });
+        }
         edge.origin = None;
         edge.top_origin = None;
     }
@@ -251,6 +305,7 @@ mod tests {
         let mut edge = EdgeSwipe {
             origin: None,
             top_origin: None,
+            top_drag: None,
         };
         let mut slots = HashMap::new();
         let initial = [(-200, 0), (200, 0), (0, -200), (0, 200), (0, 0)];
@@ -275,6 +330,7 @@ mod tests {
         let mut edge = EdgeSwipe {
             origin: None,
             top_origin: None,
+            top_drag: None,
         };
         let mut slots = HashMap::new();
         slots.insert(0, (1000, 7000));
@@ -291,6 +347,7 @@ mod tests {
         let mut edge = EdgeSwipe {
             origin: None,
             top_origin: None,
+            top_drag: None,
         };
         let mut slots = HashMap::new();
         let initial = [(-200, 0), (200, 0), (0, -200), (0, 200)];
@@ -306,21 +363,66 @@ mod tests {
     }
 
     #[test]
-    fn top_edge_down_swipe_reports_left_side() {
+    fn top_edge_drag_reports_progress_and_release() {
         let (tx, rx) = async_channel::unbounded();
         let mut pinch = Pinch::default();
         let mut edge = EdgeSwipe {
             origin: None,
             top_origin: None,
+            top_drag: None,
         };
         let mut slots = HashMap::new();
         slots.insert(0, (1000, 200));
         evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        assert!(rx.try_recv().is_err());
         slots.insert(0, (1000, 1100));
         evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
-        match rx.try_recv() {
-            Ok(AppEvent::TopEdgeSwipe { left }) => assert!(left),
-            other => panic!("expected TopEdgeSwipe, got {other:?}"),
-        }
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::TopEdgeDrag { progress, left }) if left && progress > 0.1
+        ));
+        // 松手：最后一帧 progress > 5.5% → open=true，left=true
+        slots.clear();
+        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::TopEdgeDragEnd {
+                open: true,
+                left: true
+            })
+        ));
+    }
+
+    #[test]
+    fn top_edge_drag_back_cancels_open() {
+        let (tx, rx) = async_channel::unbounded();
+        let mut pinch = Pinch::default();
+        let mut edge = EdgeSwipe {
+            origin: None,
+            top_origin: None,
+            top_drag: None,
+        };
+        let mut slots = HashMap::new();
+        slots.insert(0, (6000, 200));
+        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        slots.insert(0, (6000, 1300));
+        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::TopEdgeDrag { .. })));
+        // 不松手拖回起点附近
+        slots.insert(0, (6000, 250));
+        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::TopEdgeDrag { progress, left: false }) if progress < 0.01
+        ));
+        slots.clear();
+        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::TopEdgeDragEnd {
+                open: false,
+                left: false
+            })
+        ));
     }
 }

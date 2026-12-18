@@ -5,6 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -47,6 +48,9 @@ pub struct CenterPanelUi {
     clear_notifications_button: gtk::Button,
     last_notification_ids: RefCell<Vec<u32>>,
     open: Cell<bool>,
+    top_dragging: Cell<bool>,
+    reveal_generation: Cell<u64>,
+    reveal_fraction: Cell<f64>,
     page: Cell<CenterPage>,
 
     volume_scale: gtk::Scale,
@@ -271,6 +275,9 @@ impl CenterPanelUi {
             clear_notifications_button,
             last_notification_ids: RefCell::new(Vec::new()),
             open: Cell::new(false),
+            top_dragging: Cell::new(false),
+            reveal_generation: Cell::new(0),
+            reveal_fraction: Cell::new(1.0),
             page: Cell::new(CenterPage::Notifications),
             volume_scale,
             volume_label,
@@ -405,6 +412,18 @@ impl CenterPanelUi {
         });
 
         // 外部点击关闭 / 关闭按钮 / Esc。
+        // 遮罩/面板拖拽：上滑跟手关闭；水平滑动切页；轻点遮罩关闭。
+        let backdrop_drag = gtk::GestureDrag::new();
+        let p = Rc::clone(&ui);
+        backdrop_drag.connect_drag_update(move |_, offset_x, offset_y| {
+            p.handle_drag_update(offset_x, offset_y);
+        });
+        let p = Rc::clone(&ui);
+        backdrop_drag.connect_drag_end(move |_, offset_x, offset_y| {
+            p.handle_drag_end(offset_x, offset_y, true);
+        });
+        backdrop.add_controller(backdrop_drag);
+
         let weak = Rc::downgrade(&ui);
         let backdrop_click = gtk::GestureClick::new();
         backdrop_click.connect_released(move |_, _, _, _| {
@@ -413,6 +432,17 @@ impl CenterPanelUi {
             }
         });
         backdrop.add_controller(backdrop_click);
+
+        let panel_drag = gtk::GestureDrag::new();
+        let p = Rc::clone(&ui);
+        panel_drag.connect_drag_update(move |_, offset_x, offset_y| {
+            p.handle_drag_update(offset_x, offset_y);
+        });
+        let p = Rc::clone(&ui);
+        panel_drag.connect_drag_end(move |_, offset_x, offset_y| {
+            p.handle_drag_end(offset_x, offset_y, false);
+        });
+        panel.add_controller(panel_drag);
 
         let weak = Rc::downgrade(&ui);
         close_button.connect_clicked(move |_| {
@@ -434,14 +464,6 @@ impl CenterPanelUi {
         });
         ui.window.add_controller(key_controller);
 
-        // 横向 swipe：通知中心向左滑 → 控制中心；控制中心向右滑 → 通知中心。
-        let p = Rc::clone(&ui);
-        let swipe = gtk::GestureSwipe::new();
-        swipe.connect_swipe(move |_, velocity_x, velocity_y| {
-            p.handle_swipe(velocity_x, velocity_y);
-        });
-        ui.window.add_controller(swipe);
-
         ui
     }
 
@@ -449,19 +471,159 @@ impl CenterPanelUi {
         if self.open.get() && self.page.get() == page {
             self.close();
         } else {
+            self.top_dragging.set(false);
+            self.reveal_generation.set(self.reveal_generation.get() + 1);
             self.open.set(true);
             self.resize_to_monitor();
             self.switch_page(page);
             self.window.set_keyboard_mode(KeyboardMode::OnDemand);
+            self.apply_reveal_fraction(1.0);
             self.window.present();
         }
     }
 
     pub fn close(&self) {
         if self.open.replace(false) {
+            self.top_dragging.set(false);
+            self.reveal_generation.set(self.reveal_generation.get() + 1);
             self.window.set_visible(false);
             self.window.set_keyboard_mode(KeyboardMode::None);
+            self.reveal_fraction.set(0.0);
         }
+    }
+
+    pub fn debug_set_reveal(&self, fraction: f64) {
+        self.apply_reveal_fraction(fraction);
+    }
+
+    fn monitor_height(&self) -> f64 {
+        gtk::gdk::Display::default()
+            .and_then(|display| display.monitors().item(0))
+            .and_downcast::<gtk::gdk::Monitor>()
+            .map(|monitor| f64::from(monitor.geometry().height()))
+            .filter(|height| *height > 0.0)
+            .unwrap_or(1042.0)
+    }
+
+    fn apply_reveal_fraction(&self, fraction: f64) {
+        let fraction = fraction.clamp(0.0, 1.0);
+        self.reveal_fraction.set(fraction);
+        let height = self.monitor_height();
+        let bottom_margin =
+            ((height * (1.0 - fraction)).round() as i32).clamp(0, (height as i32 - 1).max(0));
+        self.window.set_margin(Edge::Bottom, bottom_margin);
+    }
+
+    /// 顶边下拉过程中由 evdev 连续驱动：从顶部往下露出（surface 高度跟手）。
+    pub fn begin_top_drag(self: &Rc<Self>, progress: f64, left: bool) {
+        if !self.open.get() {
+            self.top_dragging.set(true);
+            self.reveal_generation.set(self.reveal_generation.get() + 1);
+            self.open.set(true);
+            self.resize_to_monitor();
+            self.switch_page(if left {
+                CenterPage::Notifications
+            } else {
+                CenterPage::Control
+            });
+            self.window.set_keyboard_mode(KeyboardMode::OnDemand);
+            self.apply_reveal_fraction(progress.clamp(0.0, 1.0));
+            self.window.present();
+        } else if self.top_dragging.get() {
+            self.reveal_generation.set(self.reveal_generation.get() + 1);
+            self.apply_reveal_fraction(progress.clamp(0.0, 1.0));
+        }
+    }
+
+    pub fn end_top_drag(self: &Rc<Self>, open: bool, _left: bool) {
+        if !self.top_dragging.get() {
+            return;
+        }
+        self.top_dragging.set(false);
+        if open {
+            self.animate_to(1.0, false);
+        } else {
+            self.animate_to(0.0, true);
+        }
+    }
+
+    /// 面板内向上拖拽：surface 底边跟手上移（从全屏高度缩短）。
+    fn handle_drag_update(&self, offset_x: f64, offset_y: f64) {
+        if !self.open.get() || self.top_dragging.get() {
+            return;
+        }
+        if offset_y < -4.0 && offset_y.abs() > offset_x.abs() {
+            let height = self.monitor_height();
+            let fraction = ((height + offset_y) / height).clamp(0.0, 1.0);
+            self.apply_reveal_fraction(fraction);
+        }
+    }
+
+    fn handle_drag_end(self: &Rc<Self>, offset_x: f64, offset_y: f64, allow_tap_close: bool) {
+        if !self.open.get() || self.top_dragging.get() {
+            return;
+        }
+        let height = self.monitor_height();
+        if offset_x.abs() < 8.0 && offset_y.abs() < 8.0 {
+            if allow_tap_close {
+                self.close();
+            } else {
+                self.animate_to(1.0, false);
+            }
+            return;
+        }
+        if offset_y.abs() >= offset_x.abs() && offset_y < -4.0 {
+            let fraction = ((height + offset_y) / height).clamp(0.0, 1.0);
+            if fraction <= 0.90 {
+                self.animate_to(0.0, true);
+            } else {
+                self.animate_to(1.0, false);
+            }
+            return;
+        }
+        if offset_x.abs() > offset_y.abs() && offset_x.abs() > 80.0 {
+            self.apply_reveal_fraction(1.0);
+            match (self.page.get(), offset_x < 0.0) {
+                (CenterPage::Notifications, true) => self.switch_page(CenterPage::Control),
+                (CenterPage::Control, false) => self.switch_page(CenterPage::Notifications),
+                _ => {}
+            }
+            return;
+        }
+        self.animate_to(1.0, false);
+    }
+
+    fn animate_to(self: &Rc<Self>, target: f64, hide_after: bool) {
+        let start = self.reveal_fraction.get();
+        let generation = self.reveal_generation.get() + 1;
+        self.reveal_generation.set(generation);
+        let weak = Rc::downgrade(self);
+        let mut step: u32 = 0;
+        let steps: u32 = 9;
+        let _ = gtk::glib::timeout_add_local(Duration::from_millis(16), move || {
+            let Some(ui) = weak.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            if ui.reveal_generation.get() != generation {
+                return gtk::glib::ControlFlow::Break;
+            }
+            step += 1;
+            let t = f64::from(step) / f64::from(steps);
+            let eased = 1.0 - (1.0 - t).powi(2);
+            ui.apply_reveal_fraction(start + (target - start) * eased);
+            if step >= steps {
+                ui.apply_reveal_fraction(target);
+                if hide_after {
+                    ui.open.set(false);
+                    ui.top_dragging.set(false);
+                    ui.window.set_keyboard_mode(KeyboardMode::None);
+                    ui.window.set_visible(false);
+                    ui.reveal_fraction.set(0.0);
+                }
+                return gtk::glib::ControlFlow::Break;
+            }
+            gtk::glib::ControlFlow::Continue
+        });
     }
 
     pub fn set_theme_class(&self, class: &str) {
@@ -474,17 +636,6 @@ impl CenterPanelUi {
         self.page.set(page);
         self.stack.set_visible_child_name(page.stack_name());
         self.title_label.set_text(page.title());
-    }
-
-    fn handle_swipe(&self, velocity_x: f64, velocity_y: f64) {
-        if !self.open.get() || velocity_x.abs() < velocity_y.abs() || velocity_x.abs() < 120.0 {
-            return;
-        }
-        match (self.page.get(), velocity_x < 0.0) {
-            (CenterPage::Notifications, true) => self.switch_page(CenterPage::Control),
-            (CenterPage::Control, false) => self.switch_page(CenterPage::Notifications),
-            _ => {}
-        }
     }
 
     pub fn refresh(&self, state: &AppState) {

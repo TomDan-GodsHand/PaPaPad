@@ -265,6 +265,11 @@ pub fn present(
             CenterPage::Notifications
         };
         ui.toggle_center(page);
+        if let Ok(fraction) = std::env::var("PAPAPAD_CENTER_FRACTION") {
+            if let Ok(fraction) = fraction.parse::<f64>() {
+                ui.center_panel.debug_set_reveal(fraction);
+            }
+        }
     }
 
     let ui_for_present = Rc::clone(&ui);
@@ -472,12 +477,11 @@ impl TopBarUi {
                     self.dock.reveal_temporarily();
                 }
             }
-            AppEvent::TopEdgeSwipe { left } => {
-                self.toggle_center(if left {
-                    CenterPage::Notifications
-                } else {
-                    CenterPage::Control
-                });
+            AppEvent::TopEdgeDrag { progress, left } => {
+                self.center_panel.begin_top_drag(progress, left);
+            }
+            AppEvent::TopEdgeDragEnd { open, left } => {
+                self.center_panel.end_top_drag(open, left);
             }
             AppEvent::ThemeChanged { scheme } => {
                 self.apply_theme(scheme);

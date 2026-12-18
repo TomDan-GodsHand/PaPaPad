@@ -48,3 +48,9 @@
 ## 4. mako D-Bus activation 抢名修复（2026-12-18 上午）
 
 实测 PaPaPad 重启的空档里若有通知请求 `org.freedesktop.Notifications`，D-Bus activation 会再次拉起 mako 并占住 well-known name；PaPaPad 的注册重试因此永远失败。现 `backend/notify.rs` 在启动和每次注册重试前执行 `pkill -x mako`（无进程时忽略）。重启后确认日志 `通知服务已注册 org.freedesktop.Notifications`、owner 查询返回 PaPaPad、`mako=0`。
+
+## 5. NotificationClosed 信号（2026-12-18 10:03）
+
+- `Notifications` 接口新增 `#[zbus(signal)] async fn notification_closed(context: &SignalEmitter<'_>, id: u32, reason: u32)`；`CloseNotification` 改为 async 方法并使用 `#[zbus(signal_emitter)] emitter`，发 `AppEvent::NotificationClosed { id }` 后调用 `Self::notification_closed(&emitter, id, 3).await`（reason 3 = closed by CloseNotification）。
+- 真机验证：重启到新二进制后 `timeout 5 dbus-monitor --session "type='signal',interface='org.freedesktop.Notifications'"` 捕获到 `path=/org/freedesktop/Notifications; interface=org.freedesktop.Notifications; member=NotificationClosed  uint32 <id>  uint32 3`（测试脚本从 `uint32 1` 误提取了 32，传给 CloseNotification 的是 32，信号也返回 32，说明参数透传正确）。
+- 仍未做：UI 侧 × / 清空全部 不向 D-Bus 发 NotificationClosed（仅 CloseNotification 调用路径发）；expire_timeout 到期不自动关闭；actions / ActionInvoked / hints 尚未实现。

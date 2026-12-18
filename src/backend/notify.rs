@@ -55,8 +55,14 @@ impl Notifications {
         id
     }
 
-    fn close_notification(&self, id: u32) {
+    async fn close_notification(
+        &self,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+    ) {
         let _ = self.events.try_send(AppEvent::NotificationClosed { id });
+        // freedesktop 规范：reason 3 = closed by CloseNotification call.
+        let _ = Self::notification_closed(&emitter, id, 3).await;
     }
 
     fn get_server_information(&self) -> (String, String, String, String) {
@@ -67,6 +73,14 @@ impl Notifications {
             "1.2".to_string(),
         )
     }
+
+    /// org.freedesktop.Notifications.NotificationClosed(u32 id, u32 reason)
+    #[zbus(signal)]
+    async fn notification_closed(
+        context: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
 }
 
 pub fn spawn(events: Sender<AppEvent>) {

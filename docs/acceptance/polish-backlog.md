@@ -32,7 +32,8 @@
 - [ ] 控制中心磁贴实际点击：Wi‑Fi、蓝牙、电源模式、勿扰、主题、VKBD 手动开关
 - [ ] 电源栏实际点击（锁屏/休眠/重启/关机，注意会真实执行）
 - [ ] VKBD 旋转后键盘高度
-- [ ] 通知 D-Bus 完整语义：NotificationClosed/ActionInvoked 信号、actions/hints、expire_timeout、replaces_id
+- [x] 部分：`NotificationClosed` 信号已实现（CloseNotification 路径，reason 3），dbus-monitor 真机捕获（2026-12-18 10:03）
+- [ ] 通知 D-Bus 完整语义：UI 侧关闭/清空也发 NotificationClosed、ActionInvoked 信号、actions/hints、expire_timeout；replaces_id 已在 store 通过同 id 替换（未校验 id 是否存在）
 - [ ] 重启后 PaPaPad 自启并接管 org.freedesktop.Notifications（niri 启动项已改；mako 抢名保护已加）
 
 ## 已完成的关键里程碑（仅供参考）

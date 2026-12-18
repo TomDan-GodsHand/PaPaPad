@@ -23,5 +23,24 @@
 - 12:06:24 重新启动主程序（PID 35740）后日志再次出现 idle 启动 / PrepareForSleep 订阅；等待下一次 300s 空闲验证锁屏（不再在构建过程中触发）。
 - 输入活动重置计时/恢复显示器：代码已实现，真机触摸或键盘输入触发尚待日志确认（日志在 `检测到输入活动，重新武装 idle 锁定` 或 `niri ... power-on-monitors` 出现时即可确认）。
 
+## 2026-12-18 13:05 电源键唤醒后马上黑屏
+
+用户反馈：锁屏后按电源键唤醒，屏幕亮一瞬间又黑掉；随后 SSH 连接被关闭（主机不可达），说明不只是我们调用 `power-off-monitors`（那不会断 SSH）。**推断**：没有 niri/compositor 绑定接管电源键时，systemd-logind 默认 `HandlePowerKey=poweroff`（或 suspend）——按电源键本意是唤醒 DPMS，但被 logind 当成关机/休眠，正好表现为亮一下又黑 + 网络断。该轮未能取到日志（机器已不可达），根因待机器恢复后用 `journalctl -b` 确认。
+
+代码缓解（已在本地源码修改，待 SSH 恢复后 build/restart）：
+- `idle.rs` 在 idle 线程启动时通过 `systemd-inhibit --what=handle-power-key --who=PaPaPad --why=… --mode=block sleep infinity` 持有抑制锁，使 logind 不处理电源键；子进程由 `power_inhibitor` 保存，每轮 try_wait，退出则重试创建。
+- 这样按电源键会作为普通 evdev 输入被 idle 视为活动：若 `monitors_off` 则执行 `niri msg action power-on-monitors`，锁屏仍在；不会再触发系统关机/休眠。
+- 仍需真机验证：先要用户重新开机/唤醒回到桌面，再 build/restart 主程序；之后锁屏 480s 关显示器 → 按电源键应亮屏并显示自研锁屏（不再黑掉）。
+
 ## 事故记录
 - 2026-12-18 11:33 swayidle 旧参数触发自研锁屏；11:35 我执行 `pkill -x papapad` 想重启主程序时把 `papapad --lock` 锁屏进程一起杀了，ext-session-lock 会话保持锁定、niri 随后退出到 TTY。用户重新登录 `niri-session` 后恢复。**以后重启主程序不能对 `papapad` 做无差别 pkill，要排除 `--lock` 进程。**
+
+## 2026-12-18 13:33 根因确认：niri 默认把电源键变成 suspend
+
+- 上一启动日志末尾：`systemd-sleep[38486]: Performing sleep operation 'suspend'...`、`kernel: PM: suspend entry (s2idle)`，新启动于 13:32:19；SSH 中断是因为系统 suspend，不是 network/PaPaPad。
+- 查看 `systemd-inhibit --list`：既有 `niri ... handle-power-key Power key handling block`，也有我们 12:33 restart 后持有的 `PaPaPad ... systemd-inhibit handle-power-key ... block`。
+- niri 文档：`input { disable-power-key-handling }` 可关闭 niri 对电源键的接管；niri issue #2233 描述同样现象（电源键唤醒后立刻又 suspend）。
+- 已做：
+  1. `~/.config/niri/config.kdl` 的 `input {}` 第一行加 `disable-power-key-handling`（备份 `config.kdl.bak-papapad-powerkey-1334`，`niri validate` 通过）。已确认 niri config reload 不会立刻释放它已持有的 handle-power-key inhibit（列表仍有 niri），**需要下一次启动 niri/重启电脑生效**。
+  2. `idle.rs` 启动时通过 `systemd-inhibit --what=handle-power-key --who=PaPaPad --why=… --mode=block sleep infinity` 持有抑制（12:33 重启后日志 `已持有 handle-power-key 抑制锁 pid=2957`）；电源键作为 evdev 活动触发 `power-on-monitors`。
+- 待验证（重启 niri 后）：`systemd-inhibit --list` 应只剩 PaPaPad 的 handle-power-key；480s 关显示器 → 按电源键应亮屏显示自研锁屏，不再 suspend。

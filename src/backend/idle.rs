@@ -30,6 +30,9 @@ pub fn spawn(lock_after_secs: u64, off_after_secs: u64) {
 fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
     let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", lock_after_secs);
     let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", off_after_secs);
+    // 接管电源键：否则 logind 默认 HandlePowerKey=poweroff 会把“按电源键唤醒”变成关机，
+    // 表现为屏幕亮一下又黑。抑制后由本进程 evdev idle 把电源键当普通活动唤醒显示器。
+    let mut power_inhibitor = spawn_power_key_inhibitor();
     let mut devices = collect_devices();
     info!(
         count = devices.len(),
@@ -43,6 +46,18 @@ fn run_idle(lock_after_secs: u64, off_after_secs: u64) {
     let mut lock_triggered = false;
     let mut monitors_off = false;
     loop {
+        if let Some(child) = power_inhibitor.as_mut() {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    warn!(%status, "handle-power-key 抑制进程退出，重新建立");
+                    power_inhibitor = spawn_power_key_inhibitor();
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    power_inhibitor = spawn_power_key_inhibitor();
+                }
+            }
+        }
         if last_scan.elapsed() >= RESCAN_INTERVAL {
             devices = collect_devices();
             last_scan = Instant::now();
@@ -166,6 +181,32 @@ fn set_monitors_power(on: bool) {
         Ok(status) if status.success() => info!(action, "niri 显示器电源操作完成"),
         Ok(status) => warn!(action, %status, "niri 显示器电源操作失败"),
         Err(error) => warn!(action, %error, "执行 niri 失败"),
+    }
+}
+
+fn spawn_power_key_inhibitor() -> Option<Child> {
+    match Command::new("systemd-inhibit")
+        .args([
+            "--what=handle-power-key",
+            "--who=PaPaPad",
+            "--why=PaPaPad 自研 idle 接管电源键唤醒",
+            "--mode=block",
+            "sleep",
+            "infinity",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => {
+            info!(pid = child.id(), "已持有 handle-power-key 抑制锁");
+            Some(child)
+        }
+        Err(error) => {
+            warn!(%error, "创建 handle-power-key 抑制失败");
+            None
+        }
     }
 }
 

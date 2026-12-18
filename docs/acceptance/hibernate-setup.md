@@ -1,0 +1,31 @@
+# 启用正式 hibernate（S4，休眠到盘）
+
+## 当前事实（2026-12-18 14:10）
+- 内核支持：`/sys/power/state` = `freeze mem disk`；`/sys/power/disk` 首选 `[platform]`
+- logind `CanHibernate` = `na`（`busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate`）
+- 根：`/dev/nvme0n1p2[/@]`，btrfs，UUID `7c045d8a-5111-434d-9b00-9ab13bdd80ed`，PARTUUID `060586a7-db0f-4c4e-b573-960119ecbcfe`
+- 内存 7.6GiB；只有 zram 3.8GiB swap（不能用于 hibernate），无磁盘 swapfile
+- `/proc/cmdline` 无 `resume=`；`/etc/mkinitcpio.conf` HOOKS 无 `resume`；`/boot` 是 vfat、仅 root 可访问，systemd-boot 条目位于 `/boot/loader/entries/*.conf`
+- `/boot` 有 928MB 可用；根 btrfs 102GB 可用，足够建 12G swapfile
+- PaPaPad 配置已有 `[idle] hibernate_after_secs`（默认 0=关）和设置应用行；到点会调 `systemctl hibernate`，目前因 CanHibernate=na 会失败
+
+## 安装脚本 `scripts/install-hibernate.sh`（需要 sudo）
+1. 备份 `/etc/fstab`、`/etc/mkinitcpio.conf`、所有含 `root=PARTUUID=<根>` 的 `/boot/loader/entries/*.conf` 到 `/var/backups/papapad-hibernate-<时间>/`，并生成 `rollback.sh`
+2. `/swap/swapfile`：`btrfs filesystem mkswapfile --size 12G`（no-CoW/no-compress），`chmod 600`，`swapon`；`/etc/fstab` 加 `… none swap defaults,pri=200 0 0`（优先于 zram）
+3. offset：`btrfs inspect-internal map-swapfile -r /swap/swapfile`；把 `resume=UUID=<root fs UUID> resume_offset=<offset>` 追加到匹配条目的 `options`（先删旧 resume 参数，幂等）
+4. `/etc/mkinitcpio.conf` 的 HOOKS 在 `filesystems` 后插入 `resume`（若非存在）；`mkinitcpio -P`
+5. 脚本不重启、不调用 hibernate；提示用户手动重启。
+
+## 计划验证（待用户运行脚本 + 重启）
+```
+sudo bash /home/tomdan/PaPaPad/scripts/install-hibernate.sh
+# reboot
+busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate   # 期望 s "yes"
+# 保存工作后（可在 TTY/终端或让 agent 触发）：
+sudo systemctl hibernate
+```
+- 唤醒：按电源键（固件从 S4 恢复；niri/PaPaPad 电源键 handling 仅在恢复后的桌面会话生效，恢复由内核 resume）。
+- 如果恢复失败：用备份 `rollback.sh` 恢复 fstab/mkinitcpio/loader entries 并 `mkinitcpio -P`；swapfile 可 swapoff + 删除 `/swap/swapfile`；或 TTY 登录。
+- 若 `CanHibernate` 仍非 yes：看 `journalctl -b -u systemd-logind` 与 `cat /proc/cmdline` 是否包含 resume；检查 `swapon --show` 是否包含 /swap/swapfile。
+- 成功后：设置应用「系统休眠 hibernate」填秒数（须 ≥ 息屏时间，0=关闭）；PaPaPad idle 到点 `systemctl hibernate`；睡眠前 logind PrepareForSleep → 自研锁屏。
+- 已知风险：Surface 固件/驱动在 platform 模式 hibernate 可能失败；可尝试 `HibernateMode=shutdown`（在 `/etc/systemd/sleep.conf.d`）；首次测试前保存工作，并保留 TTY 回退。

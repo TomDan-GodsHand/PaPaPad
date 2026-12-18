@@ -191,23 +191,23 @@ impl CenterPanelUi {
         brightness_row.append(&brightness_label);
         brightness_row.append(&brightness_scale);
 
-        let mute_button = gtk::Button::with_label("静音");
+        let mute_button = icon_tile("audio-volume-high-symbolic", "静音");
         mute_button.add_css_class("center-tile");
-        let rotation_button = gtk::Button::with_label("旋转锁：关");
+        let rotation_button = icon_tile("rotation-allowed-symbolic", "旋转锁：关");
         rotation_button.add_css_class("center-tile");
-        let mode_button = gtk::Button::with_label("模式：自动");
+        let mode_button = icon_tile("view-dual-symbolic", "模式：自动");
         mode_button.add_css_class("center-tile");
-        let dnd_button = gtk::Button::with_label("勿扰：关");
+        let dnd_button = icon_tile("notifications-disabled-symbolic", "勿扰：关");
         dnd_button.add_css_class("center-tile");
-        let wifi_button = gtk::Button::with_label("Wi‑Fi：—");
+        let wifi_button = icon_tile("network-wireless-symbolic", "Wi‑Fi：—");
         wifi_button.add_css_class("center-tile");
-        let bluetooth_button = gtk::Button::with_label("蓝牙：—");
+        let bluetooth_button = icon_tile("bluetooth-active-symbolic", "蓝牙：—");
         bluetooth_button.add_css_class("center-tile");
-        let power_button = gtk::Button::with_label("电源：—");
+        let power_button = icon_tile("power-profile-balanced-symbolic", "电源：—");
         power_button.add_css_class("center-tile");
-        let vkbd_button = gtk::Button::with_label("VKBD 切换");
+        let vkbd_button = icon_tile("input-keyboard-symbolic", "VKBD 切换");
         vkbd_button.add_css_class("center-tile");
-        let theme_button = gtk::Button::with_label("主题：跟随系统");
+        let theme_button = icon_tile("weather-clear-night-symbolic", "主题：跟随系统");
         theme_button.add_css_class("center-tile");
         let tiles = gtk::Grid::new();
         tiles.add_css_class("center-tiles");
@@ -226,13 +226,17 @@ impl CenterPanelUi {
 
         let power_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         power_bar.add_css_class("center-power-bar");
-        for (label, command) in [
-            ("锁屏", AppCommand::LockSession),
-            ("休眠", AppCommand::Suspend),
-            ("重启", AppCommand::Reboot),
-            ("关机", AppCommand::PowerOff),
+        for (icon, label, command) in [
+            (
+                "system-lock-screen-symbolic",
+                "锁屏",
+                AppCommand::LockSession,
+            ),
+            ("night-light-symbolic", "休眠", AppCommand::Suspend),
+            ("system-reboot-symbolic", "重启", AppCommand::Reboot),
+            ("system-shutdown-symbolic", "关机", AppCommand::PowerOff),
         ] {
-            let button = gtk::Button::with_label(label);
+            let button = icon_tile(icon, label);
             button.add_css_class("center-tile");
             button.set_hexpand(true);
             let commands_for_button = commands.clone();
@@ -607,8 +611,12 @@ impl CenterPanelUi {
         if offset_x.abs() > offset_y.abs() && offset_x.abs() > 80.0 {
             self.apply_reveal_fraction(1.0);
             match (self.page.get(), offset_x < 0.0) {
-                (CenterPage::Notifications, true) => self.switch_page(CenterPage::Control),
-                (CenterPage::Control, false) => self.switch_page(CenterPage::Notifications),
+                (CenterPage::Notifications, true) => {
+                    self.switch_page_slide(CenterPage::Control, true)
+                }
+                (CenterPage::Control, false) => {
+                    self.switch_page_slide(CenterPage::Notifications, false)
+                }
                 _ => {}
             }
             return;
@@ -656,6 +664,24 @@ impl CenterPanelUi {
     }
 
     fn switch_page(&self, page: CenterPage) {
+        self.stack
+            .set_transition_type(gtk::StackTransitionType::Crossfade);
+        self.stack.set_transition_duration(160);
+        self.apply_page(page);
+    }
+
+    /// 横向拖拽切页：通知 → 控制向左滑；控制 → 通知向右滑。
+    fn switch_page_slide(&self, page: CenterPage, left: bool) {
+        self.stack.set_transition_type(if left {
+            gtk::StackTransitionType::SlideLeft
+        } else {
+            gtk::StackTransitionType::SlideRight
+        });
+        self.stack.set_transition_duration(180);
+        self.apply_page(page);
+    }
+
+    fn apply_page(&self, page: CenterPage) {
         self.page.set(page);
         self.stack.set_visible_child_name(page.stack_name());
         self.title_label.set_text(page.title());
@@ -697,44 +723,64 @@ impl CenterPanelUi {
         self.brightness_label
             .set_text(&format!("亮度 {}%", state.brightness_pct));
 
-        self.mute_button.set_label(if state.audio.muted {
-            "取消静音"
-        } else {
-            "静音"
-        });
+        set_tile_text(
+            &self.mute_button,
+            if state.audio.muted {
+                "取消静音"
+            } else {
+                "静音"
+            },
+        );
         self.rotation_locked.set(state.rotation_locked);
-        self.rotation_button.set_label(if state.rotation_locked {
-            "旋转锁：开"
-        } else {
-            "旋转锁：关"
-        });
+        set_tile_text(
+            &self.rotation_button,
+            if state.rotation_locked {
+                "旋转锁：开"
+            } else {
+                "旋转锁：关"
+            },
+        );
         self.mode_policy.set(state.mode_policy);
-        self.mode_button
-            .set_label(&format!("模式：{}", state.mode_policy.label()));
+        set_tile_text(
+            &self.mode_button,
+            &format!("模式：{}", state.mode_policy.label()),
+        );
         self.dnd.set(state.dnd);
-        self.dnd_button.set_label(if state.dnd {
-            "勿扰：开"
-        } else {
-            "勿扰：关"
-        });
+        set_tile_text(
+            &self.dnd_button,
+            if state.dnd {
+                "勿扰：开"
+            } else {
+                "勿扰：关"
+            },
+        );
         self.theme_scheme.set(state.theme_scheme);
-        self.theme_button.set_label(match state.theme_scheme {
-            ThemeScheme::Auto => "主题：跟随系统",
-            ThemeScheme::Light => "主题：亮色",
-            ThemeScheme::Dark => "主题：暗色",
-        });
+        set_tile_text(
+            &self.theme_button,
+            match state.theme_scheme {
+                ThemeScheme::Auto => "主题：跟随系统",
+                ThemeScheme::Light => "主题：亮色",
+                ThemeScheme::Dark => "主题：暗色",
+            },
+        );
         self.wifi_enabled.set(state.wifi.enabled);
-        self.wifi_button.set_label(if state.wifi.enabled {
-            "Wi‑Fi：开"
-        } else {
-            "Wi‑Fi：关"
-        });
+        set_tile_text(
+            &self.wifi_button,
+            if state.wifi.enabled {
+                "Wi‑Fi：开"
+            } else {
+                "Wi‑Fi：关"
+            },
+        );
         self.bluetooth_powered.set(state.bluetooth.powered);
-        self.bluetooth_button.set_label(if state.bluetooth.powered {
-            "蓝牙：开"
-        } else {
-            "蓝牙：关"
-        });
+        set_tile_text(
+            &self.bluetooth_button,
+            if state.bluetooth.powered {
+                "蓝牙：开"
+            } else {
+                "蓝牙：关"
+            },
+        );
         let profile = state.battery.power_profile.clone();
         let profile_label = match profile.as_str() {
             "power-saver" => "省电",
@@ -743,8 +789,7 @@ impl CenterPanelUi {
             "" => "—",
             other => other,
         };
-        self.power_button
-            .set_label(&format!("电源：{profile_label}"));
+        set_tile_text(&self.power_button, &format!("电源：{profile_label}"));
         *self.power_profile.borrow_mut() = profile;
 
         let wifi = if state.wifi.enabled {
@@ -848,5 +893,38 @@ impl CenterPanelUi {
         let geometry = monitor.geometry();
         self.window
             .set_default_size(geometry.width(), geometry.height());
+    }
+}
+
+/// iPadOS 风格磁贴：左侧 symbolic 图标 + 右侧文字，居中。
+fn icon_tile(icon_name: &str, text: &str) -> gtk::Button {
+    let button = gtk::Button::new();
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    content.set_halign(gtk::Align::Center);
+    content.set_valign(gtk::Align::Center);
+    let image = gtk::Image::from_icon_name(icon_name);
+    image.set_pixel_size(18);
+    let label = gtk::Label::new(Some(text));
+    content.append(&image);
+    content.append(&label);
+    button.set_child(Some(&content));
+    button
+}
+
+/// 动态更新 `icon_tile` 内的文字标签，保留左侧图标。
+fn set_tile_text(button: &gtk::Button, text: &str) {
+    let Some(child) = button.child() else {
+        return;
+    };
+    let Some(content) = child.downcast_ref::<gtk::Box>() else {
+        return;
+    };
+    let mut next = content.first_child();
+    while let Some(widget) = next {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            label.set_text(text);
+            return;
+        }
+        next = widget.next_sibling();
     }
 }

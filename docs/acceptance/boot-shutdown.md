@@ -58,3 +58,9 @@
   `greeter.rs` 的 StartSession 恢复为单条命令：若 `/usr/local/bin/papapad-niri-session` 存在则用它，否则回退 `/usr/bin/niri-session`；`install-greeter.sh` 安装该 wrapper（m755）。已重建 debug/release（无 warning，29 tests passed）并 sudo 重装 greeter 16:42（10,986,016 字节 release + wrapper 176 字节）。
 - “关机过渡画面后还有黄色字”：除 systemd 控制台状态外，niri 退出时日志也可能刷到 tty。boot options 追加 `systemd.show_status=never systemd.log_level=err udev.log_level=3`（`optimize-boot.sh`，备份 `/var/backups/papapad-boot-20261218-164214`），配合 wrapper 重定向 niri 日志；下次重启/关机验证。
 - 当前 greeter 正在运行旧进程（bug 版）；已需要 `systemctl restart greetd` 让新 greeter 生效（当前没有 niri 会话）。
+
+## 16:44 登录后仍闪一瞬大量文字
+- 用户确认登录恢复正常；但在 login→niri 切换时仍闪一瞬满屏文字。检查当前 boot：`/proc/cmdline` 仍是 16:39:55 启动时的旧参数（还没有 `systemd.show_status=never systemd.log_level=err udev.log_level=3`；这些在 16:42 才写入 loader entries，需下一次重启生效）。`/tmp/niri-session.log` 只有一行 `Calling import-environment without a list of variable names is deprecated.`（niri-session 输出，已被重定向，不在屏幕）。
+- 判断：cage 退出、niri 接管 DRM 前，VT1 的 fbcon 重新显示了 **启动时的旧日志滚动缓冲**（即使 quiet，也可能有早期输出）。
+- 额外修复：`boot_splash.rs` 的 boot 模式在画启动图前向 `/dev/tty1` 写 `\x1b[2J\x1b[H\x1b[3J` 清屏并清滚动缓冲，随后立刻整幅绘制启动图；这样 cage 退出时 fbcon 恢复的是清空后的屏幕而不是旧文字。debug/release 重构建（无 warning，29 tests passed）；已重装 release `/usr/local/bin/papapad-splash`。
+- 需下一次重启验证：新 cmdline flags + 清空控制台缓冲 + niri 日志重定向一起生效后，开机/登录不应再闪文字界面。

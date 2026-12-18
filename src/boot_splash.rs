@@ -7,6 +7,7 @@
 
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::raw::c_void;
 use std::time::{Duration, Instant};
@@ -116,6 +117,12 @@ fn draw(png: &[u8], wait_for_fb: bool) -> Result<(), String> {
         .chunks_exact(3)
         .map(|pixel| ((pixel[0] as u32) << 16) | ((pixel[1] as u32) << 8) | pixel[2] as u32)
         .collect();
+    if wait_for_fb {
+        // 清掉 VT1 的早期内核/用户态日志缓冲：cage 退出时 fbcon 不会再闪回满屏文字。
+        if let Ok(mut tty) = fs::OpenOptions::new().write(true).open("/dev/tty1") {
+            let _ = tty.write_all(b"\x1b[2J\x1b[H\x1b[3J");
+        }
+    }
     let pixels = unsafe {
         std::slice::from_raw_parts_mut(mapped as *mut u32, stride_words * height as usize)
     };

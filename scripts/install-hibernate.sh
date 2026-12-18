@@ -56,6 +56,12 @@ cp -a /etc/mkinitcpio.conf "$BACKUP/mkinitcpio.conf"
 for entry in "${matched[@]}"; do
   cp -a "$entry" "$BACKUP/$(basename "$entry")"
 done
+SLEEP_DROPIN=/etc/systemd/sleep.conf.d/90-papapad-hibernate.conf
+HAD_SLEEP_DROPIN=0
+if [ -f "$SLEEP_DROPIN" ]; then
+  cp -a "$SLEEP_DROPIN" "$BACKUP/90-papapad-hibernate.conf"
+  HAD_SLEEP_DROPIN=1
+fi
 
 echo "== 1/5 创建/复用 btrfs swapfile：$SWAPFILE（$SWAP_SIZE） =="
 mkdir -p /swap
@@ -131,6 +137,29 @@ print("HOOKS=(" + " ".join(hooks) + ")")
 PY
 
 echo "== 4/5 重新生成 initramfs =="
+TARGET_USER="${SUDO_USER:-tomdan}"
+HIBERNATE_DELAY=$(python3 - "$TARGET_USER" <<'PY'
+import sys
+user = sys.argv[1]
+path = f"/home/{user}/.config/papapad/config.toml"
+delay = 1800
+try:
+    import tomllib
+    with open(path, "rb") as f:
+        config = tomllib.load(f)
+    value = config.get("idle", {}).get("hibernate_after_secs", delay)
+    if isinstance(value, int) and value > 0:
+        delay = value
+except Exception:
+    pass
+print(delay)
+PY
+)
+mkdir -p /etc/systemd/sleep.conf.d
+printf '[Sleep]\nHibernateDelaySec=%ss\n' "$HIBERNATE_DELAY" > "$SLEEP_DROPIN"
+echo "HibernateDelaySec=${HIBERNATE_DELAY}s（Modern Standby 后转休眠）→ $SLEEP_DROPIN"
+echo "（PaPaPad 设置里改“睡眠后转休眠”后，需重新运行本脚本同步此值）"
+
 mkinitcpio -P
 
 cat > "$BACKUP/rollback.sh" <<EOF
@@ -143,6 +172,12 @@ for f in "$BACKUP"/*.conf; do
   [ "\$(basename "\$f")" = "mkinitcpio.conf" ] && continue
   cp -a "\$f" "$ENTRY_DIR/\$(basename "\$f")"
 done
+if [ "$HAD_SLEEP_DROPIN" = "1" ]; then
+  mkdir -p /etc/systemd/sleep.conf.d
+  cp -a "$BACKUP/90-papapad-hibernate.conf" "$SLEEP_DROPIN"
+else
+  rm -f "$SLEEP_DROPIN"
+fi
 mkinitcpio -P
 echo "已恢复启动项/initramfs 配置。swapfile $SWAPFILE 还在，可手动 swapoff + 删除。"
 EOF
@@ -151,6 +186,7 @@ chmod +x "$BACKUP/rollback.sh"
 echo "== 5/5 完成 =="
 echo "备份/回滚：$BACKUP/rollback.sh"
 echo "root UUID=$ROOT_UUID PARTUUID=$ROOT_PARTUUID resume_offset=$OFFSET"
+echo "HibernateDelaySec=${HIBERNATE_DELAY}s（来自 ${TARGET_USER} 的 PaPaPad 配置；无配置时默认 1800）"
 echo
 echo "请手动重启电脑（不要现在 systemctl hibernate）。"
 echo "重启后验证："

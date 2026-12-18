@@ -123,6 +123,7 @@ pub enum AppCommand {
     ToggleVkbd,
     LockSession,
     Suspend,
+    Hibernate,
     Reboot,
     PowerOff,
     SetThemeScheme(ThemeScheme),

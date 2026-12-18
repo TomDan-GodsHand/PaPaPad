@@ -41,6 +41,7 @@ struct Form {
     vkbd_portrait: gtk::SpinButton,
     idle_lock: gtk::SpinButton,
     idle_off: gtk::SpinButton,
+    idle_sleep: gtk::SpinButton,
     idle_hibernate: gtk::SpinButton,
     wallpaper_enabled: gtk::Switch,
     wallpaper_light: gtk::Entry,
@@ -67,6 +68,7 @@ impl Form {
             vkbd_portrait: spin(120.0, 700.0),
             idle_lock: spin(10.0, 3600.0),
             idle_off: spin(10.0, 7200.0),
+            idle_sleep: spin(0.0, 86400.0),
             idle_hibernate: spin(0.0, 86400.0),
             wallpaper_enabled: gtk::Switch::new(),
             wallpaper_light: gtk::Entry::new(),
@@ -118,6 +120,8 @@ impl Form {
         self.idle_lock.set_value(config.idle.lock_after_secs as f64);
         self.idle_off
             .set_value(config.idle.display_off_after_secs as f64);
+        self.idle_sleep
+            .set_value(config.idle.sleep_after_secs as f64);
         self.idle_hibernate
             .set_value(config.idle.hibernate_after_secs as f64);
         self.wallpaper_enabled.set_active(config.wallpaper.enabled);
@@ -131,9 +135,13 @@ impl Form {
         if off_secs < lock_secs {
             return Err("关闭显示器时间必须 ≥ 空闲锁定时间".to_string());
         }
+        let sleep_secs = self.idle_sleep.value().round() as u64;
+        if sleep_secs > 0 && sleep_secs < off_secs {
+            return Err("睡眠（Modern Standby）时间必须 ≥ 息屏时间（或设为 0 关闭）".to_string());
+        }
         let hibernate_secs = self.idle_hibernate.value().round() as u64;
-        if hibernate_secs > 0 && hibernate_secs < off_secs {
-            return Err("系统休眠时间必须 ≥ 息屏时间（或设为 0 关闭）".to_string());
+        if hibernate_secs > 0 && sleep_secs == 0 {
+            return Err("开启“睡眠后转休眠”前，请先启用睡眠（Modern Standby）".to_string());
         }
         let mut config = Config::load_from(&config_path()).unwrap_or_default();
         config.theme.scheme = match self.theme.selected() {
@@ -176,6 +184,7 @@ impl Form {
         config.vkbd.portrait_height = self.vkbd_portrait.value().round() as u32;
         config.idle.lock_after_secs = lock_secs;
         config.idle.display_off_after_secs = off_secs;
+        config.idle.sleep_after_secs = sleep_secs;
         config.idle.hibernate_after_secs = hibernate_secs;
         config.wallpaper.enabled = self.wallpaper_enabled.is_active();
         config.wallpaper.light = self.wallpaper_light.text().to_string();
@@ -240,7 +249,7 @@ fn build_ui(app: &gtk::Application) {
     title.set_markup("<span size='x-large' weight='bold'>PaPaPad 设置</span>");
     root.append(&title);
     let hint = gtk::Label::new(Some(
-        "修改会写入 ~/.config/papapad/config.toml。保存后主题/模式立即生效；Dock、顶栏、VKBD、空闲/息屏/休眠、壁纸在重启 PaPaPad 后生效。",
+        "修改会写入 ~/.config/papapad/config.toml。保存后主题/模式立即生效；Dock、顶栏、VKBD、空闲/息屏/Modern Standby/休眠、壁纸在重启 PaPaPad 后生效。休眠延迟改变后还需重新运行 sudo bash scripts/install-hibernate.sh 同步 HibernateDelaySec。",
     ));
     hint.set_xalign(0.0);
     hint.set_wrap(true);
@@ -275,10 +284,8 @@ fn build_ui(app: &gtk::Application) {
     let idle = section(&root, "空闲与锁屏");
     idle.append(&row("空闲锁定 (秒)", &form.idle_lock));
     idle.append(&row("关闭显示器 (秒)", &form.idle_off));
-    idle.append(&row(
-        "系统休眠 hibernate (0=关闭，秒)",
-        &form.idle_hibernate,
-    ));
+    idle.append(&row("睡眠 Modern Standby (0=关闭，秒)", &form.idle_sleep));
+    idle.append(&row("睡眠后转休眠 (0=不转，秒)", &form.idle_hibernate));
 
     let wallpaper = section(&root, "壁纸");
     wallpaper.append(&row("启用", &form.wallpaper_enabled));

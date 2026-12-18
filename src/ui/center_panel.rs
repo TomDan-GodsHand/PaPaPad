@@ -247,7 +247,8 @@ impl CenterPanelUi {
                 "锁屏",
                 AppCommand::LockSession,
             ),
-            ("night-light-symbolic", "休眠", AppCommand::Suspend),
+            ("night-light-symbolic", "睡眠", AppCommand::Suspend),
+            ("drive-harddisk-symbolic", "休眠", AppCommand::Hibernate),
             ("system-reboot-symbolic", "重启", AppCommand::Reboot),
             ("system-shutdown-symbolic", "关机", AppCommand::PowerOff),
         ] {

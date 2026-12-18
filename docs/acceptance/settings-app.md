@@ -10,7 +10,7 @@
 - **顶栏**：桌面高度、平板高度（px）→ `topbar.desktop_height/tablet_height`；动态岛；空闲隐藏灵动岛；桌面恢复横屏
 - **Dock**：位置（底部/左侧/右侧/顶部）→ `dock.position`；窗口范围（当前/全部工作区）；平板边缘阈值（px）；固定应用（逗号分隔 `.desktop` id）
 - **虚拟键盘**：平板自动弹出；横屏高度；竖屏高度
-- **空闲与锁屏**：空闲锁定秒数 → `idle.lock_after_secs`（默认 300）；关闭显示器秒数 → `idle.display_off_after_secs`（默认 480）；系统休眠 hibernate 秒数 → `idle.hibernate_after_secs`（默认 0=关闭，非 0 须≥息屏时间）；保存前校验关闭时间 ≥ 锁定时间。
+- **空闲与锁屏**：空闲锁定秒数 → `idle.lock_after_secs`（默认 300）；关闭显示器秒数 → `idle.display_off_after_secs`（默认 480）；睡眠 Modern Standby 秒数 → `idle.sleep_after_secs`（默认 900；0=关闭；非 0 须≥息屏时间）；睡眠后转休眠秒数 → `idle.hibernate_after_secs`（默认 1800，Windows Hibernate after 语义；0=不转，需睡眠>0；修改后需重新运行 sudo bash scripts/install-hibernate.sh 同步 HibernateDelaySec）；保存前校验关闭时间 ≥ 锁定时间。
 - **壁纸**：启用；亮色路径；暗色路径
 - 底部：重新载入 / 保存并应用 / 关闭 + 状态行
 - 写入使用 `toml::to_string_pretty` 全量写回；先读取现有 config 保留未在界面展示的字段（如 `theme.css_hot_reload`、`wallpaper.transition`、`gestures`）。

@@ -55,6 +55,21 @@
 - 构建无 warning、`cargo test` 29 passed；14:00 重启主程序（pid 6412）后 `已持有 handle-power-key 抑制锁 pid=6431` / idle 已启动。
 - 待用户测试：桌面按电源 → 应锁屏并黑屏；再按电源 → 亮屏显示自研锁屏；输入密码解锁。
 
+## 2026-12-18 14:52 按 Windows 电源状态重构：Modern Standby + 定时转休眠
+
+- Windows 逻辑（调研见对话汇报）：屏幕关闭只是 S0 内关显示；`睡眠` 是 S1–S3 或 Modern Standby（S0 低功耗空闲）；`休眠` 是 S4。Windows 的 “Hibernate after” 是进入睡眠后多久转休眠，而不是另一个从用户活动起算的空闲阈值。
+- 本机：`/sys/power/mem_sleep` = `[s2idle]`，即 Linux 的 suspend-to-idle，作为 Modern Standby 的对应实现；`systemctl suspend` 进入 s2idle。
+- `[idle]` 字段与默认值改为：
+  - `lock_after_secs = 300`（锁屏，屏幕仍亮）
+  - `display_off_after_secs = 480`（熄屏）
+  - `sleep_after_secs = 900`（**新增**：空闲后进入 Modern Standby，0=关闭）
+  - `hibernate_after_secs = 1800`（**语义改为 Windows Hibernate after**：进入 Modern Standby 后多少秒转休眠，0=不转；默认启用）
+- idle 实现：到 `sleep_after_secs` 时执行 `systemctl suspend-then-hibernate`（若 `hibernate_after_secs>0`，由 systemd RTC 唤醒后转休眠）或 `systemctl suspend`（若休眠延迟为 0）；不再从空闲直接 `hibernate`；`sleep_triggered` 防重复，并在活动/电源唤醒后重武装。环境变量 `PAPAPAD_IDLE_SLEEP_SECS` / `PAPAPAD_IDLE_HIBERNATE_SECS` 覆盖两个值。
+- `install-hibernate.sh` 新增：读取用户 `~/.config/papapad/config.toml` 的 `idle.hibernate_after_secs`（无配置默认 1800）写 `/etc/systemd/sleep.conf.d/90-papapad-hibernate.conf` 的 `HibernateDelaySec=<n>s`；备份/回滚该文件。**设置里修改休眠延迟后需重新 sudo 运行 install-hibernate.sh 同步此系统文件。**
+- 设置应用新增“睡眠 Modern Standby (0=关闭，秒)”；“睡眠后转休眠 (0=不转，秒)”标签/校验更新（睡眠>0 且 ≥ 息屏；休眠>0 需睡眠>0）。
+- 控制中心电源栏：「睡眠」→ `systemctl suspend`；新增「休眠」→ `systemctl hibernate`；重启/关机不变。协议 `AppCommand::Hibernate` 新增。
+- 待验证：`sudo bash scripts/install-hibernate.sh` 重跑同步 sleep.conf.d + 重启主程序后，15 分钟空闲 → s2idle；30 分钟（HibernateDelaySec=1800）后自动从 s2idle 转 hibernate；按电源键唤醒。
+
 ## 2026-12-18 14:07 增加空闲后系统休眠（hibernate）
 
 - 用户要求：配置项“多久空闲后息屏，多久后休眠（Windows 的休眠 = hibernate）”。

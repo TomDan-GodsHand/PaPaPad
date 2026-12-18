@@ -96,6 +96,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     idle::spawn(
         config.idle.lock_after_secs,
         config.idle.display_off_after_secs,
+        config.idle.sleep_after_secs,
         config.idle.hibernate_after_secs,
     );
 
@@ -230,6 +231,11 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 Some(AppCommand::Suspend) => {
                     if let Err(error) = run_system_command("systemctl", &["suspend"]).await {
                         send_failure(&events, "Suspend", &error).await;
+                    }
+                }
+                Some(AppCommand::Hibernate) => {
+                    if let Err(error) = run_system_command("systemctl", &["hibernate"]).await {
+                        send_failure(&events, "Hibernate", &error).await;
                     }
                 }
                 Some(AppCommand::Reboot) => {

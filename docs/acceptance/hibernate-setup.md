@@ -29,3 +29,16 @@ sudo systemctl hibernate
 - 若 `CanHibernate` 仍非 yes：看 `journalctl -b -u systemd-logind` 与 `cat /proc/cmdline` 是否包含 resume；检查 `swapon --show` 是否包含 /swap/swapfile。
 - 成功后：设置应用「系统休眠 hibernate」填秒数（须 ≥ 息屏时间，0=关闭）；PaPaPad idle 到点 `systemctl hibernate`；睡眠前 logind PrepareForSleep → 自研锁屏。
 - 已知风险：Surface 固件/驱动在 platform 模式 hibernate 可能失败；可尝试 `HibernateMode=shutdown`（在 `/etc/systemd/sleep.conf.d`）；首次测试前保存工作，并保留 TTY 回退。
+
+## 2026-12-18 14:42 安装结果验证
+
+- 用户已运行安装脚本并重启：`/proc/cmdline` 含 `resume=UUID=7c045d8a-5111-434d-9b00-9ab13bdd80ed resume_offset=5167480`；`swapon --show` = `/swap/swapfile file 12G 0B PRIO 200` + `/dev/zram0 3.8G 100`；HOOKS 含 `resume`。
+- 从 SSH 调 `CanHibernate` 返回 `s "challenge"` 是正常的：`pkaction --action-id org.freedesktop.login1.hibernate --verbose` 显示 `implicit active: yes`，但 `inactive/any: auth_admin_keep`；`loginctl show-session 3` = `Seat=seat0 Type=wayland Remote=no Active=yes State=active`。本地活跃桌面/PaPaPad idle 调用无需认证；SSH 需 `sudo`。`systemctl --no-ask-password hibernate` 在 SSH 报 Access denied（符合预期）。
+- 待实际测试：保存工作后本地执行 `systemctl hibernate` 或等 Modern Standby→休眠自动链；看 `systemctl hibernate` 是否成功以及电源键恢复。
+
+## 2026-12-18 14:52 Modern Standby 转换链
+
+- `/sys/power/mem_sleep` = `[s2idle]`（Linux Modern Standby 对应）；systemd 262 支持 `systemctl suspend-then-hibernate`。
+- `scripts/install-hibernate.sh` 会额外写 `/etc/systemd/sleep.conf.d/90-papapad-hibernate.conf`：`[Sleep]\nHibernateDelaySec=<idle.hibernate_after_secs 或 1800>s`（备份旧文件，rollback 时恢复/删除）。
+- PaPaPad idle 到 `sleep_after_secs`（默认900）执行 `systemctl suspend-then-hibernate`（若 hibernate_after_secs>0）或 `systemctl suspend`（若=0）；systemd RTC 在 HibernateDelaySec 后唤醒并转 hibernate。
+- **需重新运行 `sudo bash /home/tomdan/PaPaPad/scripts/install-hibernate.sh`** 以写入/更新 sleep.conf.d；并在修改 PaPaPad 设置里的休眠延迟后再跑一次。

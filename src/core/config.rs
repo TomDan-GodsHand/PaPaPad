@@ -190,7 +190,10 @@ impl Default for VkbdConfig {
 pub struct IdleConfig {
     pub lock_after_secs: u64,
     pub display_off_after_secs: u64,
-    /// 空闲后系统休眠（hibernate，S4）的秒数；0 = 关闭。需要系统已配置可恢复的 swap/resume。
+    /// 空闲后进入 Modern Standby（Linux s2idle suspend）的秒数；0 = 关闭。
+    pub sleep_after_secs: u64,
+    /// 进入 Modern Standby 后，再经过多少秒转 hibernate（Windows 的 Hibernate after 语义）；
+    /// 0 = 不自动转休眠。需要系统已配置可恢复的 swap/resume，并同步 systemd HibernateDelaySec。
     pub hibernate_after_secs: u64,
 }
 
@@ -199,7 +202,8 @@ impl Default for IdleConfig {
         Self {
             lock_after_secs: 300,
             display_off_after_secs: 480,
-            hibernate_after_secs: 0,
+            sleep_after_secs: 900,
+            hibernate_after_secs: 1800,
         }
     }
 }

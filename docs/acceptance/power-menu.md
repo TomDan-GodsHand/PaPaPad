@@ -1,0 +1,28 @@
+# 电源菜单（长按电源 + 音量键 3 秒）
+
+## 交互
+- 正常亮屏桌面下，同时**按住电源键 + 音量加（或音量减）键至少 3 秒** → 自研 idle 的 evdev 线程检测组合键，发送 `AppEvent::PowerMenuRequested`。
+- 主界面弹出全屏遮罩 + 居中电源面板，4 个按钮：
+  1. **重启** → `AppCommand::Reboot` → `systemctl reboot`
+  2. **休眠** → `AppCommand::Hibernate` → `systemctl hibernate`（正式 S4，已配置 swap/resume）
+  3. **关机** → `AppCommand::PowerOff` → `systemctl poweroff`
+  4. **注销** → `AppCommand::Logout` → `niri msg action quit --skip-confirmation`，结束 niri 会话回到自研 greeter 重新登录（退出登录）
+- 轻点遮罩空白处 / Esc 关闭；不执行任何操作。
+- 电源键单独短按仍保持：亮屏 → 锁屏并关闭显示器；熄屏 → 唤醒显示器并保留锁屏。
+- 锁屏状态下长按组合键会被忽略（不会在锁屏之上弹电源菜单）。
+- 控制中心**不再有电源栏**（原锁屏/睡眠/重启/关机按钮整块移除）；睡眠/自动休眠仍由 `PAPAPAD [idle]` 的 Windows 式计时（300/480/900/1800 秒默认）自动管理。
+- 调试：`PAPAPAD_SHOW_POWER_MENU=1 papapad` 启动时立即打开电源菜单，用于截图/视觉验证。
+
+## 实现
+- `src/backend/idle.rs`：evdev 追踪 `KEY_POWER`、`KEY_VOLUMEUP`、`KEY_VOLUMEDOWN` 的按下状态；`power_down && (volume_up || volume_down)` 持续 ≥3s 且当前未锁屏时 `events.try_send(PowerMenuRequested)`；电源键单按改为在**松开**时判断（若这次是按来唤醒屏幕或已触发组合键，则抑制松开动作）；音量键仍计入普通活动。
+- `src/protocol.rs`：`AppEvent::PowerMenuRequested`；`AppCommand::Hibernate`、`AppCommand::Logout` 重新加入（供电源菜单使用）。
+- `src/backend/mod.rs`：Hibernate 执行 `systemctl hibernate`；Logout 执行 `niri msg action quit --skip-confirmation`。
+- `src/ui/power_menu.rs`：独立 GTK layer-shell overlay（namespace `papapad-power-menu`，Layer::Overlay，全屏遮罩，键盘 Exclusive 支持 Esc），主题/形态随主界面切换。
+- `src/ui/topbar.rs`：创建并接收 `PowerMenuRequested` 打开；打开前关闭通知/控制中心、开始菜单；主题/形态同步。
+- `style/main.css`：`.power-menu-*` 样式（遮罩、面板、4 个按钮）。
+- `src/ui/center_panel.rs`：移除整个 power bar。
+
+## 验证状态（2026-12-18 15:05）
+- 构建成功，无 warning；`cargo test` 29 passed。
+- 尚未真机测试：当前用户仍停留在之前的自研锁屏（pid 13875），主程序仍是旧进程 1336；watcher 等在锁屏退出后重启新主程序。解锁后新主程序启动，然后需要手动按住 电源+音量 3 秒测试，或等后续用 `PAPAPAD_SHOW_POWER_MENU=1` 截图验证遮罩/按钮。
+- 注：未做真实的关机/重启/注销/休眠点击测试（避免打断当前会话）；注销依赖 niri 的 `quit` 命令行为：会话退出后 greetd 应重新启动 greeter。

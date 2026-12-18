@@ -621,3 +621,58 @@ window.papapad-surface {
   color: #ffb4b4;
   min-height: 20px;
 }
+
+/* ── 电源菜单：长按电源键 + 音量键 3 秒唤起 ───────────────────────── */
+.power-menu-window,
+.power-menu-root {
+  background-color: transparent;
+}
+
+.power-menu-backdrop {
+  background-color: rgba(0, 0, 0, 0.64);
+}
+
+.power-menu-panel {
+  padding: 28px;
+  border-radius: 26px;
+  background-color: @papapad_surface_strong_light;
+  border: 1px solid @papapad_border_light;
+  box-shadow: 0 18px 56px @papapad_shadow_light;
+  color: @papapad_text_light;
+}
+
+.theme-dark .power-menu-panel {
+  background-color: @papapad_surface_strong_dark;
+  border-color: @papapad_border_dark;
+  color: @papapad_text_dark;
+}
+
+.power-menu-title {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.power-menu-hint {
+  font-size: 13px;
+  opacity: 0.65;
+  margin-bottom: 8px;
+}
+
+.power-menu-button {
+  min-width: 200px;
+  min-height: 76px;
+  padding: 12px 20px;
+  border-radius: 18px;
+  border: none;
+  background-color: @papapad_button_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_light;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.theme-dark .power-menu-button {
+  background-color: @papapad_button_dark;
+  color: @papapad_text_dark;
+}

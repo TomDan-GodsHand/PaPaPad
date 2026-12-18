@@ -75,6 +75,7 @@ pub enum AppEvent {
         open: bool,
         left: bool,
     },
+    PowerMenuRequested,
     ThemeChanged {
         scheme: ThemeScheme,
     },
@@ -123,6 +124,8 @@ pub enum AppCommand {
     ToggleVkbd,
     LockSession,
     Suspend,
+    Hibernate,
+    Logout,
     Reboot,
     PowerOff,
     SetThemeScheme(ThemeScheme),

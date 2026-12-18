@@ -10,9 +10,12 @@ use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use async_channel::Sender;
 use evdev::{Device, EventSummary, KeyCode};
 use futures_util::StreamExt;
 use tracing::{info, warn};
+
+use crate::protocol::AppEvent;
 
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -21,6 +24,7 @@ struct InputDevice {
 }
 
 pub fn spawn(
+    events: Sender<AppEvent>,
     lock_after_secs: u64,
     off_after_secs: u64,
     sleep_after_secs: u64,
@@ -30,6 +34,7 @@ pub fn spawn(
         .name("papapad-idle".into())
         .spawn(move || {
             run_idle(
+                events,
                 lock_after_secs,
                 off_after_secs,
                 sleep_after_secs,
@@ -40,6 +45,7 @@ pub fn spawn(
 }
 
 fn run_idle(
+    events: Sender<AppEvent>,
     lock_after_secs: u64,
     off_after_secs: u64,
     sleep_after_secs: u64,
@@ -68,6 +74,12 @@ fn run_idle(
     let mut lock_triggered = false;
     let mut monitors_off = false;
     let mut sleep_triggered = false;
+    let mut power_down = false;
+    let mut volume_up_down = false;
+    let mut volume_down_down = false;
+    let mut combo_started: Option<Instant> = None;
+    let mut combo_triggered = false;
+    let mut suppress_power_release = false;
     loop {
         if let Some(child) = power_inhibitor.as_mut() {
             match child.try_wait() {
@@ -87,6 +99,7 @@ fn run_idle(
         }
         let mut activity = false;
         let mut power_pressed = false;
+        let mut power_released = false;
         if devices.is_empty() {
             std::thread::sleep(Duration::from_millis(250));
         } else {
@@ -116,13 +129,38 @@ fn run_idle(
                     match entry.device.fetch_events() {
                         Ok(events) => {
                             for event in events {
-                                if let EventSummary::Key(_, KeyCode::KEY_POWER, value) =
-                                    event.destructure()
-                                {
-                                    if value == 1 {
-                                        power_pressed = true;
+                                if let EventSummary::Key(_, code, value) = event.destructure() {
+                                    match code {
+                                        KeyCode::KEY_POWER => {
+                                            match value {
+                                                1 => {
+                                                    power_down = true;
+                                                    power_pressed = true;
+                                                }
+                                                0 => {
+                                                    power_down = false;
+                                                    power_released = true;
+                                                }
+                                                _ => {}
+                                            }
+                                            continue;
+                                        }
+                                        KeyCode::KEY_VOLUMEUP => {
+                                            if value == 1 {
+                                                volume_up_down = true;
+                                            } else if value == 0 {
+                                                volume_up_down = false;
+                                            }
+                                        }
+                                        KeyCode::KEY_VOLUMEDOWN => {
+                                            if value == 1 {
+                                                volume_down_down = true;
+                                            } else if value == 0 {
+                                                volume_down_down = false;
+                                            }
+                                        }
+                                        _ => {}
                                     }
-                                    continue;
                                 }
                                 if is_activity(&event) {
                                     activity = true;
@@ -138,10 +176,57 @@ fn run_idle(
             }
         }
 
-        if power_pressed && !monitors_off {
-            // 屏幕亮着按电源键：先保证锁屏，再关闭显示器。若已经处于锁屏状态（idle 已锁）
-            // 则只关显示器，不重复启动锁屏进程。
-            if !lock_triggered {
+        let combo_held = power_down && (volume_up_down || volume_down_down);
+        if combo_held {
+            if combo_started.is_none() {
+                combo_started = Some(Instant::now());
+            }
+        } else {
+            combo_started = None;
+            combo_triggered = false;
+        }
+
+        let woke_by_power = power_pressed && monitors_off;
+        if activity || woke_by_power {
+            last_activity = Instant::now();
+            sleep_triggered = false;
+            if woke_by_power {
+                info!("电源键（屏幕关闭）→ 唤醒显示器（锁屏保持）");
+                // 这次电源按下只用于唤醒；松开时不再触发锁屏/关闭显示器。
+                suppress_power_release = true;
+            }
+            if !power_pressed && lock_triggered {
+                info!("检测到输入活动，重新武装 idle 锁定");
+                lock_triggered = false;
+            }
+            if monitors_off {
+                set_monitors_power(true);
+                monitors_off = false;
+            }
+        }
+
+        if combo_held && !combo_triggered {
+            if let Some(started) = combo_started {
+                if started.elapsed() >= Duration::from_secs(3) {
+                    combo_triggered = true;
+                    suppress_power_release = true;
+                    if lock_triggered {
+                        info!("电源键+音量键长按 3 秒：当前为锁屏状态，忽略电源菜单");
+                    } else {
+                        info!("电源键+音量键长按 3 秒 → 打开电源菜单");
+                        if events.try_send(AppEvent::PowerMenuRequested).is_err() {
+                            warn!("发送电源菜单事件失败（UI 通道已满/关闭）");
+                        }
+                    }
+                }
+            }
+        }
+
+        if power_released {
+            if suppress_power_release {
+                suppress_power_release = false;
+            } else if !monitors_off && !lock_triggered {
+                // 单按电源键（没有和音量键组成长按组合）：锁屏并关闭显示器。
                 info!("电源键（屏幕亮着）→ 启动自研锁屏并关闭显示器");
                 match spawn_lock() {
                     Ok(mut child) => {
@@ -153,24 +238,12 @@ fn run_idle(
                     Err(_) => {}
                 }
                 lock_triggered = true;
-            } else {
+                set_monitors_power(false);
+                monitors_off = true;
+            } else if !monitors_off && lock_triggered {
                 info!("电源键（已锁屏）→ 关闭显示器");
-            }
-            set_monitors_power(false);
-            monitors_off = true;
-        } else if activity || (power_pressed && monitors_off) {
-            last_activity = Instant::now();
-            sleep_triggered = false;
-            if power_pressed && monitors_off {
-                info!("电源键（屏幕关闭）→ 唤醒显示器（锁屏保持）");
-            }
-            if !power_pressed && lock_triggered {
-                info!("检测到输入活动，重新武装 idle 锁定");
-                lock_triggered = false;
-            }
-            if monitors_off {
-                set_monitors_power(true);
-                monitors_off = false;
+                set_monitors_power(false);
+                monitors_off = true;
             }
         }
 

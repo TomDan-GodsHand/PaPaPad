@@ -22,6 +22,7 @@ use crate::core::theme::{ThemeManager, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::dock::DockUi;
+use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::rotation_fade::RotationFade;
 use crate::ui::start_menu::StartMenuUi;
 
@@ -79,6 +80,7 @@ pub fn present(
     let center_panel = CenterPanelUi::new(app, commands.clone(), theme_class);
     let rotation_fade = RotationFade::new(app);
     let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
+    let power_menu = PowerMenuUi::new(app, commands.clone(), theme_class);
     let dock = DockUi::new(
         app,
         commands.clone(),
@@ -215,6 +217,7 @@ pub fn present(
         commands: commands.clone(),
         dock,
         start_menu,
+        power_menu,
         center_panel,
         rotation_fade,
         last_orientation: Cell::new(initial_orientation),
@@ -224,6 +227,7 @@ pub fn present(
     ui.refresh_island();
     let initial_state = ui.store.borrow().state().clone();
     ui.start_menu.set_form(initial_state.form_factor);
+    ui.power_menu.set_form(initial_state.form_factor);
     ui.dock.apply_contrast(initial_state.use_light_text);
     ui.dock.refresh(&initial_state);
     ui.start_menu.update_apps(&initial_state.apps);
@@ -381,6 +385,9 @@ pub fn present(
             }
         }
     }
+    if std::env::var_os("PAPAPAD_SHOW_POWER_MENU").is_some() {
+        ui.power_menu.open();
+    }
 
     let ui_for_present = Rc::clone(&ui);
     drop(ui);
@@ -420,6 +427,7 @@ struct TopBarUi {
     commands: Sender<AppCommand>,
     dock: Rc<DockUi>,
     start_menu: Rc<StartMenuUi>,
+    power_menu: Rc<PowerMenuUi>,
     center_panel: Rc<CenterPanelUi>,
     rotation_fade: Rc<RotationFade>,
     last_orientation: Cell<ScreenOrientation>,
@@ -593,6 +601,11 @@ impl TopBarUi {
             AppEvent::TopEdgeDragEnd { open, left } => {
                 self.center_panel.end_top_drag(open, left);
             }
+            AppEvent::PowerMenuRequested => {
+                self.center_panel.close();
+                self.start_menu.close();
+                self.power_menu.open();
+            }
             AppEvent::ThemeChanged { scheme } => {
                 self.apply_theme(scheme);
             }
@@ -618,6 +631,7 @@ impl TopBarUi {
         let state = self.store.borrow().state().clone();
         self.dock.set_form(form);
         self.start_menu.set_form(form);
+        self.power_menu.set_form(form);
         self.dock.refresh(&state);
         self.center_panel.refresh(&state);
     }
@@ -645,6 +659,7 @@ impl TopBarUi {
         self.window.add_css_class(class);
         self.center_panel.set_theme_class(class);
         self.start_menu.set_theme_class(class);
+        self.power_menu.set_theme_class(class);
         self.dock.set_theme_class(class);
         info!(?scheme, class, "主题方案已切换");
     }

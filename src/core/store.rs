@@ -123,7 +123,8 @@ impl AppStore {
             AppEvent::FiveFingerPinch
             | AppEvent::DockEdgeSwipe
             | AppEvent::TopEdgeDrag { .. }
-            | AppEvent::TopEdgeDragEnd { .. } => DirtyFlags::empty(),
+            | AppEvent::TopEdgeDragEnd { .. }
+            | AppEvent::PowerMenuRequested => DirtyFlags::empty(),
             AppEvent::ThemeChanged { scheme } => {
                 self.state.theme_scheme = *scheme;
                 DirtyFlags::THEME

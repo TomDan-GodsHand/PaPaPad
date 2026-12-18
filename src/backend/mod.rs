@@ -94,6 +94,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     notify::spawn(events.clone());
     gesture::spawn(events.clone());
     idle::spawn(
+        events.clone(),
         config.idle.lock_after_secs,
         config.idle.display_off_after_secs,
         config.idle.sleep_after_secs,
@@ -231,6 +232,21 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 Some(AppCommand::Suspend) => {
                     if let Err(error) = run_system_command("systemctl", &["suspend"]).await {
                         send_failure(&events, "Suspend", &error).await;
+                    }
+                }
+                Some(AppCommand::Hibernate) => {
+                    if let Err(error) = run_system_command("systemctl", &["hibernate"]).await {
+                        send_failure(&events, "Hibernate", &error).await;
+                    }
+                }
+                Some(AppCommand::Logout) => {
+                    let result = run_system_command(
+                        "niri",
+                        &["msg", "action", "quit", "--skip-confirmation"],
+                    )
+                    .await;
+                    if let Err(error) = result {
+                        warn!(%error, "注销：退出 niri 会话失败");
                     }
                 }
                 Some(AppCommand::Reboot) => {

@@ -140,13 +140,13 @@ window.papapad-surface {
 }
 
 .notif-count-badge {
-  min-width: 11px;
-  min-height: 11px;
+  min-width: 10px;
+  min-height: 10px;
   padding: 0 2px;
   border-radius: 999px;
   background-color: @papapad_accent;
   color: #FFFFFF;
-  font-size: 8px;
+  font-size: 7.5px;
   font-weight: 700;
 }
 

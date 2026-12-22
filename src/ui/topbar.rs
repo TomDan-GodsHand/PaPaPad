@@ -1002,14 +1002,14 @@ impl TopBarUi {
             };
             if group.count > 1 {
                 let overlay = gtk::Overlay::new();
-                overlay.set_size_request(20, 18);
+                overlay.set_size_request(18, 16);
                 overlay.set_halign(gtk::Align::Center);
                 overlay.set_valign(gtk::Align::Center);
                 icon_widget.set_halign(gtk::Align::Start);
                 icon_widget.set_valign(gtk::Align::Center);
                 icon_widget.set_margin_start(1);
-                icon_widget.set_margin_end(5);
-                icon_widget.set_margin_top(2);
+                icon_widget.set_margin_end(3);
+                icon_widget.set_margin_top(1);
                 overlay.set_child(Some(&icon_widget));
                 let text = if group.count > 99 {
                     "99+".to_string()
@@ -1018,6 +1018,13 @@ impl TopBarUi {
                 };
                 let count_label = gtk::Label::new(Some(&text));
                 count_label.add_css_class("notif-count-badge");
+                count_label.set_xalign(0.5);
+                count_label.set_yalign(0.5);
+                if group.count < 10 {
+                    count_label.set_size_request(9, 9);
+                } else {
+                    count_label.add_css_class("notif-count-badge-wide");
+                }
                 count_label.set_halign(gtk::Align::End);
                 count_label.set_valign(gtk::Align::Start);
                 overlay.add_overlay(&count_label);

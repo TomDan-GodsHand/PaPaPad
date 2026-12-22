@@ -10,7 +10,7 @@ use std::os::fd::AsRawFd;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use evdev::{Device, KeyCode};
+use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode};
 use tracing::{info, warn};
 
 const STUCK_DURATION: Duration = Duration::from_millis(1200);
@@ -48,6 +48,9 @@ pub fn run() -> i32 {
         missing_since = None;
         info!(path = %path.display(), "正在监听 IPTSD Virtual Touchscreen");
         let mut last_event = Instant::now();
+        let mut last_btn_touch: Option<i32> = None;
+        let mut last_tracking_id: Option<i32> = None;
+        let mut events_in_touch: u64 = 0;
 
         loop {
             let mut poll_fd = libc::pollfd {
@@ -68,8 +71,25 @@ pub fn run() -> i32 {
                 match device.fetch_events() {
                     Ok(events) => {
                         let mut saw = false;
-                        for _ in events {
+                        for ev in events {
                             saw = true;
+                            match ev.destructure() {
+                                EventSummary::Key(_, KeyCode::BTN_TOUCH, val) => {
+                                    last_btn_touch = Some(val);
+                                    if val == 1 {
+                                        events_in_touch = 0;
+                                    }
+                                }
+                                EventSummary::AbsoluteAxis(
+                                    _,
+                                    AbsoluteAxisCode::ABS_MT_TRACKING_ID,
+                                    val,
+                                ) => {
+                                    last_tracking_id = Some(val);
+                                }
+                                _ => {}
+                            }
+                            events_in_touch = events_in_touch.saturating_add(1);
                         }
                         if saw {
                             last_event = Instant::now();
@@ -97,6 +117,13 @@ pub fn run() -> i32 {
                     .unwrap_or(true);
                 if cooled {
                     last_restart = Some(Instant::now());
+                    warn!(
+                        last_btn_touch = ?last_btn_touch,
+                        last_tracking_id = ?last_tracking_id,
+                        events_in_touch,
+                        elapsed_ms = last_event.elapsed().as_millis() as u64,
+                        "BTN_TOUCH 持续为 1 且无新事件，准备重启 iptsd"
+                    );
                     restart_iptsd();
                     break;
                 }

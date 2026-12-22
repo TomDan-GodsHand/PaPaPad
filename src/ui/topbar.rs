@@ -18,8 +18,8 @@ use tracing::{info, warn};
 
 use crate::core::config::{Config, SurfaceMaterial};
 use crate::core::state::{
-    AppEntry, AppState, FormFactor, MprisTrackState, ScreenOrientation, ThemeScheme, TrayItem,
-    TrayMenuEntry,
+    AppEntry, AppState, FormFactor, MprisTrackState, NotificationEntry, ScreenOrientation,
+    ThemeScheme, TrayItem, TrayMenuEntry,
 };
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, build_accent_css, resolve_theme_class};
@@ -126,7 +126,7 @@ pub fn present(
     tray_box.set_valign(gtk::Align::Center);
     tray_box.set_visible(false);
 
-    let notif_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let notif_box = gtk::Box::new(gtk::Orientation::Horizontal, 1);
     notif_box.add_css_class("notif-cluster");
     notif_box.set_valign(gtk::Align::Center);
     notif_box.set_visible(false);
@@ -960,29 +960,10 @@ impl TopBarUi {
                 self.update_cluster_separator();
                 return;
             }
-            let mut order: Vec<String> = Vec::new();
-            let mut counts: HashMap<String, (usize, String, String)> = HashMap::new();
-            for entry in &state.notifications {
-                let key = if entry.app_name.trim().is_empty() {
-                    "PaPaPad".to_string()
-                } else {
-                    entry.app_name.clone()
-                };
-                if let Some(info) = counts.get_mut(&key) {
-                    info.0 += 1;
-                } else {
-                    order.push(key.clone());
-                    counts.insert(key, (1, entry.app_icon.clone(), entry.summary.clone()));
-                }
-            }
-            let mut resolved = Vec::new();
-            for name in order {
-                if let Some((count, app_icon, summary)) = counts.remove(&name) {
-                    let matched_icon = resolve_notification_icon(&name, &app_icon, &state.apps);
-                    resolved.push((name, count, summary, matched_icon));
-                }
-            }
-            (state.form_factor, resolved)
+            (
+                state.form_factor,
+                group_notifications(&state.notifications, &state.apps),
+            )
         };
 
         self.notif_box.set_visible(true);
@@ -996,26 +977,49 @@ impl TopBarUi {
             (groups.as_slice(), &[][..])
         };
 
-        for (name, count, summary, icon) in inline {
+        for group in inline {
             let btn = gtk::Button::new();
             btn.add_css_class("topbar-button");
             btn.add_css_class("notif-icon-button");
             btn.set_valign(gtk::Align::Center);
-            btn.set_tooltip_text(Some(&format!("{name}（{count} 条）：{summary}")));
-            if let Some(icon_str) = icon {
+            btn.set_tooltip_text(Some(&format!(
+                "{}（{} 条）：{}",
+                group.name, group.count, group.summary
+            )));
+            let icon_widget: gtk::Widget = if let Some(icon_str) = group.icon.as_deref() {
                 let path = std::path::Path::new(icon_str);
-                let img = if path.is_file() {
-                    build_scaled_file_icon(path, 14)
+                if path.is_file() {
+                    build_scaled_file_icon(path, 14).upcast()
                 } else {
                     let img = gtk::Image::from_icon_name(icon_str);
                     img.set_pixel_size(14);
                     img.set_halign(gtk::Align::Center);
                     img.set_valign(gtk::Align::Center);
-                    img
-                };
-                btn.set_child(Some(&img));
+                    img.upcast()
+                }
             } else {
-                btn.set_child(Some(&build_mini_start_icon()));
+                build_mini_start_icon().upcast()
+            };
+            if group.count > 1 {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 1);
+                row.set_halign(gtk::Align::Center);
+                row.set_valign(gtk::Align::Center);
+                icon_widget.set_halign(gtk::Align::Center);
+                icon_widget.set_valign(gtk::Align::Center);
+                row.append(&icon_widget);
+                let text = if group.count > 99 {
+                    "99+".to_string()
+                } else {
+                    group.count.to_string()
+                };
+                let count_label = gtk::Label::new(Some(&text));
+                count_label.add_css_class("notif-count-badge");
+                count_label.set_halign(gtk::Align::Center);
+                count_label.set_valign(gtk::Align::Start);
+                row.append(&count_label);
+                btn.set_child(Some(&row));
+            } else {
+                btn.set_child(Some(&icon_widget));
             }
             let weak = Rc::downgrade(self);
             btn.connect_clicked(move |_| {
@@ -1027,7 +1031,7 @@ impl TopBarUi {
         }
 
         if !overflow.is_empty() {
-            let extra_count: usize = overflow.iter().map(|g| g.1).sum();
+            let extra_count: usize = overflow.iter().map(|g| g.count).sum();
             let badge = gtk::Button::with_label(&format!("+{extra_count}"));
             badge.add_css_class("topbar-button");
             badge.add_css_class("notif-overflow-badge");
@@ -1530,6 +1534,60 @@ fn build_tray_icon(item: &TrayItem, size: i32) -> gtk::Widget {
     label.upcast()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NotificationGroup {
+    name: String,
+    count: usize,
+    summary: String,
+    icon: Option<String>,
+}
+
+fn group_notifications(
+    notifications: &[NotificationEntry],
+    apps: &[AppEntry],
+) -> Vec<NotificationGroup> {
+    let mut order: Vec<String> = Vec::new();
+    let mut map: HashMap<String, NotificationGroup> = HashMap::new();
+    for entry in notifications {
+        let matched_icon = resolve_notification_icon(&entry.app_name, &entry.app_icon, apps);
+        let key = match matched_icon.as_deref() {
+            None => "__system__".to_string(),
+            Some(icon) => {
+                let name_key = entry.app_name.trim().to_ascii_lowercase();
+                if name_key.is_empty() {
+                    icon.to_string()
+                } else {
+                    name_key
+                }
+            }
+        };
+        if let Some(group) = map.get_mut(&key) {
+            group.count += 1;
+            group.summary = entry.summary.clone();
+        } else {
+            let display_name = if entry.app_name.trim().is_empty() {
+                "PaPaPad".to_string()
+            } else {
+                entry.app_name.trim().to_string()
+            };
+            order.push(key.clone());
+            map.insert(
+                key,
+                NotificationGroup {
+                    name: display_name,
+                    count: 1,
+                    summary: entry.summary.clone(),
+                    icon: matched_icon,
+                },
+            );
+        }
+    }
+    order
+        .into_iter()
+        .filter_map(|k| map.remove(&k))
+        .collect()
+}
+
 fn resolve_notification_icon(app_name: &str, app_icon: &str, apps: &[AppEntry]) -> Option<String> {
     let lower_name = app_name.trim().to_ascii_lowercase();
     if lower_name.is_empty()
@@ -1805,5 +1863,27 @@ mod tests {
         assert!(!tray_item_is_hidden("", &hidden));
         assert!(!tray_item_is_hidden("nm-applet", &[]));
         assert!(!tray_item_is_hidden("nm-applet", &["".to_string()]));
+    }
+
+    #[test]
+    fn group_notifications_merges_system_and_same_app_entries() {
+        let entry = |id: u32, app_name: &str, summary: &str| NotificationEntry {
+            id,
+            app_name: app_name.to_string(),
+            app_icon: String::new(),
+            summary: summary.to_string(),
+            body: String::new(),
+            time: String::new(),
+        };
+        let list = vec![
+            entry(1, "PaPaPad", "first"),
+            entry(2, "notify-send", "second"),
+            entry(3, "", "third"),
+        ];
+        let groups = group_notifications(&list, &[]);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].count, 3);
+        assert_eq!(groups[0].summary, "third");
+        assert!(groups[0].icon.is_none());
     }
 }

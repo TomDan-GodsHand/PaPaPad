@@ -133,10 +133,21 @@ window.papapad-surface {
 }
 
 .notif-icon-button {
-  min-width: 24px;
-  min-height: 22px;
-  padding: 0 4px;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 2px;
   border-radius: 999px;
+}
+
+.notif-count-badge {
+  min-width: 11px;
+  min-height: 11px;
+  padding: 0 2px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+  font-size: 8px;
+  font-weight: 700;
 }
 
 .notif-overflow-badge {

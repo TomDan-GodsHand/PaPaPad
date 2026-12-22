@@ -25,12 +25,13 @@ pub fn spawn(
     mut form_rx: watch::Receiver<FormFactor>,
     mut focus_rx: watch::Receiver<bool>,
     mut commands: mpsc::Receiver<VkbdCommand>,
-    config: Config,
+    mut config_rx: watch::Receiver<Config>,
 ) {
     tokio::spawn(async move {
-        let auto_popup = config.vkbd.auto_popup_in_tablet;
-        let landscape_height = config.vkbd.landscape_height;
-        let portrait_height = config.vkbd.portrait_height;
+        let initial_cfg = config_rx.borrow().clone();
+        let mut auto_popup = initial_cfg.vkbd.auto_popup_in_tablet;
+        let mut landscape_height = initial_cfg.vkbd.landscape_height;
+        let mut portrait_height = initial_cfg.vkbd.portrait_height;
         let mut form = *form_rx.borrow();
         let mut focused = *focus_rx.borrow();
         let mut child: Option<Child> = None;
@@ -124,6 +125,23 @@ pub fn spawn(
                     override_visible = None;
                     manual_hide_until = None;
                     info!(?form, "VkbdBridge 收到 FormFactor 变化");
+                }
+                changed = config_rx.changed() => {
+                    if changed.is_err() { break; }
+                    let cfg = config_rx.borrow().vkbd.clone();
+                    let size_changed = cfg.landscape_height != landscape_height
+                        || cfg.portrait_height != portrait_height;
+                    auto_popup = cfg.auto_popup_in_tablet;
+                    landscape_height = cfg.landscape_height;
+                    portrait_height = cfg.portrait_height;
+                    info!(auto_popup, landscape_height, portrait_height, "VkbdBridge 配置已热更新");
+                    if size_changed {
+                        if let Some(mut running) = child.take() {
+                            let _ = running.kill().await;
+                            remove_pidfile();
+                            shown = false;
+                        }
+                    }
                 }
                 changed = focus_rx.changed() => {
                     if changed.is_err() { break; }

@@ -1310,121 +1310,409 @@ switch slider {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
 }
 
-/* ── 设置应用（Design Language v1.0 卡片化） ─────────────────────────── */
+/* ── 设置应用（Windows 11 Fluent 2 · 方案 A 布局 + 方案 C Dock 切换器） ── */
 window.settings-window.theme-light {
-  background-color: #F4F3F0;
-  background-image: linear-gradient(155deg, #F8F7F4 0%, #EFECE6 100%);
-  color: @papapad_text_light;
+  background-color: @papapad_f2_base_light;
+  background-image: none;
+  color: @papapad_f2_text_light;
 }
 
 window.settings-window.theme-dark {
-  background-color: #0E1117;
-  background-image: linear-gradient(155deg, #0E1117 0%, #151924 100%);
-  color: @papapad_text_dark;
+  background-color: @papapad_f2_base_dark;
+  background-image: none;
+  color: @papapad_f2_text_dark;
 }
 
-.settings-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: @papapad_text_light;
+.settings-sidebar {
+  padding: 14px 10px;
 }
 
-.theme-dark .settings-title {
-  color: @papapad_text_dark;
+.settings-profile {
+  padding: 6px 8px;
 }
 
-.settings-hint,
-.settings-status {
+.settings-avatar {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
   font-size: 12px;
-  color: @papapad_text_secondary_light;
+  font-weight: 600;
 }
 
-.theme-dark .settings-hint,
-.theme-dark .settings-status {
-  color: @papapad_text_secondary_dark;
+.settings-user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .settings-user-name {
+  color: @papapad_f2_text_dark;
+}
+
+.settings-search {
+  min-height: 32px;
+  border-radius: 4px;
+  background-color: @papapad_f2_card_light;
+  border: 1px solid @papapad_f2_border_light;
+  border-bottom-color: rgba(0, 0, 0, 0.16);
+}
+
+.theme-dark .settings-search {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: @papapad_f2_border_dark;
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+}
+
+.settings-search:focus-within {
+  border-bottom: 2px solid @papapad_accent;
+}
+
+.settings-nav-btn {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 6px;
+  padding: 7px 10px 7px 6px;
+  min-height: 36px;
+  font-size: 13px;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .settings-nav-btn {
+  color: @papapad_f2_text_dark;
+}
+
+.settings-nav-btn:hover {
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .settings-nav-btn:hover {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.settings-nav-btn.is-active {
+  background-color: rgba(0, 0, 0, 0.055);
+  font-weight: 600;
+}
+
+.theme-dark .settings-nav-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.settings-nav-indicator {
+  min-width: 3px;
+  min-height: 16px;
+  border-radius: 999px;
+  background-color: transparent;
+}
+
+.settings-nav-btn.is-active .settings-nav-indicator {
+  background-color: @papapad_accent;
+}
+
+.settings-header {
+  padding: 20px 28px 12px 24px;
+}
+
+.settings-page-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .settings-page-title {
+  color: @papapad_f2_text_dark;
+}
+
+.settings-applied-pill {
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  background-color: rgba(15, 123, 15, 0.12);
+  color: #0F7B0F;
+}
+
+.theme-dark .settings-applied-pill {
+  background-color: rgba(108, 203, 95, 0.16);
+  color: #6CCB5F;
+}
+
+.settings-page {
+  padding: 4px 28px 28px 24px;
+}
+
+.settings-group-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: @papapad_f2_sub_light;
+  margin-top: 8px;
+}
+
+.theme-dark .settings-group-label {
+  color: @papapad_f2_sub_dark;
 }
 
 .settings-card {
-  padding: 16px 18px;
-  border-radius: 20px;
-  background-color: @papapad_surface_strong_light;
-  border: 1px solid @papapad_border_light;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  border-radius: 8px;
+  background-color: @papapad_f2_card_light;
+  border: 1px solid @papapad_f2_border_light;
+  box-shadow: none;
 }
 
 .theme-dark .settings-card {
-  background-color: @papapad_surface_strong_dark;
-  border-color: @papapad_border_dark;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  background-color: @papapad_f2_card_dark;
+  border-color: @papapad_f2_border_dark;
+  box-shadow: none;
 }
 
-.material-glass.theme-light .settings-card {
-  background-color: rgba(255, 255, 255, 0.60);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+.settings-card-pad {
+  padding: 14px 16px;
 }
 
-.material-glass.theme-dark .settings-card {
-  background-color: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+.settings-hero-card {
+  padding: 16px 18px;
 }
 
-.material-mica.theme-light .settings-card {
-  background-image: linear-gradient(155deg, rgba(252, 251, 249, 0.94), @papapad_accent_tint);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
-}
-
-.material-mica.theme-dark .settings-card {
-  background-image: linear-gradient(155deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
-}
-
-.settings-section-title {
+.settings-hero-badge {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 8px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
   font-size: 14px;
+  font-weight: 700;
+}
+
+.settings-hero-title {
+  font-size: 16px;
   font-weight: 600;
-  color: @papapad_accent;
+  color: @papapad_f2_text_light;
 }
 
-.settings-row {
-  min-height: 36px;
+.theme-dark .settings-hero-title {
+  color: @papapad_f2_text_dark;
 }
 
-.settings-row-label {
-  font-size: 14px;
+.settings-row-title {
+  font-size: 13.5px;
   font-weight: 500;
-  color: @papapad_text_light;
+  color: @papapad_f2_text_light;
 }
 
-.theme-dark .settings-row-label {
-  color: @papapad_text_dark;
+.theme-dark .settings-row-title {
+  color: @papapad_f2_text_dark;
+}
+
+.settings-row-desc {
+  font-size: 12px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .settings-row-desc {
+  color: @papapad_f2_sub_dark;
+}
+
+.settings-list-row {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.025);
+}
+
+.theme-dark .settings-list-row {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.settings-expander-head {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 14px 16px;
+  border-radius: 0;
+}
+
+.settings-expander-head:hover {
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .settings-expander-head:hover {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.settings-expander-body {
+  border-top: 1px solid @papapad_f2_divider_light;
+  background-color: rgba(0, 0, 0, 0.015);
+}
+
+.theme-dark .settings-expander-body {
+  border-top-color: @papapad_f2_divider_dark;
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.settings-exp-row {
+  padding: 10px 16px;
+  border-bottom: 1px solid @papapad_f2_divider_light;
+}
+
+.theme-dark .settings-exp-row {
+  border-bottom-color: @papapad_f2_divider_dark;
 }
 
 .settings-window entry,
 .settings-window spinbutton,
 .settings-window dropdown > button {
-  min-height: 34px;
-  border-radius: 14px;
-  border: 1px solid @papapad_border_light;
-  background-color: rgba(255, 255, 255, 0.80);
+  min-height: 32px;
+  border-radius: 4px;
+  border: 1px solid @papapad_f2_border_light;
+  border-bottom-color: rgba(0, 0, 0, 0.16);
+  background-color: @papapad_f2_card_light;
   background-image: none;
   box-shadow: none;
-  color: @papapad_text_light;
+  color: @papapad_f2_text_light;
 }
 
 .theme-dark .settings-window entry,
 .theme-dark .settings-window spinbutton,
 .theme-dark .settings-window dropdown > button {
-  border-color: @papapad_border_dark;
-  background-color: rgba(255, 255, 255, 0.09);
-  color: @papapad_text_dark;
+  border-color: @papapad_f2_border_dark;
+  border-bottom-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: @papapad_f2_text_dark;
 }
 
 .settings-window entry:focus-within,
 .settings-window spinbutton:focus-within {
+  border-bottom: 2px solid @papapad_accent;
+}
+
+.w11-btn-std {
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: 1px solid @papapad_f2_border_light;
+  border-bottom-color: rgba(0, 0, 0, 0.16);
+  background-color: @papapad_f2_card_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_text_light;
+  font-size: 12px;
+}
+
+.theme-dark .w11-btn-std {
+  border-color: @papapad_f2_border_dark;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: @papapad_f2_text_dark;
+}
+
+.w11-btn-std:hover {
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .w11-btn-std:hover {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.w11-btn-accent {
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: none;
+  background-color: @papapad_accent;
+  background-image: none;
+  box-shadow: none;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.settings-seg-btn {
+  min-height: 34px;
+  border-radius: 4px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: rgba(0, 0, 0, 0.025);
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_text_light;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.theme-dark .settings-seg-btn {
+  border-color: @papapad_f2_border_dark;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: @papapad_f2_text_dark;
+}
+
+.settings-seg-btn.is-active {
+  background-color: @papapad_accent;
+  border-color: transparent;
+  color: #FFFFFF;
+}
+
+/* 方案 C：Dock 四边可视化切换卡片 */
+.settings-dock-pick {
+  padding: 10px 8px;
+  border-radius: 6px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: rgba(0, 0, 0, 0.02);
+  background-image: none;
+  box-shadow: none;
+}
+
+.theme-dark .settings-dock-pick {
+  border-color: @papapad_f2_border_dark;
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.settings-dock-pick.is-active {
   border-color: @papapad_accent;
+  background-color: alpha(@papapad_accent, 0.10);
+}
+
+.settings-dock-screen {
+  min-width: 58px;
+  min-height: 38px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  background-color: @papapad_f2_base_light;
+  padding: 3px;
+}
+
+.theme-dark .settings-dock-screen {
+  border-color: rgba(255, 255, 255, 0.22);
+  background-color: @papapad_f2_base_dark;
+}
+
+.settings-dock-bar {
+  background-color: @papapad_accent;
+  border-radius: 2px;
+}
+
+.dock-prev-top,
+.dock-prev-bottom {
+  min-height: 5px;
+  min-width: 32px;
+}
+
+.dock-prev-left,
+.dock-prev-right {
+  min-width: 5px;
+  min-height: 20px;
+}
+
+.settings-wp-preview {
+  border-radius: 6px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
+.theme-dark .settings-wp-preview {
+  border-color: @papapad_f2_border_dark;
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 .settings-accent-swatch {
@@ -1432,13 +1720,13 @@ window.settings-window.theme-dark {
   min-height: 24px;
   padding: 0;
   border-radius: 999px;
-  border: 2px solid rgba(255, 255, 255, 0.75);
+  border: 2px solid rgba(255, 255, 255, 0.80);
   background-image: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.20);
 }
 
+.settings-accent-swatch.swatch-fluent { background-color: #0078D4; }
 .settings-accent-swatch.swatch-orange { background-color: #EB762A; }
-.settings-accent-swatch.swatch-blue { background-color: #3B82F6; }
 .settings-accent-swatch.swatch-green { background-color: #10B981; }
 .settings-accent-swatch.swatch-purple { background-color: #8B5CF6; }
 .settings-accent-swatch.swatch-rose { background-color: #F43F5E; }

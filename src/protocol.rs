@@ -100,6 +100,7 @@ pub enum AppEvent {
     TrayHiddenIdsChanged(Vec<String>),
     TrayOrderChanged(Vec<String>),
     ClockFormatChanged(String),
+    ConfigUpdated(Box<crate::core::config::Config>),
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {
@@ -163,6 +164,7 @@ pub enum AppCommand {
     SetTrayHiddenIds(Vec<String>),
     SetTrayOrder(Vec<String>),
     SetClockFormat(String),
+    ApplyConfig(Box<crate::core::config::Config>),
     TrayActivate {
         bus_name: String,
         object_path: String,

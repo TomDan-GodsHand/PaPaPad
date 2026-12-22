@@ -110,7 +110,7 @@ pub struct CenterPanelUi {
     panel: gtk::Box,
     backdrop: gtk::Box,
     stack: gtk::Stack,
-    dock_position: DockPosition,
+    dock_position: Cell<DockPosition>,
     form_factor: Cell<FormFactor>,
 
     // ── 通知中心 ───────────────────────────────────────────────────────
@@ -436,7 +436,7 @@ impl CenterPanelUi {
             panel,
             backdrop,
             stack,
-            dock_position,
+            dock_position: Cell::new(dock_position),
             form_factor: Cell::new(FormFactor::Desktop),
             notif_count_badge,
             notif_dnd_button,
@@ -687,6 +687,11 @@ impl CenterPanelUi {
         self.rebuild_notifications(&notifs);
     }
 
+    pub fn set_dock_position(&self, pos: DockPosition) {
+        self.dock_position.set(pos);
+        self.apply_layout();
+    }
+
     fn apply_layout(&self) {
         let form = self.form_factor.get();
         let page = self.page.get();
@@ -712,7 +717,7 @@ impl CenterPanelUi {
                 self.panel.add_css_class("center-panel-control");
                 self.panel
                     .set_size_request(CONTROL_CENTER_WIDTH_DESKTOP, -1);
-                match self.dock_position {
+                match self.dock_position.get() {
                     DockPosition::Bottom => {
                         self.panel.set_halign(gtk::Align::End);
                         self.panel.set_valign(gtk::Align::End);
@@ -754,7 +759,7 @@ impl CenterPanelUi {
                 self.panel.add_css_class("center-panel-notifications");
                 self.panel.set_valign(gtk::Align::Fill);
                 self.panel.set_size_request(NOTIFY_CENTER_WIDTH_DESKTOP, -1);
-                match self.dock_position {
+                match self.dock_position.get() {
                     DockPosition::Bottom => {
                         self.panel.set_halign(gtk::Align::End);
                         self.panel.set_margin_end(PANEL_EDGE_MARGIN);

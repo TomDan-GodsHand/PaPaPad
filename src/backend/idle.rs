@@ -25,36 +25,23 @@ struct InputDevice {
 
 pub fn spawn(
     events: Sender<AppEvent>,
-    lock_after_secs: u64,
-    off_after_secs: u64,
-    sleep_after_secs: u64,
-    hibernate_after_secs: u64,
+    config_rx: tokio::sync::watch::Receiver<crate::core::config::Config>,
 ) {
     let _ = std::thread::Builder::new()
         .name("papapad-idle".into())
-        .spawn(move || {
-            run_idle(
-                events,
-                lock_after_secs,
-                off_after_secs,
-                sleep_after_secs,
-                hibernate_after_secs,
-            )
-        });
+        .spawn(move || run_idle(events, config_rx));
     spawn_sleep_watcher();
 }
 
 fn run_idle(
     events: Sender<AppEvent>,
-    lock_after_secs: u64,
-    off_after_secs: u64,
-    sleep_after_secs: u64,
-    hibernate_after_secs: u64,
+    config_rx: tokio::sync::watch::Receiver<crate::core::config::Config>,
 ) {
-    let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", lock_after_secs);
-    let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", off_after_secs);
-    let sleep_after = env_secs_opt("PAPAPAD_IDLE_SLEEP_SECS", sleep_after_secs);
-    let hibernate_after = env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", hibernate_after_secs);
+    let init_idle = config_rx.borrow().idle.clone();
+    let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", init_idle.lock_after_secs);
+    let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", init_idle.display_off_after_secs);
+    let sleep_after = env_secs_opt("PAPAPAD_IDLE_SLEEP_SECS", init_idle.sleep_after_secs);
+    let hibernate_after = env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", init_idle.hibernate_after_secs);
     // 接管电源键：否则 logind 默认 HandlePowerKey=poweroff 会把“按电源键唤醒”变成关机，
     // 表现为屏幕亮一下又黑。抑制后由本进程 evdev idle 把电源键当普通活动唤醒显示器。
     let mut power_inhibitor = spawn_power_key_inhibitor();
@@ -285,6 +272,12 @@ fn run_idle(
             }
         }
 
+        let idle_cfg = config_rx.borrow().idle.clone();
+        let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", idle_cfg.lock_after_secs);
+        let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", idle_cfg.display_off_after_secs);
+        let sleep_after = env_secs_opt("PAPAPAD_IDLE_SLEEP_SECS", idle_cfg.sleep_after_secs);
+        let hibernate_after =
+            env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", idle_cfg.hibernate_after_secs);
         let idle = last_activity.elapsed();
         if idle >= lock_after && !lock_triggered {
             info!(idle_secs = idle.as_secs(), "空闲超时 → 启动自研锁屏");

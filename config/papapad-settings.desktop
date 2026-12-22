@@ -2,7 +2,7 @@
 Type=Application
 Name=PaPaPad 设置
 Comment=设置 PaPaPad 的外观、Dock、虚拟键盘、空闲锁屏与壁纸
-Exec=/home/tomdan/PaPaPad/target/debug/papapad --settings
+Exec=/home/tomdan/PaPaPad/target/release/papapad --settings
 Icon=/home/tomdan/PaPaPad/assets/papapad-settings.svg
 Terminal=false
 Categories=Settings;System;

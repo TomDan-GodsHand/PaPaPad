@@ -278,7 +278,7 @@ pub fn present(
         root: center_box,
         store: RefCell::new(AppStore::new(state)),
         theme: RefCell::new(theme),
-        config: config.clone(),
+        config: RefCell::new(config.clone()),
         layer_shell,
         clock_label,
         clock_format,
@@ -398,7 +398,7 @@ struct TopBarUi {
     root: gtk::CenterBox,
     store: RefCell<AppStore>,
     theme: RefCell<ThemeManager>,
-    config: Config,
+    config: RefCell<Config>,
     layer_shell: bool,
     clock_label: gtk::Label,
     clock_format: Rc<RefCell<String>>,
@@ -618,6 +618,42 @@ impl TopBarUi {
                 self.dock.refresh_clock(&fmt);
                 info!(format = %fmt, "顶栏时间格式已更新");
             }
+            AppEvent::ConfigUpdated(new_cfg) => {
+                let cfg = *new_cfg;
+                *self.config.borrow_mut() = cfg.clone();
+                self.apply_theme(cfg.theme.scheme);
+                self.apply_material(cfg.theme.material);
+                self.accent_provider
+                    .load_from_string(&build_accent_css(&cfg.theme.accent));
+                self.start_menu.set_layout(cfg.dock.start_menu_layout);
+                self.show_battery_percentage
+                    .set(cfg.topbar.show_battery_percentage);
+                *self.tray_hidden_ids.borrow_mut() = cfg.topbar.tray_hidden_ids.clone();
+                *self.tray_order.borrow_mut() = cfg.topbar.tray_order.clone();
+                let fmt = if cfg.topbar.clock_format.trim().is_empty() {
+                    crate::core::config::DEFAULT_CLOCK_FORMAT.to_string()
+                } else {
+                    cfg.topbar.clock_format.clone()
+                };
+                *self.clock_format.borrow_mut() = fmt.clone();
+                self.clock_label.set_text(&clock_text(&fmt));
+                self.dock.apply_config(&cfg);
+                self.dock.refresh_clock(&fmt);
+                self.center_panel.set_dock_position(cfg.dock.position);
+                self.calendar_popup.set_dock_position(cfg.dock.position);
+                let form = self.store.borrow().state().form_factor;
+                let height = topbar_height(&cfg, form);
+                self.root.set_size_request(-1, height);
+                if self.layer_shell && form == FormFactor::Tablet {
+                    self.window.set_exclusive_zone(height);
+                }
+                self.calendar_popup.set_form(form);
+                let state = self.store.borrow().state().clone();
+                self.dock.refresh(&state);
+                self.refresh_status();
+                self.refresh_tray();
+                info!("全量配置已实时热生效");
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
             }
@@ -628,7 +664,7 @@ impl TopBarUi {
         self.window.remove_css_class("mode-desktop");
         self.window.remove_css_class("mode-tablet");
         self.window.add_css_class(form.css_class());
-        let height = topbar_height(&self.config, form);
+        let height = topbar_height(&self.config.borrow(), form);
         self.root.set_size_request(-1, height);
         match form {
             FormFactor::Desktop => {

@@ -19,7 +19,7 @@ use crate::core::state::FormFactor;
 pub struct CalendarPopup {
     window: gtk::ApplicationWindow,
     frame: gtk::Box,
-    dock_position: DockPosition,
+    dock_position: Cell<DockPosition>,
     open: Cell<bool>,
     registry: Rc<RefCell<CalendarRegistry>>,
     view_year: Cell<i32>,
@@ -176,7 +176,7 @@ impl CalendarPopup {
         let ui = Rc::new(Self {
             window: window.clone(),
             frame,
-            dock_position,
+            dock_position: Cell::new(dock_position),
             open: Cell::new(false),
             registry: Rc::new(RefCell::new(CalendarRegistry::new())),
             view_year: Cell::new(today.year()),
@@ -297,6 +297,10 @@ impl CalendarPopup {
         self.window.add_css_class(class);
     }
 
+    pub fn set_dock_position(&self, pos: DockPosition) {
+        self.dock_position.set(pos);
+    }
+
     pub fn set_form(&self, form: FormFactor) {
         self.frame.set_margin_top(0);
         self.frame.set_margin_bottom(0);
@@ -309,7 +313,7 @@ impl CalendarPopup {
                 self.frame.set_margin_top(6);
                 self.frame.set_margin_end(10);
             }
-            FormFactor::Desktop => match self.dock_position {
+            FormFactor::Desktop => match self.dock_position.get() {
                 DockPosition::Left => {
                     self.frame.set_halign(gtk::Align::Start);
                     self.frame.set_valign(gtk::Align::End);

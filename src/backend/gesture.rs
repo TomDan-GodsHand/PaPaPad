@@ -23,12 +23,15 @@ const TOP_DRAG_OPEN_THRESHOLD: f64 = 0.01;
 /// 下拉过程中从最高点往回（上）拖超过 2% 屏高 → 视为拖回取消，松手不打开；再创新高才重新武装。
 const TOP_DRAG_REVERSED_DROP: f64 = 0.02;
 
-pub fn spawn(events: Sender<AppEvent>, dock_position: DockPosition) {
+pub fn spawn(
+    events: Sender<AppEvent>,
+    config_rx: tokio::sync::watch::Receiver<crate::core::config::Config>,
+) {
     let _ = std::thread::Builder::new()
         .name("papapad-gesture".into())
         .spawn(move || {
             loop {
-                if let Err(error) = run(&events, dock_position) {
+                if let Err(error) = run(&events, &config_rx) {
                     warn!(%error, "触屏手势设备读取结束，2 秒后重试");
                     std::thread::sleep(Duration::from_secs(2));
                 }
@@ -80,7 +83,11 @@ fn find_touchscreen() -> Result<Device, String> {
     Err("未找到支持 MT 的 Virtual Touchscreen 设备".into())
 }
 
-fn run(events: &Sender<AppEvent>, dock_position: DockPosition) -> Result<(), String> {
+fn run(
+    events: &Sender<AppEvent>,
+    config_rx: &tokio::sync::watch::Receiver<crate::core::config::Config>,
+) -> Result<(), String> {
+    let dock_position = config_rx.borrow().dock.position;
     let mut device = find_touchscreen()?;
     let mut y_min = 0i32;
     let mut y_max = 1000i32;
@@ -190,6 +197,7 @@ fn run(events: &Sender<AppEvent>, dock_position: DockPosition) -> Result<(), Str
                     }
                 }
                 EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
+                    let cur_dock_pos = config_rx.borrow().dock.position;
                     evaluate(
                         &slots,
                         x_min,
@@ -199,7 +207,7 @@ fn run(events: &Sender<AppEvent>, dock_position: DockPosition) -> Result<(), Str
                         y_max,
                         y_range,
                         x_mid,
-                        dock_position,
+                        cur_dock_pos,
                         events,
                         &mut pinch,
                         &mut edge,

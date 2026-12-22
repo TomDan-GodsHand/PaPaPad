@@ -1,11 +1,16 @@
 //! PaPaPad 设置应用（独立进程）：`papapad --settings`。
 //!
-//! 读写 `~/.config/papapad/config.toml`，并在保存后通过本地控制 socket 通知运行中的
-//! PaPaPad：主题与模式策略即时应用；Dock/顶栏/VKBD/空闲/壁纸等结构项在重启 PaPaPad 后生效。
+//! 采用 Windows 11（Fluent 2 / WinUI 3）方案 A 标准布局 + 方案 C Dock 四边可视化切换器：
+//! - 左侧 NavigationView（设备头像卡 + 搜索框 + 9 大分组导航）
+//! - 右侧 Mica Alt 画布 + SettingsCard / 可折叠 SettingsExpander
+//! - 修改暂存在内存中，点击右上角「应用」按钮写入 `~/.config/papapad/config.toml`
+//!   并通过 `papapad-control.sock` 下发 `reload-config` 热重载（无需重启 PaPaPad）。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -29,263 +34,469 @@ pub fn run() {
     let _ = app.run_with_args(&["papapad-settings"]);
 }
 
-struct Form {
-    theme: gtk::DropDown,
-    material: gtk::DropDown,
-    accent: gtk::Entry,
-    mode: gtk::DropDown,
-    topbar_desktop: gtk::SpinButton,
-    topbar_tablet: gtk::SpinButton,
-    show_battery_percentage: gtk::Switch,
-    clock_preset: gtk::DropDown,
-    clock_format: gtk::Entry,
-    clock_preview: gtk::Label,
-    restore_landscape: gtk::Switch,
-    dock_position: gtk::DropDown,
-    dock_scope: gtk::DropDown,
-    start_menu_layout: gtk::DropDown,
-    tablet_edge_threshold: gtk::SpinButton,
-    pinned_apps: gtk::Entry,
-    vkbd_auto: gtk::Switch,
-    vkbd_landscape: gtk::SpinButton,
-    vkbd_portrait: gtk::SpinButton,
-    idle_lock: gtk::SpinButton,
-    idle_off: gtk::SpinButton,
-    idle_sleep: gtk::SpinButton,
-    idle_hibernate: gtk::SpinButton,
-    wallpaper_enabled: gtk::Switch,
-    wallpaper_light: gtk::Entry,
-    wallpaper_dark: gtk::Entry,
-    status: gtk::Label,
+const NAV_ITEMS: &[(&str, &str, &str)] = &[
+    ("home", "主页", "go-home-symbolic"),
+    ("system", "系统", "computer-symbolic"),
+    ("power", "电源与锁屏", "battery-good-symbolic"),
+    ("network", "网络和 Internet", "network-wireless-symbolic"),
+    ("devices", "蓝牙和设备", "bluetooth-active-symbolic"),
+    ("personalize", "个性化", "preferences-desktop-theme-symbolic"),
+    ("taskbar", "任务栏与顶栏", "preferences-desktop-display-symbolic"),
+    ("input", "输入与手势", "input-keyboard-symbolic"),
+    ("about", "关于", "dialog-information-symbolic"),
+];
+
+const ACCENT_PRESETS: &[(&str, &str, &str)] = &[
+    ("Fluent 蓝", "swatch-fluent", "#0078D4"),
+    ("暖橙", "swatch-orange", "#EB762A"),
+    ("翡翠绿", "swatch-green", "#10B981"),
+    ("暮光紫", "swatch-purple", "#8B5CF6"),
+    ("玫瑰粉", "swatch-rose", "#F43F5E"),
+];
+
+struct SettingsCtx {
+    window: gtk::ApplicationWindow,
+    accent_provider: gtk::CssProvider,
+    config: RefCell<Config>,
+    dirty: Cell<bool>,
+    applied_gen: Cell<u64>,
+    applied_pill: gtk::Box,
+    applied_label: gtk::Label,
+    apply_btn: gtk::Button,
+    page_title: gtk::Label,
+    stack: gtk::Stack,
+    nav_buttons: RefCell<Vec<(String, gtk::Button)>>,
+    active_page: RefCell<String>,
+    search_list: gtk::Box,
+    search_count: gtk::Label,
+    dock_buttons: RefCell<Vec<(DockPosition, gtk::Button)>>,
+    power_buttons: RefCell<Vec<(String, gtk::Button)>>,
+    wifi_list: gtk::Box,
+    wifi_summary: gtk::Label,
+    bt_list: gtk::Box,
+    devices_typecover_sub: gtk::Label,
+    devices_pen_sub: gtk::Label,
+    printers_box: gtk::Box,
+    power_status_label: gtk::Label,
 }
 
-impl Form {
-    fn new() -> Self {
-        Self {
-            theme: gtk::DropDown::from_strings(&["跟随系统", "亮色", "暗色"]),
-            material: gtk::DropDown::from_strings(&["液态玻璃 (Liquid Glass)", "云母 (Mica)"]),
-            accent: gtk::Entry::new(),
-            mode: gtk::DropDown::from_strings(&["自动", "锁定桌面", "锁定平板"]),
-            topbar_desktop: spin(20.0, 80.0),
-            topbar_tablet: spin(20.0, 80.0),
-            show_battery_percentage: gtk::Switch::new(),
-            clock_preset: {
-                let mut labels: Vec<&str> = CLOCK_FORMAT_PRESETS
-                    .iter()
-                    .map(|(label, _)| *label)
-                    .collect();
-                labels.push("自定义");
-                gtk::DropDown::from_strings(&labels)
-            },
-            clock_format: gtk::Entry::new(),
-            clock_preview: gtk::Label::new(Some("")),
-            restore_landscape: gtk::Switch::new(),
-            dock_position: gtk::DropDown::from_strings(&["底部", "左侧", "右侧", "顶部"]),
-            dock_scope: gtk::DropDown::from_strings(&["当前工作区", "全部工作区"]),
-            start_menu_layout: gtk::DropDown::from_strings(&["无框居中单列 (A–Z)", "全屏铺满 (A–Z)"]),
-            tablet_edge_threshold: spin(4.0, 120.0),
-            pinned_apps: gtk::Entry::new(),
-            vkbd_auto: gtk::Switch::new(),
-            vkbd_landscape: spin(120.0, 700.0),
-            vkbd_portrait: spin(120.0, 700.0),
-            idle_lock: spin(10.0, 3600.0),
-            idle_off: spin(10.0, 7200.0),
-            idle_sleep: spin(0.0, 86400.0),
-            idle_hibernate: spin(0.0, 86400.0),
-            wallpaper_enabled: gtk::Switch::new(),
-            wallpaper_light: gtk::Entry::new(),
-            wallpaper_dark: gtk::Entry::new(),
-            status: gtk::Label::new(Some("")),
-        }
-    }
-
-    fn load(&self, config: &Config) {
-        self.theme.set_selected(match config.theme.scheme {
-            ThemeScheme::Auto => 0,
-            ThemeScheme::Light => 1,
-            ThemeScheme::Dark => 2,
-        });
-        self.material.set_selected(match config.theme.material {
-            SurfaceMaterial::LiquidGlass => 0,
-            SurfaceMaterial::Mica => 1,
-        });
-        self.accent.set_text(&config.theme.accent);
-        self.mode.set_selected(match config.mode.policy {
-            ModePolicy::Auto => 0,
-            ModePolicy::ForceDesktop => 1,
-            ModePolicy::ForceTablet => 2,
-        });
-        self.restore_landscape
-            .set_active(config.mode.desktop_restore_landscape);
-        self.topbar_desktop
-            .set_value(f64::from(config.topbar.desktop_height));
-        self.topbar_tablet
-            .set_value(f64::from(config.topbar.tablet_height));
-        self.show_battery_percentage
-            .set_active(config.topbar.show_battery_percentage);
-        let fmt = if config.topbar.clock_format.trim().is_empty() {
-            DEFAULT_CLOCK_FORMAT
-        } else {
-            config.topbar.clock_format.trim()
-        };
-        self.clock_format.set_text(fmt);
-        let preset_idx = CLOCK_FORMAT_PRESETS
+impl SettingsCtx {
+    fn switch_page(self: &Rc<Self>, page_id: &str) {
+        *self.active_page.borrow_mut() = page_id.to_string();
+        self.stack.set_visible_child_name(page_id);
+        let title = NAV_ITEMS
             .iter()
-            .position(|(_, pat)| *pat == fmt)
-            .unwrap_or(CLOCK_FORMAT_PRESETS.len()) as u32;
-        self.clock_preset.set_selected(preset_idx);
-        self.clock_preview
-            .set_text(&format!("预览：{}", format_clock(fmt, &chrono::Local::now())));
-        self.dock_position.set_selected(match config.dock.position {
-            DockPosition::Bottom => 0,
-            DockPosition::Left => 1,
-            DockPosition::Right => 2,
-            DockPosition::Top => 3,
+            .find(|(id, _, _)| *id == page_id)
+            .map(|(_, label, _)| *label)
+            .unwrap_or("设置");
+        self.page_title.set_text(title);
+        for (id, btn) in self.nav_buttons.borrow().iter() {
+            if id == page_id {
+                btn.add_css_class("is-active");
+            } else {
+                btn.remove_css_class("is-active");
+            }
+        }
+        if page_id == "network" {
+            self.refresh_network_info();
+        } else if page_id == "devices" {
+            self.refresh_devices_info();
+        } else if page_id == "power" {
+            self.refresh_power_info();
+        }
+    }
+
+    fn apply_self_theme(&self, cfg: &Config) {
+        self.window.remove_css_class("theme-light");
+        self.window.remove_css_class("theme-dark");
+        self.window.add_css_class(resolve_theme_class(cfg.theme.scheme));
+        self.window.remove_css_class("material-glass");
+        self.window.remove_css_class("material-mica");
+        self.window.add_css_class(cfg.theme.material.css_class());
+        self.accent_provider
+            .load_from_string(&build_accent_css(&cfg.theme.accent));
+    }
+
+    fn mark_dirty(&self) {
+        self.dirty.set(true);
+        self.apply_btn.set_sensitive(true);
+        // 使之前的“已应用”自动隐藏定时器失效，持续提示有未应用的更改
+        self.applied_gen.set(self.applied_gen.get() + 1);
+        self.applied_label.set_text("有未应用的更改");
+        self.applied_pill.set_visible(true);
+    }
+
+    fn apply_now(self: &Rc<Self>) {
+        if !self.dirty.get() {
+            return;
+        }
+        let cfg = self.config.borrow().clone();
+        match write_and_reload(&cfg) {
+            Ok(()) => {
+                self.dirty.set(false);
+                self.apply_btn.set_sensitive(false);
+                self.apply_self_theme(&cfg);
+                self.show_applied("已热重载应用");
+            }
+            Err(err) => {
+                warn!(%err, "保存设置失败");
+                self.show_applied("保存失败");
+            }
+        }
+    }
+
+    fn show_applied(self: &Rc<Self>, label: &str) {
+        self.applied_label.set_text(label);
+        self.applied_pill.set_visible(true);
+        let token = self.applied_gen.get() + 1;
+        self.applied_gen.set(token);
+        let weak = Rc::downgrade(self);
+        let _ = gtk::glib::timeout_add_local_once(Duration::from_millis(2000), move || {
+            if let Some(ctx) = weak.upgrade() {
+                if ctx.applied_gen.get() == token && !ctx.dirty.get() {
+                    ctx.applied_pill.set_visible(false);
+                }
+            }
         });
-        self.dock_scope
-            .set_selected(match config.dock.window_scope {
-                WindowScope::CurrentWorkspace => 0,
-                WindowScope::AllWorkspaces => 1,
-            });
-        self.start_menu_layout
-            .set_selected(match config.dock.start_menu_layout {
-                StartMenuLayout::Column => 0,
-                StartMenuLayout::Fullscreen => 1,
-            });
-        self.tablet_edge_threshold
-            .set_value(f64::from(config.dock.tablet_edge_threshold_px));
-        self.pinned_apps
-            .set_text(&config.dock.pinned_apps.join(","));
-        self.vkbd_auto.set_active(config.vkbd.auto_popup_in_tablet);
-        self.vkbd_landscape
-            .set_value(f64::from(config.vkbd.landscape_height));
-        self.vkbd_portrait
-            .set_value(f64::from(config.vkbd.portrait_height));
-        self.idle_lock.set_value(config.idle.lock_after_secs as f64);
-        self.idle_off
-            .set_value(config.idle.display_off_after_secs as f64);
-        self.idle_sleep
-            .set_value(config.idle.sleep_after_secs as f64);
-        self.idle_hibernate
-            .set_value(config.idle.hibernate_after_secs as f64);
-        self.wallpaper_enabled.set_active(config.wallpaper.enabled);
-        self.wallpaper_light.set_text(&config.wallpaper.light);
-        self.wallpaper_dark.set_text(&config.wallpaper.dark);
     }
 
-    fn collect(&self) -> Result<Config, String> {
-        let lock_secs = self.idle_lock.value().round() as u64;
-        let off_secs = self.idle_off.value().round() as u64;
-        if off_secs < lock_secs {
-            return Err("关闭显示器时间必须 ≥ 空闲锁定时间".to_string());
+    fn refresh_power_info(self: &Rc<Self>) {
+        let pct = read_battery_pct().unwrap_or(0);
+        let status = read_battery_status().unwrap_or_else(|| "未知".into());
+        let profile = run_cmd("powerprofilesctl", &["get"]).unwrap_or_else(|| "balanced".into());
+        self.power_status_label
+            .set_text(&format!("当前电量：{pct}% · 状态：{status}"));
+        for (p, btn) in self.power_buttons.borrow().iter() {
+            if p == profile.trim() {
+                btn.add_css_class("is-active");
+            } else {
+                btn.remove_css_class("is-active");
+            }
         }
-        let sleep_secs = self.idle_sleep.value().round() as u64;
-        if sleep_secs > 0 && sleep_secs < off_secs {
-            return Err("睡眠（Modern Standby）时间必须 ≥ 息屏时间（或设为 0 关闭）".to_string());
-        }
-        let hibernate_secs = self.idle_hibernate.value().round() as u64;
-        if hibernate_secs > 0 && sleep_secs == 0 {
-            return Err("开启“睡眠后转休眠”前，请先启用睡眠（Modern Standby）".to_string());
-        }
-        let mut config = Config::load_from(&config_path()).unwrap_or_default();
-        config.theme.scheme = match self.theme.selected() {
-            1 => ThemeScheme::Light,
-            2 => ThemeScheme::Dark,
-            _ => ThemeScheme::Auto,
-        };
-        config.theme.material = match self.material.selected() {
-            1 => SurfaceMaterial::Mica,
-            _ => SurfaceMaterial::LiquidGlass,
-        };
-        let accent_text = self.accent.text().trim().to_string();
-        config.theme.accent = if accent_text.is_empty() {
-            "#EB762A".into()
-        } else {
-            accent_text
-        };
-        config.mode.policy = match self.mode.selected() {
-            1 => ModePolicy::ForceDesktop,
-            2 => ModePolicy::ForceTablet,
-            _ => ModePolicy::Auto,
-        };
-        config.mode.desktop_restore_landscape = self.restore_landscape.is_active();
-        config.topbar.desktop_height = self.topbar_desktop.value().round() as u32;
-        config.topbar.tablet_height = self.topbar_tablet.value().round() as u32;
-        config.topbar.show_battery_percentage = self.show_battery_percentage.is_active();
-        let clock_fmt = self.clock_format.text().trim().to_string();
-        config.topbar.clock_format = if clock_fmt.is_empty() {
-            DEFAULT_CLOCK_FORMAT.into()
-        } else {
-            clock_fmt
-        };
-        config.dock.position = match self.dock_position.selected() {
-            1 => DockPosition::Left,
-            2 => DockPosition::Right,
-            3 => DockPosition::Top,
-            _ => DockPosition::Bottom,
-        };
-        config.dock.window_scope = match self.dock_scope.selected() {
-            1 => WindowScope::AllWorkspaces,
-            _ => WindowScope::CurrentWorkspace,
-        };
-        config.dock.start_menu_layout = match self.start_menu_layout.selected() {
-            1 => StartMenuLayout::Fullscreen,
-            _ => StartMenuLayout::Column,
-        };
-        config.dock.tablet_edge_threshold_px = self.tablet_edge_threshold.value().round() as u32;
-        config.dock.pinned_apps = self
-            .pinned_apps
-            .text()
-            .to_string()
-            .split(',')
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(str::to_string)
-            .collect();
-        config.vkbd.auto_popup_in_tablet = self.vkbd_auto.is_active();
-        config.vkbd.landscape_height = self.vkbd_landscape.value().round() as u32;
-        config.vkbd.portrait_height = self.vkbd_portrait.value().round() as u32;
-        config.idle.lock_after_secs = lock_secs;
-        config.idle.display_off_after_secs = off_secs;
-        config.idle.sleep_after_secs = sleep_secs;
-        config.idle.hibernate_after_secs = hibernate_secs;
-        config.wallpaper.enabled = self.wallpaper_enabled.is_active();
-        config.wallpaper.light = self.wallpaper_light.text().to_string();
-        config.wallpaper.dark = self.wallpaper_dark.text().to_string();
-        Ok(config)
     }
-}
 
-fn spin(min: f64, max: f64) -> gtk::SpinButton {
-    let spin = gtk::SpinButton::with_range(min, max, 1.0);
-    spin.set_numeric(true);
-    spin.set_width_chars(6);
-    spin
-}
+    fn refresh_network_info(self: &Rc<Self>) {
+        let mut summary_parts = Vec::new();
+        if let Some(dev_status) = run_cmd("nmcli", &["-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"]) {
+            for line in dev_status.lines() {
+                let mut parts = line.splitn(3, ':');
+                let kind = parts.next().unwrap_or("");
+                let st = parts.next().unwrap_or("");
+                let conn = parts.next().unwrap_or("").trim();
+                if kind == "ethernet" && st.starts_with("connected") {
+                    summary_parts.push(format!("有线网：{conn}"));
+                } else if kind == "wifi" && st.starts_with("connected") {
+                    summary_parts.push(format!("Wi‑Fi：{conn}"));
+                }
+            }
+        }
+        if let Some(ips) = run_cmd("hostname", &["-I"]).or_else(|| run_cmd("ip", &["-4", "-br", "addr"])) {
+            let short: String = ips.lines().next().unwrap_or("").chars().take(48).collect();
+            if !short.trim().is_empty() {
+                summary_parts.push(short.trim().to_string());
+            }
+        }
+        if summary_parts.is_empty() {
+            self.wifi_summary.set_text("当前未连接到任何网络");
+        } else {
+            self.wifi_summary.set_text(&summary_parts.join(" · "));
+        }
 
-fn row(label: &str, widget: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row.add_css_class("settings-row");
-    let name = gtk::Label::new(Some(label));
-    name.add_css_class("settings-row-label");
-    name.set_xalign(0.0);
-    name.set_hexpand(true);
-    row.append(&name);
-    row.append(widget);
-    row
-}
+        clear_box(&self.wifi_list);
+        let Some(raw) = run_cmd(
+            "nmcli",
+            &["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no"],
+        ) else {
+            let lbl = gtk::Label::new(Some("无法读取附近 Wi‑Fi 列表"));
+            lbl.add_css_class("settings-row-desc");
+            lbl.set_xalign(0.0);
+            self.wifi_list.append(&lbl);
+            return;
+        };
 
-fn section(parent: &gtk::Box, title: &str) -> gtk::Box {
-    let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    card.add_css_class("settings-card");
-    let heading = gtk::Label::new(Some(title));
-    heading.add_css_class("settings-section-title");
-    heading.set_xalign(0.0);
-    card.append(&heading);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    card.append(&body);
-    parent.append(&card);
-    body
+        let mut seen = Vec::<String>::new();
+        for line in raw.lines() {
+            let parts: Vec<&str> = line.split(':').collect();
+            if parts.len() < 4 {
+                continue;
+            }
+            let in_use = parts[0].trim() == "*";
+            let ssid = parts[1].trim();
+            if ssid.is_empty() || seen.contains(&ssid.to_string()) {
+                continue;
+            }
+            seen.push(ssid.to_string());
+            let signal = parts[2].trim();
+            let security = parts[3].trim();
+
+            let row = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            row.add_css_class("settings-list-row");
+            let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+
+            let icon = gtk::Image::from_icon_name(if signal.parse::<u8>().unwrap_or(0) >= 60 {
+                "network-wireless-signal-excellent-symbolic"
+            } else {
+                "network-wireless-signal-good-symbolic"
+            });
+            icon.set_pixel_size(16);
+
+            let texts = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            texts.set_hexpand(true);
+            let title = gtk::Label::new(Some(&if in_use {
+                format!("{ssid}（已连接）")
+            } else {
+                ssid.to_string()
+            }));
+            title.add_css_class("settings-row-title");
+            title.set_xalign(0.0);
+            let desc = gtk::Label::new(Some(&format!(
+                "信号 {signal}% · {}",
+                if security.is_empty() || security == "--" {
+                    "开放网络"
+                } else {
+                    security
+                }
+            )));
+            desc.add_css_class("settings-row-desc");
+            desc.set_xalign(0.0);
+            texts.append(&title);
+            texts.append(&desc);
+
+            let action_btn = gtk::Button::with_label(if in_use { "断开" } else { "连接" });
+            action_btn.add_css_class(if in_use { "w11-btn-std" } else { "w11-btn-accent" });
+
+            let pw_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            pw_box.set_visible(false);
+            let pw_entry = gtk::PasswordEntry::new();
+            pw_entry.set_hexpand(true);
+            pw_entry.set_show_peek_icon(true);
+            let pw_confirm = gtk::Button::with_label("确定连接");
+            pw_confirm.add_css_class("w11-btn-accent");
+            pw_box.append(&pw_entry);
+            pw_box.append(&pw_confirm);
+
+            let is_secured = !security.is_empty() && security != "--";
+            let ssid_owned = ssid.to_string();
+            {
+                let weak = Rc::downgrade(self);
+                let pw_box_c = pw_box.clone();
+                let ssid_c = ssid_owned.clone();
+                action_btn.connect_clicked(move |_| {
+                    if in_use {
+                        let _ = Command::new("nmcli")
+                            .args(["connection", "down", "id", &ssid_c])
+                            .status();
+                        if let Some(ctx) = weak.upgrade() {
+                            ctx.show_applied("已断开 Wi‑Fi");
+                            ctx.refresh_network_info();
+                        }
+                    } else if is_secured {
+                        pw_box_c.set_visible(!pw_box_c.is_visible());
+                    } else {
+                        let _ = Command::new("nmcli")
+                            .args(["device", "wifi", "connect", &ssid_c])
+                            .status();
+                        if let Some(ctx) = weak.upgrade() {
+                            ctx.show_applied("已尝试连接 Wi‑Fi");
+                            ctx.refresh_network_info();
+                        }
+                    }
+                });
+            }
+            {
+                let weak = Rc::downgrade(self);
+                let pw_entry_c = pw_entry.clone();
+                let ssid_c = ssid_owned;
+                pw_confirm.connect_clicked(move |_| {
+                    let password = pw_entry_c.text().to_string();
+                    let _ = Command::new("nmcli")
+                        .args(["device", "wifi", "connect", &ssid_c, "password", &password])
+                        .status();
+                    if let Some(ctx) = weak.upgrade() {
+                        ctx.show_applied("已发起 Wi‑Fi 连接");
+                        ctx.refresh_network_info();
+                    }
+                });
+            }
+
+            top.append(&icon);
+            top.append(&texts);
+            top.append(&action_btn);
+            row.append(&top);
+            row.append(&pw_box);
+            self.wifi_list.append(&row);
+        }
+        if seen.is_empty() {
+            let lbl = gtk::Label::new(Some("未扫描到可用 Wi‑Fi 热点"));
+            lbl.add_css_class("settings-row-desc");
+            lbl.set_xalign(0.0);
+            self.wifi_list.append(&lbl);
+        }
+    }
+
+    fn refresh_devices_info(self: &Rc<Self>) {
+        // 蓝牙已配对设备
+        clear_box(&self.bt_list);
+        if let Some(raw) = run_cmd("bluetoothctl", &["devices", "Paired"]) {
+            let mut count = 0usize;
+            for line in raw.lines() {
+                let mut parts = line.splitn(3, ' ');
+                if parts.next() != Some("Device") {
+                    continue;
+                }
+                let Some(mac) = parts.next() else { continue };
+                let name = parts.next().unwrap_or(mac);
+                let info = run_cmd("bluetoothctl", &["info", mac]).unwrap_or_default();
+                let connected = info.contains("Connected: yes");
+                count += 1;
+
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                row.add_css_class("settings-list-row");
+                let icon = gtk::Image::from_icon_name("bluetooth-active-symbolic");
+                icon.set_pixel_size(16);
+                let texts = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                texts.set_hexpand(true);
+                let t = gtk::Label::new(Some(name));
+                t.add_css_class("settings-row-title");
+                t.set_xalign(0.0);
+                let d = gtk::Label::new(Some(if connected { "已连接" } else { "已配对 · 未连接" }));
+                d.add_css_class("settings-row-desc");
+                d.set_xalign(0.0);
+                texts.append(&t);
+                texts.append(&d);
+                let btn = gtk::Button::with_label(if connected { "断开" } else { "连接" });
+                btn.add_css_class(if connected { "w11-btn-std" } else { "w11-btn-accent" });
+                let mac_owned = mac.to_string();
+                let weak = Rc::downgrade(self);
+                btn.connect_clicked(move |_| {
+                    let verb = if connected { "disconnect" } else { "connect" };
+                    let _ = Command::new("bluetoothctl").args([verb, &mac_owned]).status();
+                    if let Some(ctx) = weak.upgrade() {
+                        ctx.show_applied(if connected { "蓝牙已断开" } else { "已发起蓝牙连接" });
+                        ctx.refresh_devices_info();
+                    }
+                });
+                row.append(&icon);
+                row.append(&texts);
+                row.append(&btn);
+                self.bt_list.append(&row);
+            }
+            if count == 0 {
+                let lbl = gtk::Label::new(Some("暂无已配对蓝牙设备"));
+                lbl.add_css_class("settings-row-desc");
+                lbl.set_xalign(0.0);
+                self.bt_list.append(&lbl);
+            }
+        } else {
+            let lbl = gtk::Label::new(Some("bluetoothctl 不可用"));
+            lbl.add_css_class("settings-row-desc");
+            lbl.set_xalign(0.0);
+            self.bt_list.append(&lbl);
+        }
+
+        // Type Cover 检测
+        let tc_present = std::fs::read_to_string("/proc/bus/input/devices")
+            .map(|text| text.to_lowercase().contains("type cover"))
+            .unwrap_or(false);
+        self.devices_typecover_sub.set_text(if tc_present {
+            "Microsoft Surface Type Cover 已连接（桌面模式）"
+        } else {
+            "当前未连接 Type Cover（平板模式）"
+        });
+
+        // Surface 触摸笔与 iptsd
+        let iptsd_conf = std::fs::read_to_string("/etc/iptsd.conf").unwrap_or_default();
+        let palm = iptsd_conf.lines().any(|l| l.trim() == "DisableOnPalm = true");
+        let stylus = iptsd_conf.lines().any(|l| l.trim() == "DisableOnStylus = true");
+        let iptsd_active = run_cmd("systemctl", &["is-active", "iptsd@dev-hidraw1.service"])
+            .map(|s| s.trim() == "active")
+            .unwrap_or(false);
+        self.devices_pen_sub.set_text(&format!(
+            "iptsd：{} · 笔防误触：{} · 掌压防误触：{}",
+            if iptsd_active { "运行中" } else { "未运行/其他设备" },
+            if stylus { "已开启" } else { "未开启" },
+            if palm { "已开启" } else { "未开启" },
+        ));
+
+        // 打印机
+        clear_box(&self.printers_box);
+        if let Some(lp) = run_cmd("lpstat", &["-p"]) {
+            let lines: Vec<&str> = lp.lines().filter(|l| !l.trim().is_empty()).collect();
+            if lines.is_empty() {
+                let lbl = gtk::Label::new(Some("未检测到已配置的打印机"));
+                lbl.add_css_class("settings-row-desc");
+                lbl.set_xalign(0.0);
+                self.printers_box.append(&lbl);
+            } else {
+                for line in lines {
+                    let lbl = gtk::Label::new(Some(line));
+                    lbl.add_css_class("settings-row-title");
+                    lbl.set_xalign(0.0);
+                    lbl.set_wrap(true);
+                    self.printers_box.append(&lbl);
+                }
+            }
+        } else {
+            let lbl = gtk::Label::new(Some("当前未安装或未启用打印服务（CUPS）"));
+            lbl.add_css_class("settings-row-desc");
+            lbl.set_xalign(0.0);
+            self.printers_box.append(&lbl);
+        }
+    }
+
+    fn update_search(self: &Rc<Self>, query: &str) {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            let cur = self.active_page.borrow().clone();
+            self.switch_page(&cur);
+            return;
+        }
+        self.stack.set_visible_child_name("search");
+        self.page_title.set_text("搜索结果");
+        clear_box(&self.search_list);
+
+        let entries: &[(&str, &str, &str)] = &[
+            ("system", "双态形态策略", "自动感知 / 锁定桌面 / 锁定平板"),
+            ("system", "切回桌面恢复横屏", "接回键盘时自动恢复横屏"),
+            ("power", "电源档位", "性能 / 均衡 / 省电 · 通电自动性能"),
+            ("power", "空闲锁屏与电源超时", "锁屏 / 息屏 / Modern Standby / 休眠"),
+            ("network", "Wi‑Fi 与网络", "开关 Wi‑Fi、连接热点、有线网状态"),
+            ("devices", "蓝牙设备", "开关蓝牙、连接已配对设备"),
+            ("devices", "Type Cover 与鼠标", "键盘连接状态"),
+            ("devices", "Surface 触摸笔与触屏", "iptsd 与防误触状态"),
+            ("devices", "打印机", "查看系统打印机列表"),
+            ("personalize", "桌面背景图片", "亮色/暗色壁纸预览与选择"),
+            ("personalize", "主题模式", "跟随系统 / 亮色 / 暗色"),
+            ("personalize", "表面材质", "Acrylic 亚克力 / Mica 云母"),
+            ("personalize", "主题强调色", "全局 Accent 高亮颜色"),
+            ("taskbar", "Dock 停靠位置", "顶部 / 底部 / 左侧 / 右侧"),
+            ("taskbar", "顶栏高度与时间格式", "桌面/平板高度、电量百分比、时间预览"),
+            ("taskbar", "开始菜单布局", "居中单列 / 全屏"),
+            ("input", "平板边缘呼出阈值", "从停靠边向内滑动呼出 Dock"),
+            ("input", "虚拟键盘", "自动弹出与横竖屏高度"),
+            ("input", "触屏手势", "五指捏合与边缘滑出开关"),
+        ];
+
+        let mut matched = 0usize;
+        for (page, title, desc) in entries {
+            if title.to_lowercase().contains(&q) || desc.to_lowercase().contains(&q) {
+                matched += 1;
+                let btn = gtk::Button::with_label("前往");
+                btn.add_css_class("w11-btn-std");
+                let weak = Rc::downgrade(self);
+                let target = (*page).to_string();
+                btn.connect_clicked(move |_| {
+                    if let Some(ctx) = weak.upgrade() {
+                        ctx.switch_page(&target);
+                    }
+                });
+                self.search_list
+                    .append(&settings_card(title, desc, &btn));
+            }
+        }
+        self.search_count
+            .set_text(&format!("查找 “{}” · 找到 {matched} 项", query.trim()));
+    }
 }
 
 fn build_ui(app: &gtk::Application) {
@@ -314,255 +525,1260 @@ fn build_ui(app: &gtk::Application) {
     }
 
     let window = gtk::ApplicationWindow::new(app);
-    window.set_title(Some("PaPaPad 设置"));
-    window.set_default_size(720, 820);
+    window.set_title(Some("设置"));
+    window.set_default_size(980, 700);
     window.add_css_class("papapad-surface");
     window.add_css_class("settings-window");
     window.add_css_class(resolve_theme_class(config.theme.scheme));
     window.add_css_class(config.theme.material.css_class());
 
+    let shell = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    shell.add_css_class("settings-shell");
+    shell.set_hexpand(true);
+    shell.set_vexpand(true);
+    window.set_child(Some(&shell));
+
+    // ── 左侧导航栏（Win11 NavigationView） ─────────────────────────────
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    sidebar.add_css_class("settings-sidebar");
+    sidebar.set_size_request(244, -1);
+
+    let profile = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    profile.add_css_class("settings-profile");
+    let avatar = gtk::Label::new(Some("TD"));
+    avatar.add_css_class("settings-avatar");
+    avatar.set_halign(gtk::Align::Center);
+    avatar.set_valign(gtk::Align::Center);
+    let profile_text = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    let user_name = gtk::Label::new(Some(&std::env::var("USER").unwrap_or_else(|_| "tomdan".into())));
+    user_name.add_css_class("settings-user-name");
+    user_name.set_xalign(0.0);
+    let device_sub = gtk::Label::new(Some("Surface Pro 7+"));
+    device_sub.add_css_class("settings-row-desc");
+    device_sub.set_xalign(0.0);
+    profile_text.append(&user_name);
+    profile_text.append(&device_sub);
+    profile.append(&avatar);
+    profile.append(&profile_text);
+    sidebar.append(&profile);
+
+    let search = gtk::SearchEntry::new();
+    search.add_css_class("settings-search");
+    search.set_placeholder_text(Some("查找设置"));
+    sidebar.append(&search);
+
+    let nav_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    nav_list.set_vexpand(true);
+    sidebar.append(&nav_list);
+
+    // ── 右侧内容区 ─────────────────────────────────────────────────────
+    let content_col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content_col.add_css_class("settings-content-col");
+    content_col.set_hexpand(true);
+    content_col.set_vexpand(true);
+
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.add_css_class("settings-header");
+    let page_title = gtk::Label::new(Some("主页"));
+    page_title.add_css_class("settings-page-title");
+    page_title.set_xalign(0.0);
+    page_title.set_hexpand(true);
+
+    let applied_pill = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+    applied_pill.add_css_class("settings-applied-pill");
+    applied_pill.set_valign(gtk::Align::Center);
+    applied_pill.set_visible(false);
+    let applied_icon = gtk::Image::from_icon_name("emblem-ok-symbolic");
+    applied_icon.set_pixel_size(13);
+    let applied_label = gtk::Label::new(Some("已热重载应用"));
+    applied_pill.append(&applied_icon);
+    applied_pill.append(&applied_label);
+
+    let apply_btn = gtk::Button::with_label("应用");
+    apply_btn.add_css_class("w11-btn-accent");
+    apply_btn.set_valign(gtk::Align::Center);
+    apply_btn.set_sensitive(false);
+
+    header.append(&page_title);
+    header.append(&applied_pill);
+    header.append(&apply_btn);
+    content_col.append(&header);
+
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scroll.set_hexpand(true);
     scroll.set_vexpand(true);
-    window.set_child(Some(&scroll));
+    content_col.append(&scroll);
 
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    root.set_margin_top(22);
-    root.set_margin_bottom(22);
-    root.set_margin_start(24);
-    root.set_margin_end(24);
-    scroll.set_child(Some(&root));
+    let stack = gtk::Stack::new();
+    stack.add_css_class("settings-stack");
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(120);
+    stack.set_hhomogeneous(false);
+    stack.set_vhomogeneous(false);
+    scroll.set_child(Some(&stack));
 
-    let title = gtk::Label::new(Some("PaPaPad 设置"));
-    title.add_css_class("settings-title");
-    title.set_xalign(0.0);
-    root.append(&title);
-    let hint = gtk::Label::new(Some(
-        "修改会写入 ~/.config/papapad/config.toml。保存后主题/材质/强调色/模式立即生效；Dock、顶栏、VKBD、空闲/息屏/Modern Standby/休眠、壁纸在重启 PaPaPad 后生效。休眠延迟改变后还需重新运行 sudo bash scripts/install-hibernate.sh 同步 HibernateDelaySec。",
-    ));
-    hint.add_css_class("settings-hint");
-    hint.set_xalign(0.0);
-    hint.set_wrap(true);
-    root.append(&hint);
+    shell.append(&sidebar);
+    shell.append(&content_col);
 
-    let form = Rc::new(Form::new());
-    form.load(&config);
+    // 预建动态引用控件
+    let search_count = gtk::Label::new(Some(""));
+    search_count.add_css_class("settings-row-desc");
+    search_count.set_xalign(0.0);
+    let search_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let wifi_summary = gtk::Label::new(Some("读取中…"));
+    wifi_summary.add_css_class("settings-row-desc");
+    wifi_summary.set_xalign(0.0);
+    let wifi_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let bt_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let devices_typecover_sub = gtk::Label::new(Some("检测中…"));
+    devices_typecover_sub.add_css_class("settings-row-desc");
+    devices_typecover_sub.set_xalign(0.0);
+    let devices_pen_sub = gtk::Label::new(Some("检测中…"));
+    devices_pen_sub.add_css_class("settings-row-desc");
+    devices_pen_sub.set_xalign(0.0);
+    let printers_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let power_status_label = gtk::Label::new(Some("读取中…"));
+    power_status_label.add_css_class("settings-row-desc");
+    power_status_label.set_xalign(0.0);
 
-    let appearance = section(&root, "外观与模式");
-    appearance.append(&row("主题", &form.theme));
-    appearance.append(&row("表面材质", &form.material));
-    let accent_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    accent_row.set_hexpand(true);
-    form.accent.set_hexpand(true);
-    form.accent.set_placeholder_text(Some("#EB762A"));
-    accent_row.append(&form.accent);
-    for (name, swatch_class, hex) in [
-        ("暖橙", "swatch-orange", "#EB762A"),
-        ("晴空蓝", "swatch-blue", "#3B82F6"),
-        ("翡翠绿", "swatch-green", "#10B981"),
-        ("暮光紫", "swatch-purple", "#8B5CF6"),
-        ("玫瑰粉", "swatch-rose", "#F43F5E"),
+    let ctx = Rc::new(SettingsCtx {
+        window: window.clone(),
+        accent_provider,
+        config: RefCell::new(config.clone()),
+        dirty: Cell::new(false),
+        applied_gen: Cell::new(0),
+        applied_pill,
+        applied_label,
+        apply_btn: apply_btn.clone(),
+        page_title,
+        stack: stack.clone(),
+        nav_buttons: RefCell::new(Vec::new()),
+        active_page: RefCell::new("home".into()),
+        search_list: search_list.clone(),
+        search_count: search_count.clone(),
+        dock_buttons: RefCell::new(Vec::new()),
+        power_buttons: RefCell::new(Vec::new()),
+        wifi_list: wifi_list.clone(),
+        wifi_summary: wifi_summary.clone(),
+        bt_list: bt_list.clone(),
+        devices_typecover_sub: devices_typecover_sub.clone(),
+        devices_pen_sub: devices_pen_sub.clone(),
+        printers_box: printers_box.clone(),
+        power_status_label: power_status_label.clone(),
+    });
+
+    {
+        let weak = Rc::downgrade(&ctx);
+        apply_btn.connect_clicked(move |_| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.apply_now();
+            }
+        });
+    }
+
+    // 构建导航按钮
+    for (id, label, icon_name) in NAV_ITEMS {
+        let btn = gtk::Button::new();
+        btn.add_css_class("settings-nav-btn");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let indicator = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        indicator.add_css_class("settings-nav-indicator");
+        let icon = gtk::Image::from_icon_name(icon_name);
+        icon.set_pixel_size(16);
+        let lbl = gtk::Label::new(Some(label));
+        lbl.set_xalign(0.0);
+        lbl.set_hexpand(true);
+        row.append(&indicator);
+        row.append(&icon);
+        row.append(&lbl);
+        btn.set_child(Some(&row));
+
+        let weak = Rc::downgrade(&ctx);
+        let target = (*id).to_string();
+        let search_c = search.clone();
+        btn.connect_clicked(move |_| {
+            search_c.set_text("");
+            if let Some(ctx) = weak.upgrade() {
+                ctx.switch_page(&target);
+            }
+        });
+        nav_list.append(&btn);
+        ctx.nav_buttons.borrow_mut().push(((*id).to_string(), btn));
+    }
+
+    // 搜索框监听
+    {
+        let weak = Rc::downgrade(&ctx);
+        search.connect_search_changed(move |entry| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.update_search(&entry.text());
+            }
+        });
+    }
+
+    // ── 页面 1：主页 ──────────────────────────────────────────────────
+    let home = page_box();
+    let hero = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    hero.add_css_class("settings-card");
+    hero.add_css_class("settings-hero-card");
+    let hero_badge = gtk::Label::new(Some("SP7+"));
+    hero_badge.add_css_class("settings-hero-badge");
+    hero_badge.set_valign(gtk::Align::Center);
+    let hero_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    hero_text.set_hexpand(true);
+    let hero_name = gtk::Label::new(Some("Surface Pro 7+"));
+    hero_name.add_css_class("settings-hero-title");
+    hero_name.set_xalign(0.0);
+    let hero_sub = gtk::Label::new(Some("Arch Linux · linux-surface · niri Wayland · 配置即改即生效"));
+    hero_sub.add_css_class("settings-row-desc");
+    hero_sub.set_xalign(0.0);
+    hero_text.append(&hero_name);
+    hero_text.append(&hero_sub);
+    hero.append(&hero_badge);
+    hero.append(&hero_text);
+    home.append(&hero);
+
+    let rec_title = gtk::Label::new(Some("常用设置"));
+    rec_title.add_css_class("settings-group-label");
+    rec_title.set_xalign(0.0);
+    home.append(&rec_title);
+
+    for (page, title, desc) in [
+        ("personalize", "个性化", "桌面壁纸图片、亮/暗主题、Acrylic/Mica 与强调色"),
+        ("taskbar", "任务栏与顶栏", "Dock 四边可视化切换、顶栏高度与时间格式"),
+        ("power", "电源与锁屏", "电源档位切换、空闲锁屏/息屏/睡眠/休眠超时"),
+        ("devices", "蓝牙和设备", "蓝牙设备、Type Cover、触摸笔与打印机"),
     ] {
-        let preset_btn = gtk::Button::new();
-        preset_btn.add_css_class("settings-accent-swatch");
-        preset_btn.add_css_class(swatch_class);
-        preset_btn.set_valign(gtk::Align::Center);
-        preset_btn.set_tooltip_text(Some(&format!("{name} {hex}")));
-        let entry_ref = form.accent.clone();
-        preset_btn.connect_clicked(move |_| {
+        let btn = gtk::Button::with_label("打开");
+        btn.add_css_class("w11-btn-std");
+        let weak = Rc::downgrade(&ctx);
+        let target = page.to_string();
+        btn.connect_clicked(move |_| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.switch_page(&target);
+            }
+        });
+        home.append(&settings_card(title, desc, &btn));
+    }
+    stack.add_named(&home, Some("home"));
+
+    // ── 页面 2：系统（仅保留双态与屏幕方向策略） ──────────────────────
+    let system = page_box();
+    let mode_dd = gtk::DropDown::from_strings(&["自动感知", "锁定桌面", "锁定平板"]);
+    mode_dd.set_selected(match config.mode.policy {
+        ModePolicy::Auto => 0,
+        ModePolicy::ForceDesktop => 1,
+        ModePolicy::ForceTablet => 2,
+    });
+    {
+        let weak = Rc::downgrade(&ctx);
+        mode_dd.connect_selected_notify(move |dd| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().mode.policy = match dd.selected() {
+                    1 => ModePolicy::ForceDesktop,
+                    2 => ModePolicy::ForceTablet,
+                    _ => ModePolicy::Auto,
+                };
+                ctx.mark_dirty();
+            }
+        });
+    }
+    system.append(&settings_card(
+        "双态形态策略",
+        "自动感知 Type Cover 插拔与平板开关，或手动锁定模式",
+        &mode_dd,
+    ));
+
+    let restore_sw = gtk::Switch::new();
+    restore_sw.set_active(config.mode.desktop_restore_landscape);
+    {
+        let weak = Rc::downgrade(&ctx);
+        restore_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().mode.desktop_restore_landscape = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    system.append(&settings_card(
+        "切回桌面恢复横屏",
+        "接回键盘时自动将屏幕旋转回 Normal 横屏",
+        &restore_sw,
+    ));
+    stack.add_named(&system, Some("system"));
+
+    // ── 页面 3：电源与锁屏（独立栏） ──────────────────────────────────
+    let power = page_box();
+    let power_card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    power_card.add_css_class("settings-card");
+    power_card.add_css_class("settings-card-pad");
+    let power_top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    let power_title = gtk::Label::new(Some("电源档位（PPD）"));
+    power_title.add_css_class("settings-row-title");
+    power_title.set_xalign(0.0);
+    power_title.set_hexpand(true);
+    power_top.append(&power_title);
+    power_top.append(&power_status_label);
+    power_card.append(&power_top);
+
+    let power_btn_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    power_btn_row.set_homogeneous(true);
+    for (profile_id, label) in [
+        ("power-saver", "省电"),
+        ("balanced", "均衡"),
+        ("performance", "性能"),
+    ] {
+        let btn = gtk::Button::with_label(label);
+        btn.add_css_class("settings-seg-btn");
+        let pid = profile_id.to_string();
+        let weak = Rc::downgrade(&ctx);
+        btn.connect_clicked(move |_| {
+            let _ = Command::new("powerprofilesctl").args(["set", &pid]).status();
+            if let Some(ctx) = weak.upgrade() {
+                ctx.show_applied("电源档位");
+                ctx.refresh_power_info();
+            }
+        });
+        power_btn_row.append(&btn);
+        ctx.power_buttons
+            .borrow_mut()
+            .push((profile_id.to_string(), btn));
+    }
+    power_card.append(&power_btn_row);
+    let auto_hint = gtk::Label::new(Some(
+        "自动切换规则：通电 → 性能 · 拔电 ≥ 20% → 均衡 · 拔电 < 20% → 省电（手动切换会保持到下次电源状态变化）",
+    ));
+    auto_hint.add_css_class("settings-row-desc");
+    auto_hint.set_xalign(0.0);
+    auto_hint.set_wrap(true);
+    power_card.append(&auto_hint);
+    power.append(&power_card);
+
+    // 可折叠 SettingsExpander：空闲与锁屏超时
+    let idle_lock = spin(10.0, 3600.0, config.idle.lock_after_secs as f64);
+    let idle_off = spin(10.0, 7200.0, config.idle.display_off_after_secs as f64);
+    let idle_sleep = spin(0.0, 86400.0, config.idle.sleep_after_secs as f64);
+    let idle_hibernate = spin(0.0, 86400.0, config.idle.hibernate_after_secs as f64);
+    let idle_summary = Rc::new(RefCell::new(format!(
+        "锁屏 {}s · 息屏 {}s · 睡眠 {}s · 休眠 {}s",
+        config.idle.lock_after_secs,
+        config.idle.display_off_after_secs,
+        config.idle.sleep_after_secs,
+        config.idle.hibernate_after_secs
+    )));
+    let (idle_exp, idle_body, idle_sub_label) =
+        settings_expander("空闲锁屏与电源超时", &idle_summary.borrow());
+    let _ = idle_summary;
+    idle_body.append(&inline_row("空闲锁定（秒）", "超时启动自研锁屏", &idle_lock));
+    idle_body.append(&inline_row("关闭显示器（秒）", "必须 ≥ 锁定时间", &idle_off));
+    idle_body.append(&inline_row("睡眠 Modern Standby（秒）", "设为 0 关闭自动睡眠", &idle_sleep));
+    idle_body.append(&inline_row("睡眠后转休眠（秒）", "设为 0 不转休眠", &idle_hibernate));
+    {
+        let bind_idle = |sp: &gtk::SpinButton,
+                         ctx_w: std::rc::Weak<SettingsCtx>,
+                         lock_s: gtk::SpinButton,
+                         off_s: gtk::SpinButton,
+                         sleep_s: gtk::SpinButton,
+                         hib_s: gtk::SpinButton,
+                         sub_lbl: gtk::Label| {
+            sp.connect_value_changed(move |_| {
+                let l = lock_s.value().round() as u64;
+                let o = (off_s.value().round() as u64).max(l);
+                let sl = sleep_s.value().round() as u64;
+                let sl = if sl > 0 { sl.max(o) } else { 0 };
+                let h = if sl > 0 { hib_s.value().round() as u64 } else { 0 };
+                sub_lbl.set_text(&format!("锁屏 {l}s · 息屏 {o}s · 睡眠 {sl}s · 休眠 {h}s"));
+                if let Some(ctx) = ctx_w.upgrade() {
+                    let mut cfg = ctx.config.borrow_mut();
+                    cfg.idle.lock_after_secs = l;
+                    cfg.idle.display_off_after_secs = o;
+                    cfg.idle.sleep_after_secs = sl;
+                    cfg.idle.hibernate_after_secs = h;
+                    drop(cfg);
+                    ctx.mark_dirty();
+                }
+            });
+        };
+        bind_idle(
+            &idle_lock,
+            Rc::downgrade(&ctx),
+            idle_lock.clone(),
+            idle_off.clone(),
+            idle_sleep.clone(),
+            idle_hibernate.clone(),
+            idle_sub_label.clone(),
+        );
+        bind_idle(
+            &idle_off,
+            Rc::downgrade(&ctx),
+            idle_lock.clone(),
+            idle_off.clone(),
+            idle_sleep.clone(),
+            idle_hibernate.clone(),
+            idle_sub_label.clone(),
+        );
+        bind_idle(
+            &idle_sleep,
+            Rc::downgrade(&ctx),
+            idle_lock.clone(),
+            idle_off.clone(),
+            idle_sleep.clone(),
+            idle_hibernate.clone(),
+            idle_sub_label.clone(),
+        );
+        bind_idle(
+            &idle_hibernate,
+            Rc::downgrade(&ctx),
+            idle_lock.clone(),
+            idle_off.clone(),
+            idle_sleep.clone(),
+            idle_hibernate.clone(),
+            idle_sub_label.clone(),
+        );
+    }
+    power.append(&idle_exp);
+    stack.add_named(&power, Some("power"));
+
+    // ── 页面 4：网络和 Internet ────────────────────────────────────────
+    let network = page_box();
+    let wifi_sw = gtk::Switch::new();
+    let wifi_on = run_cmd("nmcli", &["-t", "radio", "wifi"])
+        .map(|s| s.trim() == "enabled")
+        .unwrap_or(true);
+    wifi_sw.set_active(wifi_on);
+    {
+        let weak = Rc::downgrade(&ctx);
+        wifi_sw.connect_state_set(move |_, active| {
+            let _ = Command::new("nmcli")
+                .args(["radio", "wifi", if active { "on" } else { "off" }])
+                .status();
+            if let Some(ctx) = weak.upgrade() {
+                ctx.show_applied(if active { "Wi‑Fi 已开启" } else { "Wi‑Fi 已关闭" });
+                ctx.refresh_network_info();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    network.append(&settings_card("Wi‑Fi 开关", "启用或关闭无线网络", &wifi_sw));
+
+    let net_status_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    net_status_card.add_css_class("settings-card");
+    net_status_card.add_css_class("settings-card-pad");
+    let net_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let net_head_title = gtk::Label::new(Some("当前连接状态"));
+    net_head_title.add_css_class("settings-row-title");
+    net_head_title.set_xalign(0.0);
+    net_head_title.set_hexpand(true);
+    let refresh_net_btn = gtk::Button::with_label("刷新");
+    refresh_net_btn.add_css_class("w11-btn-std");
+    {
+        let weak = Rc::downgrade(&ctx);
+        refresh_net_btn.connect_clicked(move |_| {
+            let _ = Command::new("nmcli")
+                .args(["device", "wifi", "rescan"])
+                .status();
+            if let Some(ctx) = weak.upgrade() {
+                ctx.refresh_network_info();
+            }
+        });
+    }
+    net_head.append(&net_head_title);
+    net_head.append(&refresh_net_btn);
+    net_status_card.append(&net_head);
+    net_status_card.append(&wifi_summary);
+    network.append(&net_status_card);
+
+    let wifi_list_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    wifi_list_card.add_css_class("settings-card");
+    wifi_list_card.add_css_class("settings-card-pad");
+    let wifi_list_title = gtk::Label::new(Some("附近 Wi‑Fi 网络"));
+    wifi_list_title.add_css_class("settings-row-title");
+    wifi_list_title.set_xalign(0.0);
+    wifi_list_card.append(&wifi_list_title);
+    wifi_list_card.append(&wifi_list);
+    network.append(&wifi_list_card);
+    stack.add_named(&network, Some("network"));
+
+    // ── 页面 5：蓝牙和设备 ─────────────────────────────────────────────
+    let devices = page_box();
+    let bt_sw = gtk::Switch::new();
+    let bt_on = run_cmd("bluetoothctl", &["show"])
+        .map(|s| s.contains("Powered: yes"))
+        .unwrap_or(false);
+    bt_sw.set_active(bt_on);
+    {
+        let weak = Rc::downgrade(&ctx);
+        bt_sw.connect_state_set(move |_, active| {
+            let _ = Command::new("bluetoothctl")
+                .args(["power", if active { "on" } else { "off" }])
+                .status();
+            if let Some(ctx) = weak.upgrade() {
+                ctx.show_applied(if active { "蓝牙已开启" } else { "蓝牙已关闭" });
+                ctx.refresh_devices_info();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    devices.append(&settings_card("蓝牙", "管理蓝牙适配器开关与已配对设备", &bt_sw));
+
+    let bt_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    bt_card.add_css_class("settings-card");
+    bt_card.add_css_class("settings-card-pad");
+    let bt_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let bt_title = gtk::Label::new(Some("已配对蓝牙设备"));
+    bt_title.add_css_class("settings-row-title");
+    bt_title.set_xalign(0.0);
+    bt_title.set_hexpand(true);
+    let bt_refresh = gtk::Button::with_label("刷新");
+    bt_refresh.add_css_class("w11-btn-std");
+    {
+        let weak = Rc::downgrade(&ctx);
+        bt_refresh.connect_clicked(move |_| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.refresh_devices_info();
+            }
+        });
+    }
+    bt_head.append(&bt_title);
+    bt_head.append(&bt_refresh);
+    bt_card.append(&bt_head);
+    bt_card.append(&bt_list);
+    devices.append(&bt_card);
+
+    let tc_card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    tc_card.add_css_class("settings-card");
+    tc_card.add_css_class("settings-card-pad");
+    let tc_title = gtk::Label::new(Some("鼠标、触控板与 Type Cover"));
+    tc_title.add_css_class("settings-row-title");
+    tc_title.set_xalign(0.0);
+    tc_card.append(&tc_title);
+    tc_card.append(&devices_typecover_sub);
+    devices.append(&tc_card);
+
+    let pen_card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    pen_card.add_css_class("settings-card");
+    pen_card.add_css_class("settings-card-pad");
+    let pen_title = gtk::Label::new(Some("Surface 触摸笔与触屏"));
+    pen_title.add_css_class("settings-row-title");
+    pen_title.set_xalign(0.0);
+    pen_card.append(&pen_title);
+    pen_card.append(&devices_pen_sub);
+    devices.append(&pen_card);
+
+    let printer_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    printer_card.add_css_class("settings-card");
+    printer_card.add_css_class("settings-card-pad");
+    let printer_title = gtk::Label::new(Some("打印机"));
+    printer_title.add_css_class("settings-row-title");
+    printer_title.set_xalign(0.0);
+    printer_card.append(&printer_title);
+    printer_card.append(&printers_box);
+    devices.append(&printer_card);
+    stack.add_named(&devices, Some("devices"));
+
+    // ── 页面 6：个性化（桌面背景图片 + 主题 + 材质 + 强调色） ─────────
+    let personalize = page_box();
+
+    let scheme_dd = gtk::DropDown::from_strings(&["跟随系统", "亮色", "暗色"]);
+    scheme_dd.set_selected(match config.theme.scheme {
+        ThemeScheme::Auto => 0,
+        ThemeScheme::Light => 1,
+        ThemeScheme::Dark => 2,
+    });
+    {
+        let weak = Rc::downgrade(&ctx);
+        scheme_dd.connect_selected_notify(move |dd| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().theme.scheme = match dd.selected() {
+                    1 => ThemeScheme::Light,
+                    2 => ThemeScheme::Dark,
+                    _ => ThemeScheme::Auto,
+                };
+                ctx.mark_dirty();
+            }
+        });
+    }
+    personalize.append(&settings_card("主题模式", "切换亮色、暗色或跟随系统", &scheme_dd));
+
+    let mat_dd = gtk::DropDown::from_strings(&["Acrylic（亚克力）", "Mica（云母）"]);
+    mat_dd.set_selected(match config.theme.material {
+        SurfaceMaterial::LiquidGlass => 0,
+        SurfaceMaterial::Mica => 1,
+    });
+    {
+        let weak = Rc::downgrade(&ctx);
+        mat_dd.connect_selected_notify(move |dd| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().theme.material = match dd.selected() {
+                    1 => SurfaceMaterial::Mica,
+                    _ => SurfaceMaterial::LiquidGlass,
+                };
+                ctx.mark_dirty();
+            }
+        });
+    }
+    personalize.append(&settings_card("表面材质", "瞬态浮层 Acrylic / 应用底层 Mica", &mat_dd));
+
+    let accent_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let accent_entry = gtk::Entry::new();
+    accent_entry.set_width_chars(9);
+    accent_entry.set_text(&config.theme.accent);
+    for (name, swatch_class, hex) in ACCENT_PRESETS {
+        let btn = gtk::Button::new();
+        btn.add_css_class("settings-accent-swatch");
+        btn.add_css_class(swatch_class);
+        btn.set_valign(gtk::Align::Center);
+        btn.set_tooltip_text(Some(&format!("{name} {hex}")));
+        let entry_ref = accent_entry.clone();
+        btn.connect_clicked(move |_| {
             entry_ref.set_text(hex);
         });
-        accent_row.append(&preset_btn);
+        accent_row.append(&btn);
     }
-    appearance.append(&row("主题强调色", &accent_row));
-    appearance.append(&row("模式策略", &form.mode));
-
-    let topbar = section(&root, "顶栏");
-    topbar.append(&row("桌面高度 (px)", &form.topbar_desktop));
-    topbar.append(&row("平板高度 (px)", &form.topbar_tablet));
-    topbar.append(&row("电量图标内显示数字", &form.show_battery_percentage));
-    topbar.append(&row("时间格式预设", &form.clock_preset));
-    form.clock_format
-        .set_placeholder_text(Some("M月d日 EEE HH:mm / yyMMdd HH:mm"));
-    topbar.append(&row("自定义时间格式", &form.clock_format));
-    form.clock_preview.add_css_class("settings-hint");
-    form.clock_preview.set_xalign(0.0);
-    topbar.append(&form.clock_preview);
-    let clock_tokens = gtk::Label::new(Some(
-        "占位符：yyyy/yy 年 · MM/M 月 · dd/d 日 · EEE 周几 · HH/hh 时 · mm 分 · ss 秒 · a 上/下午（保存后立即生效）",
-    ));
-    clock_tokens.add_css_class("settings-hint");
-    clock_tokens.set_xalign(0.0);
-    clock_tokens.set_wrap(true);
-    topbar.append(&clock_tokens);
+    accent_row.append(&accent_entry);
     {
-        let syncing = Rc::new(Cell::new(false));
-        let entry = form.clock_format.clone();
-        let preview = form.clock_preview.clone();
-        let syncing_preset = Rc::clone(&syncing);
-        form.clock_preset.connect_selected_notify(move |dd| {
-            if syncing_preset.get() {
-                return;
-            }
-            let idx = dd.selected() as usize;
-            if let Some((_, pat)) = CLOCK_FORMAT_PRESETS.get(idx) {
-                syncing_preset.set(true);
-                entry.set_text(pat);
-                preview.set_text(&format!("预览：{}", format_clock(pat, &chrono::Local::now())));
-                syncing_preset.set(false);
+        let weak = Rc::downgrade(&ctx);
+        accent_entry.connect_changed(move |entry| {
+            let txt = entry.text().trim().to_string();
+            if txt.len() == 7 && txt.starts_with('#') {
+                if let Some(ctx) = weak.upgrade() {
+                    ctx.config.borrow_mut().theme.accent = txt;
+                    ctx.mark_dirty();
+                }
             }
         });
-        let dd = form.clock_preset.clone();
-        let preview = form.clock_preview.clone();
-        let syncing_entry = Rc::clone(&syncing);
-        form.clock_format.connect_changed(move |entry| {
-            if syncing_entry.get() {
+    }
+    personalize.append(&settings_card("主题强调色", "点击色块或输入 #RRGGBB 实时热更新", &accent_row));
+
+    let wp_sw = gtk::Switch::new();
+    wp_sw.set_active(config.wallpaper.enabled);
+    {
+        let weak = Rc::downgrade(&ctx);
+        wp_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().wallpaper.enabled = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    personalize.append(&settings_card(
+        "桌面背景图片联动",
+        "开启后随亮/暗主题自动切换壁纸（通过 awww 实时应用）",
+        &wp_sw,
+    ));
+
+    personalize.append(&wallpaper_picker_card(
+        "亮色主题背景图片",
+        &config.wallpaper.light,
+        false,
+        &window,
+        &ctx,
+    ));
+    personalize.append(&wallpaper_picker_card(
+        "暗色主题背景图片",
+        &config.wallpaper.dark,
+        true,
+        &window,
+        &ctx,
+    ));
+    stack.add_named(&personalize, Some("personalize"));
+
+    // ── 页面 7：任务栏与顶栏（方案 C Dock 四边可视化；不含固定应用与边缘阈值） ──
+    let taskbar = page_box();
+
+    let dock_card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    dock_card.add_css_class("settings-card");
+    dock_card.add_css_class("settings-card-pad");
+    let dock_card_title = gtk::Label::new(Some("Dock 停靠位置（点击即刻切换）"));
+    dock_card_title.add_css_class("settings-row-title");
+    dock_card_title.set_xalign(0.0);
+    dock_card.append(&dock_card_title);
+
+    let dock_grid = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    dock_grid.set_homogeneous(true);
+    for (pos, label, css_pos) in [
+        (DockPosition::Top, "顶部", "dock-prev-top"),
+        (DockPosition::Bottom, "底部", "dock-prev-bottom"),
+        (DockPosition::Left, "左侧", "dock-prev-left"),
+        (DockPosition::Right, "右侧", "dock-prev-right"),
+    ] {
+        let btn = gtk::Button::new();
+        btn.add_css_class("settings-dock-pick");
+        if config.dock.position == pos {
+            btn.add_css_class("is-active");
+        }
+        let inner = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        inner.set_halign(gtk::Align::Center);
+        let screen = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        screen.add_css_class("settings-dock-screen");
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        bar.add_css_class("settings-dock-bar");
+        bar.add_css_class(css_pos);
+        match pos {
+            DockPosition::Top => {
+                bar.set_halign(gtk::Align::Fill);
+                bar.set_valign(gtk::Align::Start);
+            }
+            DockPosition::Bottom => {
+                bar.set_halign(gtk::Align::Fill);
+                bar.set_valign(gtk::Align::End);
+                bar.set_vexpand(true);
+            }
+            DockPosition::Left => {
+                bar.set_halign(gtk::Align::Start);
+                bar.set_valign(gtk::Align::Fill);
+                bar.set_vexpand(true);
+            }
+            DockPosition::Right => {
+                bar.set_halign(gtk::Align::End);
+                bar.set_valign(gtk::Align::Fill);
+                bar.set_vexpand(true);
+            }
+        }
+        screen.append(&bar);
+        let lbl = gtk::Label::new(Some(label));
+        lbl.add_css_class("settings-row-desc");
+        inner.append(&screen);
+        inner.append(&lbl);
+        btn.set_child(Some(&inner));
+
+        let weak = Rc::downgrade(&ctx);
+        btn.connect_clicked(move |_| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().dock.position = pos;
+                for (p, b) in ctx.dock_buttons.borrow().iter() {
+                    if *p == pos {
+                        b.add_css_class("is-active");
+                    } else {
+                        b.remove_css_class("is-active");
+                    }
+                }
+                ctx.mark_dirty();
+            }
+        });
+        dock_grid.append(&btn);
+        ctx.dock_buttons.borrow_mut().push((pos, btn));
+    }
+    dock_card.append(&dock_grid);
+    taskbar.append(&dock_card);
+
+    let scope_dd = gtk::DropDown::from_strings(&["当前工作区", "全部工作区"]);
+    scope_dd.set_selected(match config.dock.window_scope {
+        WindowScope::CurrentWorkspace => 0,
+        WindowScope::AllWorkspaces => 1,
+    });
+    {
+        let weak = Rc::downgrade(&ctx);
+        scope_dd.connect_selected_notify(move |dd| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().dock.window_scope = match dd.selected() {
+                    1 => WindowScope::AllWorkspaces,
+                    _ => WindowScope::CurrentWorkspace,
+                };
+                ctx.mark_dirty();
+            }
+        });
+    }
+    taskbar.append(&settings_card(
+        "窗口显示范围",
+        "固定应用请直接在开始菜单或 Dock 图标右键编辑",
+        &scope_dd,
+    ));
+
+    let sm_dd = gtk::DropDown::from_strings(&["无框居中单列 (A–Z)", "全屏铺满 (A–Z)"]);
+    sm_dd.set_selected(match config.dock.start_menu_layout {
+        StartMenuLayout::Column => 0,
+        StartMenuLayout::Fullscreen => 1,
+    });
+    {
+        let weak = Rc::downgrade(&ctx);
+        sm_dd.connect_selected_notify(move |dd| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().dock.start_menu_layout = match dd.selected() {
+                    1 => StartMenuLayout::Fullscreen,
+                    _ => StartMenuLayout::Column,
+                };
+                ctx.mark_dirty();
+            }
+        });
+    }
+    taskbar.append(&settings_card("开始菜单布局", "点击开始图标时使用的菜单形态", &sm_dd));
+
+    let bat_pct_sw = gtk::Switch::new();
+    bat_pct_sw.set_active(config.topbar.show_battery_percentage);
+    {
+        let weak = Rc::downgrade(&ctx);
+        bat_pct_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().topbar.show_battery_percentage = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    taskbar.append(&settings_card("电量图标内显示数字", "在电池图标内部绘制当前百分比", &bat_pct_sw));
+
+    let tb_heights = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let tb_desktop = spin(20.0, 80.0, f64::from(config.topbar.desktop_height));
+    let tb_tablet = spin(20.0, 80.0, f64::from(config.topbar.tablet_height));
+    tb_heights.append(&gtk::Label::new(Some("桌面")));
+    tb_heights.append(&tb_desktop);
+    tb_heights.append(&gtk::Label::new(Some("平板")));
+    tb_heights.append(&tb_tablet);
+    {
+        let weak = Rc::downgrade(&ctx);
+        tb_desktop.connect_value_changed(move |s| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().topbar.desktop_height = s.value().round() as u32;
+                ctx.mark_dirty();
+            }
+        });
+        let weak = Rc::downgrade(&ctx);
+        tb_tablet.connect_value_changed(move |s| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().topbar.tablet_height = s.value().round() as u32;
+                ctx.mark_dirty();
+            }
+        });
+    }
+    taskbar.append(&settings_card("顶栏高度（px）", "实时更新顶栏尺寸与安全区", &tb_heights));
+
+    let cur_fmt = if config.topbar.clock_format.trim().is_empty() {
+        DEFAULT_CLOCK_FORMAT
+    } else {
+        config.topbar.clock_format.trim()
+    };
+    let (clock_exp, clock_body, clock_sub) =
+        settings_expander("时间格式", &format!("预览：{}", format_clock(cur_fmt, &chrono::Local::now())));
+    let mut preset_labels: Vec<&str> = CLOCK_FORMAT_PRESETS.iter().map(|(l, _)| *l).collect();
+    preset_labels.push("自定义");
+    let clock_preset = gtk::DropDown::from_strings(&preset_labels);
+    clock_preset.set_selected(
+        CLOCK_FORMAT_PRESETS
+            .iter()
+            .position(|(_, p)| *p == cur_fmt)
+            .unwrap_or(CLOCK_FORMAT_PRESETS.len()) as u32,
+    );
+    let clock_entry = gtk::Entry::new();
+    clock_entry.set_text(cur_fmt);
+    clock_entry.set_width_chars(22);
+    clock_body.append(&inline_row("预设格式", "选择常用时间样式", &clock_preset));
+    clock_body.append(&inline_row(
+        "自定义模板",
+        "占位符：yyyy/MM/dd EEE HH:mm:ss a",
+        &clock_entry,
+    ));
+    {
+        let syncing = Rc::new(Cell::new(false));
+        let entry_c = clock_entry.clone();
+        let sub_c = clock_sub.clone();
+        let sync_p = Rc::clone(&syncing);
+        let weak = Rc::downgrade(&ctx);
+        clock_preset.connect_selected_notify(move |dd| {
+            if sync_p.get() {
+                return;
+            }
+            if let Some((_, pat)) = CLOCK_FORMAT_PRESETS.get(dd.selected() as usize) {
+                sync_p.set(true);
+                entry_c.set_text(pat);
+                sub_c.set_text(&format!("预览：{}", format_clock(pat, &chrono::Local::now())));
+                sync_p.set(false);
+                if let Some(ctx) = weak.upgrade() {
+                    ctx.config.borrow_mut().topbar.clock_format = (*pat).to_string();
+                    ctx.mark_dirty();
+                }
+            }
+        });
+        let dd_c = clock_preset.clone();
+        let sub_c = clock_sub.clone();
+        let sync_e = Rc::clone(&syncing);
+        let weak = Rc::downgrade(&ctx);
+        clock_entry.connect_changed(move |entry| {
+            if sync_e.get() {
                 return;
             }
             let text = entry.text().trim().to_string();
-            let effective = if text.is_empty() {
+            let eff = if text.is_empty() {
                 DEFAULT_CLOCK_FORMAT
             } else {
                 text.as_str()
             };
-            preview.set_text(&format!(
-                "预览：{}",
-                format_clock(effective, &chrono::Local::now())
-            ));
+            sub_c.set_text(&format!("预览：{}", format_clock(eff, &chrono::Local::now())));
             let matched = CLOCK_FORMAT_PRESETS
                 .iter()
-                .position(|(_, pat)| *pat == effective)
+                .position(|(_, p)| *p == eff)
                 .unwrap_or(CLOCK_FORMAT_PRESETS.len()) as u32;
-            syncing_entry.set(true);
-            dd.set_selected(matched);
-            syncing_entry.set(false);
-        });
-    }
-    topbar.append(&row("桌面恢复横屏", &form.restore_landscape));
-
-    let dock = section(&root, "Dock");
-    dock.append(&row("位置", &form.dock_position));
-    dock.append(&row("窗口范围", &form.dock_scope));
-    dock.append(&row("开始菜单布局", &form.start_menu_layout));
-    dock.append(&row("平板边缘阈值 (px)", &form.tablet_edge_threshold));
-    dock.append(&row("固定应用 (逗号分隔 .desktop)", &form.pinned_apps));
-
-    let vkbd = section(&root, "虚拟键盘");
-    vkbd.append(&row("平板自动弹出", &form.vkbd_auto));
-    vkbd.append(&row("横屏高度 (px)", &form.vkbd_landscape));
-    vkbd.append(&row("竖屏高度 (px)", &form.vkbd_portrait));
-
-    let idle = section(&root, "空闲与锁屏");
-    idle.append(&row("空闲锁定 (秒)", &form.idle_lock));
-    idle.append(&row("关闭显示器 (秒)", &form.idle_off));
-    idle.append(&row("睡眠 Modern Standby (0=关闭，秒)", &form.idle_sleep));
-    idle.append(&row("睡眠后转休眠 (0=不转，秒)", &form.idle_hibernate));
-
-    let wallpaper = section(&root, "壁纸");
-    wallpaper.append(&row("启用", &form.wallpaper_enabled));
-    wallpaper.append(&row("亮色路径", &form.wallpaper_light));
-    wallpaper.append(&row("暗色路径", &form.wallpaper_dark));
-
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    buttons.set_halign(gtk::Align::End);
-    let reload = gtk::Button::with_label("重新载入");
-    reload.add_css_class("btn-secondary");
-    let save = gtk::Button::with_label("保存并应用");
-    save.add_css_class("btn-primary");
-    let close = gtk::Button::with_label("关闭");
-    close.add_css_class("btn-ghost");
-    buttons.append(&reload);
-    buttons.append(&save);
-    buttons.append(&close);
-    root.append(&buttons);
-
-    let status = form.status.clone();
-    status.add_css_class("settings-status");
-    status.set_xalign(0.0);
-    status.set_wrap(true);
-    root.append(&status);
-
-    {
-        let form = Rc::clone(&form);
-        reload.connect_clicked(move |_| match Config::load_from(&config_path()) {
-            Ok(config) => {
-                form.load(&config);
-                form.status.set_text("已从 config.toml 重新载入。");
-            }
-            Err(error) => {
-                form.status.set_text(&format!("读取配置失败：{error}"));
+            sync_e.set(true);
+            dd_c.set_selected(matched);
+            sync_e.set(false);
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().topbar.clock_format = eff.to_string();
+                ctx.mark_dirty();
             }
         });
     }
+    taskbar.append(&clock_exp);
+    stack.add_named(&taskbar, Some("taskbar"));
+
+    // ── 页面 8：输入与手势（含平板边缘呼出阈值） ──────────────────────
+    let input = page_box();
+    let vkbd_sw = gtk::Switch::new();
+    vkbd_sw.set_active(config.vkbd.auto_popup_in_tablet);
     {
-        let form = Rc::clone(&form);
-        let window_preview = window.clone();
-        let accent_preview = accent_provider.clone();
-        save.connect_clicked(move |_| {
-            let config = match form.collect() {
-                Ok(config) => config,
-                Err(error) => {
-                    form.status.set_text(&error);
-                    return;
-                }
-            };
-            let path = config_path();
-            if let Some(parent) = path.parent() {
-                if let Err(error) = std::fs::create_dir_all(parent) {
-                    form.status.set_text(&format!("创建配置目录失败：{error}"));
-                    return;
-                }
+        let weak = Rc::downgrade(&ctx);
+        vkbd_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().vkbd.auto_popup_in_tablet = active;
+                ctx.mark_dirty();
             }
-            let text = match toml::to_string_pretty(&config) {
-                Ok(text) => text,
-                Err(error) => {
-                    form.status.set_text(&format!("序列化配置失败：{error}"));
-                    return;
-                }
-            };
-            if let Err(error) = std::fs::write(&path, text) {
-                form.status.set_text(&format!("写入配置失败：{error}"));
-                return;
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    input.append(&settings_card(
+        "平板自动弹出虚拟键盘",
+        "输入框获焦自动弹出 wvkbd-mobintl（桌面模式不自动弹出）",
+        &vkbd_sw,
+    ));
+
+    let vkbd_heights = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let vkbd_l = spin(120.0, 700.0, f64::from(config.vkbd.landscape_height));
+    let vkbd_p = spin(120.0, 700.0, f64::from(config.vkbd.portrait_height));
+    vkbd_heights.append(&gtk::Label::new(Some("横屏")));
+    vkbd_heights.append(&vkbd_l);
+    vkbd_heights.append(&gtk::Label::new(Some("竖屏")));
+    vkbd_heights.append(&vkbd_p);
+    {
+        let weak = Rc::downgrade(&ctx);
+        vkbd_l.connect_value_changed(move |s| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().vkbd.landscape_height = s.value().round() as u32;
+                ctx.mark_dirty();
             }
-            window_preview.remove_css_class("theme-light");
-            window_preview.remove_css_class("theme-dark");
-            window_preview.add_css_class(resolve_theme_class(config.theme.scheme));
-            window_preview.remove_css_class("material-glass");
-            window_preview.remove_css_class("material-mica");
-            window_preview.add_css_class(config.theme.material.css_class());
-            accent_preview.load_from_string(&build_accent_css(&config.theme.accent));
-            match notify_reload() {
-                Ok(reply) if reply.starts_with("ok") => {
-                    form.status.set_text(
-                        "已保存。PaPaPad 已收到通知：主题/材质/强调色/模式即时生效；其余设置重启 PaPaPad 后生效。",
-                    );
-                }
-                _ => {
-                    form.status.set_text(
-                        "已保存。未检测到运行中的 PaPaPad 控制通道：主题/模式及其他设置会在启动/重启 PaPaPad 后生效。",
-                    );
-                }
+        });
+        let weak = Rc::downgrade(&ctx);
+        vkbd_p.connect_value_changed(move |s| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().vkbd.portrait_height = s.value().round() as u32;
+                ctx.mark_dirty();
             }
         });
     }
-    {
-        let window = window.clone();
-        close.connect_clicked(move |_| window.close());
-    }
+    input.append(&settings_card("虚拟键盘高度（px）", "修改后自动重启预热生效", &vkbd_heights));
 
+    let edge_spin = spin(4.0, 120.0, f64::from(config.dock.tablet_edge_threshold_px));
+    {
+        let weak = Rc::downgrade(&ctx);
+        edge_spin.connect_value_changed(move |s| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().dock.tablet_edge_threshold_px = s.value().round() as u32;
+                ctx.mark_dirty();
+            }
+        });
+    }
+    input.append(&settings_card(
+        "平板边缘呼出阈值（px）",
+        "从 Dock 停靠边向内滑动触发唤出的热区厚度",
+        &edge_spin,
+    ));
+
+    let pinch_sw = gtk::Switch::new();
+    pinch_sw.set_active(config.gestures.enable_five_finger_overview);
+    {
+        let weak = Rc::downgrade(&ctx);
+        pinch_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().gestures.enable_five_finger_overview = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    input.append(&settings_card("五指捏合多任务总览", "触摸屏五指向内捏合触发 Overview", &pinch_sw));
+
+    let edge_sw = gtk::Switch::new();
+    edge_sw.set_active(config.gestures.enable_edge_swipe_dock);
+    {
+        let weak = Rc::downgrade(&ctx);
+        edge_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().gestures.enable_edge_swipe_dock = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    input.append(&settings_card("边缘向内滑出 Dock", "平板模式下从停靠边向内滑动呼出 Dock", &edge_sw));
+    stack.add_named(&input, Some("input"));
+
+    // ── 页面 9：关于 ──────────────────────────────────────────────────
+    let about = page_box();
+    let ver_lbl = gtk::Label::new(Some(env!("CARGO_PKG_VERSION")));
+    ver_lbl.add_css_class("settings-row-desc");
+    about.append(&settings_card("PaPaPad 桌面外壳", "Rust + gtk4-rs + gtk4-layer-shell + niri", &ver_lbl));
+    let dev_lbl = gtk::Label::new(Some("2736 × 1824 (3:2)"));
+    dev_lbl.add_css_class("settings-row-desc");
+    about.append(&settings_card("设备型号", "Microsoft Surface Pro 7+ · Arch Linux", &dev_lbl));
+    let cfg_lbl = gtk::Label::new(Some("已启用实时热重载"));
+    cfg_lbl.add_css_class("settings-row-desc");
+    about.append(&settings_card("配置文件", "~/.config/papapad/config.toml", &cfg_lbl));
+    stack.add_named(&about, Some("about"));
+
+    // ── 搜索结果页 ────────────────────────────────────────────────────
+    let search_page = page_box();
+    search_page.append(&search_count);
+    search_page.append(&search_list);
+    stack.add_named(&search_page, Some("search"));
+
+    ctx.switch_page("home");
     window.present();
 }
 
-fn notify_reload() -> Result<String, String> {
-    let path = crate::backend::control::socket_path();
-    let mut stream =
-        UnixStream::connect(&path).map_err(|error| format!("连接控制通道失败：{error}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
-    stream
-        .write_all(b"reload-config\n")
-        .map_err(|error| format!("写入控制通道失败：{error}"))?;
-    let mut reply = String::new();
-    let _ = stream.read_to_string(&mut reply);
-    Ok(reply)
+fn wallpaper_picker_card(
+    title: &str,
+    initial_path: &str,
+    is_dark: bool,
+    window: &gtk::ApplicationWindow,
+    ctx: &Rc<SettingsCtx>,
+) -> gtk::Box {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    card.add_css_class("settings-card");
+    card.add_css_class("settings-card-pad");
+
+    let head = gtk::Label::new(Some(title));
+    head.add_css_class("settings-row-title");
+    head.set_xalign(0.0);
+    card.append(&head);
+
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let preview = gtk::Picture::new();
+    preview.add_css_class("settings-wp-preview");
+    preview.set_content_fit(gtk::ContentFit::Cover);
+    preview.set_size_request(112, 68);
+    if !initial_path.trim().is_empty() && PathBuf::from(initial_path.trim()).is_file() {
+        preview.set_filename(Some(initial_path.trim()));
+    }
+
+    let right = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    right.set_hexpand(true);
+    let entry = gtk::Entry::new();
+    entry.set_text(initial_path);
+    entry.set_placeholder_text(Some("/home/tomdan/Pictures/wallpaper.png"));
+
+    let browse = gtk::Button::with_label("浏览图片…");
+    browse.add_css_class("w11-btn-std");
+    browse.set_halign(gtk::Align::Start);
+
+    right.append(&entry);
+    right.append(&browse);
+    row.append(&preview);
+    row.append(&right);
+    card.append(&row);
+
+    {
+        let weak = Rc::downgrade(ctx);
+        let prev_c = preview.clone();
+        entry.connect_changed(move |e| {
+            let p = e.text().trim().to_string();
+            if PathBuf::from(&p).is_file() {
+                prev_c.set_filename(Some(&p));
+            }
+            if let Some(ctx) = weak.upgrade() {
+                if is_dark {
+                    ctx.config.borrow_mut().wallpaper.dark = p;
+                } else {
+                    ctx.config.borrow_mut().wallpaper.light = p;
+                }
+                ctx.mark_dirty();
+            }
+        });
+    }
+
+    {
+        let win = window.clone();
+        let entry_c = entry.clone();
+        browse.connect_clicked(move |_| {
+            let dialog = gtk::FileDialog::new();
+            dialog.set_title("选择桌面背景图片");
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("图片文件"));
+            filter.add_mime_type("image/png");
+            filter.add_mime_type("image/jpeg");
+            filter.add_mime_type("image/webp");
+            let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+            filters.append(&filter);
+            dialog.set_filters(Some(&filters));
+            let entry_done = entry_c.clone();
+            dialog.open(Some(&win), gtk::gio::Cancellable::NONE, move |res| {
+                if let Ok(file) = res {
+                    if let Some(path) = file.path() {
+                        entry_done.set_text(&path.to_string_lossy());
+                    }
+                }
+            });
+        });
+    }
+
+    card
+}
+
+fn page_box() -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    b.add_css_class("settings-page");
+    b
+}
+
+fn settings_card(title: &str, desc: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let card = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    card.add_css_class("settings-card");
+    card.add_css_class("settings-card-pad");
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    texts.set_hexpand(true);
+    let t = gtk::Label::new(Some(title));
+    t.add_css_class("settings-row-title");
+    t.set_xalign(0.0);
+    texts.append(&t);
+    if !desc.is_empty() {
+        let d = gtk::Label::new(Some(desc));
+        d.add_css_class("settings-row-desc");
+        d.set_xalign(0.0);
+        d.set_wrap(true);
+        texts.append(&d);
+    }
+    control.set_valign(gtk::Align::Center);
+    card.append(&texts);
+    card.append(control);
+    card
+}
+
+fn inline_row(title: &str, desc: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.add_css_class("settings-exp-row");
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    texts.set_hexpand(true);
+    let t = gtk::Label::new(Some(title));
+    t.add_css_class("settings-row-title");
+    t.set_xalign(0.0);
+    texts.append(&t);
+    if !desc.is_empty() {
+        let d = gtk::Label::new(Some(desc));
+        d.add_css_class("settings-row-desc");
+        d.set_xalign(0.0);
+        texts.append(&d);
+    }
+    control.set_valign(gtk::Align::Center);
+    row.append(&texts);
+    row.append(control);
+    row
+}
+
+fn settings_expander(title: &str, subtitle: &str) -> (gtk::Box, gtk::Box, gtk::Label) {
+    let wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    wrap.add_css_class("settings-card");
+    wrap.set_overflow(gtk::Overflow::Hidden);
+
+    let head = gtk::Button::new();
+    head.add_css_class("settings-expander-head");
+    let head_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    texts.set_hexpand(true);
+    let t = gtk::Label::new(Some(title));
+    t.add_css_class("settings-row-title");
+    t.set_xalign(0.0);
+    let sub = gtk::Label::new(Some(subtitle));
+    sub.add_css_class("settings-row-desc");
+    sub.set_xalign(0.0);
+    texts.append(&t);
+    texts.append(&sub);
+    let arrow = gtk::Image::from_icon_name("pan-down-symbolic");
+    arrow.set_pixel_size(14);
+    head_row.append(&texts);
+    head_row.append(&arrow);
+    head.set_child(Some(&head_row));
+
+    let revealer = gtk::Revealer::new();
+    revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    revealer.set_transition_duration(150);
+    revealer.set_reveal_child(true);
+
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    body.add_css_class("settings-expander-body");
+    revealer.set_child(Some(&body));
+
+    {
+        let rev = revealer.clone();
+        head.connect_clicked(move |_| {
+            rev.set_reveal_child(!rev.reveals_child());
+        });
+    }
+
+    wrap.append(&head);
+    wrap.append(&revealer);
+    (wrap, body, sub)
+}
+
+fn spin(min: f64, max: f64, val: f64) -> gtk::SpinButton {
+    let s = gtk::SpinButton::with_range(min, max, 1.0);
+    s.set_numeric(true);
+    s.set_width_chars(6);
+    s.set_value(val);
+    s
+}
+
+fn clear_box(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+
+fn run_cmd(program: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(program).args(args).output().ok()?;
+    if output.status.success() {
+        Some(String::from_utf8_lossy(&output.stdout).to_string())
+    } else {
+        None
+    }
+}
+
+fn read_battery_pct() -> Option<u8> {
+    let dir = std::fs::read_dir("/sys/class/power_supply").ok()?;
+    for entry in dir.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("BAT") {
+            let text = std::fs::read_to_string(entry.path().join("capacity")).ok()?;
+            return text.trim().parse().ok();
+        }
+    }
+    None
+}
+
+fn read_battery_status() -> Option<String> {
+    let dir = std::fs::read_dir("/sys/class/power_supply").ok()?;
+    for entry in dir.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("BAT") {
+            let text = std::fs::read_to_string(entry.path().join("status")).ok()?;
+            return Some(text.trim().to_string());
+        }
+    }
+    None
+}
+
+fn write_and_reload(config: &Config) -> Result<(), String> {
+    let path = config_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败：{e}"))?;
+    }
+    let text = toml::to_string_pretty(config).map_err(|e| format!("序列化配置失败：{e}"))?;
+    std::fs::write(&path, text).map_err(|e| format!("写入配置失败：{e}"))?;
+
+    let sock = crate::backend::control::socket_path();
+    if let Ok(mut stream) = UnixStream::connect(&sock) {
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+        let _ = stream.write_all(b"reload-config\n");
+        let _ = stream.flush();
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply);
+    }
+    Ok(())
 }

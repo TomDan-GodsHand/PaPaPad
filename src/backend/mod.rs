@@ -72,6 +72,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
         sensor_rx,
         config.clone(),
     );
+    let (config_tx, config_rx) = watch::channel(config.clone());
     let (focus_tx, focus_rx) = watch::channel(false);
     let (vkbd_tx, vkbd_rx) = mpsc::channel(8);
     vkbd::spawn(
@@ -79,7 +80,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
         form_factor_rx.clone(),
         focus_rx,
         vkbd_rx,
-        config.clone(),
+        config_rx.clone(),
     );
 
     let (brightness_tx, brightness_rx) = mpsc::channel(32);
@@ -95,14 +96,8 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     apps::spawn(events.clone());
     focus::spawn(events.clone(), focus_tx);
     notify::spawn(events.clone());
-    gesture::spawn(events.clone(), config.dock.position);
-    idle::spawn(
-        events.clone(),
-        config.idle.lock_after_secs,
-        config.idle.display_off_after_secs,
-        config.idle.sleep_after_secs,
-        config.idle.hibernate_after_secs,
-    );
+    gesture::spawn(events.clone(), config_rx.clone());
+    idle::spawn(events.clone(), config_rx.clone());
 
     battery::spawn(events.clone());
     network::spawn(events.clone());
@@ -394,6 +389,44 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 }
                 Some(AppCommand::SetClockFormat(fmt)) => {
                     if events.send(AppEvent::ClockFormatChanged(fmt)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(AppCommand::ApplyConfig(new_cfg)) => {
+                    pinned_apps = new_cfg.dock.pinned_apps.clone();
+                    config_tx.send_replace(*new_cfg.clone());
+                    let _ = mode_tx.send(mode::ModeCommand::SetPolicy(new_cfg.mode.policy)).await;
+                    if new_cfg.wallpaper.enabled {
+                        let wp_path = match new_cfg.theme.scheme {
+                            ThemeScheme::Dark if !new_cfg.wallpaper.dark.trim().is_empty() => {
+                                new_cfg.wallpaper.dark.trim().to_string()
+                            }
+                            _ if !new_cfg.wallpaper.light.trim().is_empty() => {
+                                new_cfg.wallpaper.light.trim().to_string()
+                            }
+                            _ => new_cfg.wallpaper.dark.trim().to_string(),
+                        };
+                        if !wp_path.is_empty() {
+                            tokio::spawn(async move {
+                                let _ = tokio::process::Command::new("awww")
+                                    .args([
+                                        "img",
+                                        &wp_path,
+                                        "--transition-type",
+                                        "fade",
+                                        "--transition-duration",
+                                        "0.4",
+                                    ])
+                                    .status()
+                                    .await;
+                            });
+                        }
+                    }
+                    if events
+                        .send(AppEvent::ConfigUpdated(new_cfg))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                 }

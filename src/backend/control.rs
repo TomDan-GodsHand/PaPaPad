@@ -52,34 +52,10 @@ pub fn spawn(command_tx: Sender<AppCommand>) {
                 let reply = match command {
                     "reload-config" => match Config::load_from(&config_path()) {
                         Ok(config) => {
-                            let _ = command_tx.try_send(AppCommand::SetThemeScheme(
-                                config.theme.scheme,
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetModePolicy(
-                                config.mode.policy,
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetStartMenuLayout(
-                                config.dock.start_menu_layout,
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetSurfaceMaterial(
-                                config.theme.material,
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetAccentColor(
-                                config.theme.accent.clone(),
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetShowBatteryPercentage(
-                                config.topbar.show_battery_percentage,
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetTrayHiddenIds(
-                                config.topbar.tray_hidden_ids.clone(),
-                            ));
-                            let _ = command_tx.try_send(AppCommand::SetClockFormat(
-                                config.topbar.clock_format.clone(),
-                            ));
-                            info!(
-                                "控制通道 reload-config：主题/模式即时应用，其余设置待 PaPaPad 重启生效"
-                            );
-                            "ok: theme+mode applied live; other settings apply after PaPaPad restart\n"
+                            let _ = command_tx
+                                .try_send(AppCommand::ApplyConfig(Box::new(config)));
+                            info!("控制通道 reload-config：已下发全量配置热生效");
+                            "ok: config applied live\n"
                         }
                         Err(error) => {
                             warn!(%error, "控制通道重载配置失败");

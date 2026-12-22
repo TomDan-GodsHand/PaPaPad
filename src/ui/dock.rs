@@ -33,11 +33,14 @@ use crate::ui::topbar::{
 pub struct DockUi {
     window: gtk::ApplicationWindow,
     hint_window: gtk::ApplicationWindow,
+    hint_btn: gtk::Button,
+    center_box: gtk::CenterBox,
     content: gtk::Box,
     pinned_box: gtk::Box,
     windows_box: gtk::Box,
     system_area: gtk::Box,
     tray_box: gtk::Box,
+    status_box: gtk::Box,
     tray_anchors: RefCell<HashMap<String, gtk::Button>>,
     notif_btn: gtk::Button,
     notif_dot: gtk::Box,
@@ -52,8 +55,8 @@ pub struct DockUi {
     start_menu: Rc<StartMenuUi>,
     commands: Sender<AppCommand>,
     pinned: RefCell<Vec<String>>,
-    position: DockPosition,
-    vertical: bool,
+    position: Cell<DockPosition>,
+    vertical: Cell<bool>,
     exclusive_zone: i32,
     layer_shell: bool,
     visible: Cell<bool>,
@@ -346,11 +349,14 @@ impl DockUi {
         let ui = Rc::new(Self {
             window,
             hint_window,
+            hint_btn: hint_btn.clone(),
+            center_box: center,
             content,
             pinned_box,
             windows_box,
             system_area,
             tray_box,
+            status_box,
             tray_anchors: RefCell::new(HashMap::new()),
             notif_btn,
             notif_dot,
@@ -365,8 +371,8 @@ impl DockUi {
             start_menu,
             commands,
             pinned: RefCell::new(config.dock.pinned_apps.clone()),
-            position,
-            vertical,
+            position: Cell::new(position),
+            vertical: Cell::new(vertical),
             exclusive_zone,
             layer_shell,
             visible: Cell::new(true),
@@ -457,9 +463,94 @@ impl DockUi {
         }
     }
 
+    pub fn apply_config(&self, config: &Config) {
+        *self.pinned.borrow_mut() = config.dock.pinned_apps.clone();
+        self.show_battery_pct
+            .set(config.topbar.show_battery_percentage);
+        let pos = config.dock.position;
+        if self.position.get() != pos {
+            self.position.set(pos);
+            let vertical = matches!(pos, DockPosition::Left | DockPosition::Right);
+            self.vertical.set(vertical);
+            let orient = if vertical {
+                gtk::Orientation::Vertical
+            } else {
+                gtk::Orientation::Horizontal
+            };
+
+            self.window.remove_css_class("dock-vertical");
+            self.window.remove_css_class("dock-horizontal");
+            self.window.add_css_class(if vertical {
+                "dock-vertical"
+            } else {
+                "dock-horizontal"
+            });
+
+            self.center_box.set_orientation(orient);
+            if vertical {
+                self.center_box.set_size_request(DOCK_HEIGHT, -1);
+            } else {
+                self.center_box.set_size_request(-1, DOCK_HEIGHT);
+            }
+            self.content.set_orientation(orient);
+            self.pinned_box.set_orientation(orient);
+            self.windows_box.set_orientation(orient);
+            self.system_area.set_orientation(orient);
+            self.tray_box.set_orientation(orient);
+            self.status_box.set_orientation(orient);
+
+            self.hint_btn.remove_css_class("is-vertical");
+            self.hint_btn.remove_css_class("is-horizontal");
+            self.hint_btn.add_css_class(if vertical {
+                "is-vertical"
+            } else {
+                "is-horizontal"
+            });
+
+            if self.layer_shell {
+                for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+                    self.window.set_anchor(edge, false);
+                    self.hint_window.set_anchor(edge, false);
+                    self.hint_window.set_margin(edge, 0);
+                }
+                match pos {
+                    DockPosition::Bottom => {
+                        self.window.set_anchor(Edge::Bottom, true);
+                        self.window.set_anchor(Edge::Left, true);
+                        self.window.set_anchor(Edge::Right, true);
+                        self.hint_window.set_anchor(Edge::Bottom, true);
+                        self.hint_window.set_margin(Edge::Bottom, 4);
+                    }
+                    DockPosition::Top => {
+                        self.window.set_anchor(Edge::Top, true);
+                        self.window.set_anchor(Edge::Left, true);
+                        self.window.set_anchor(Edge::Right, true);
+                        self.hint_window.set_anchor(Edge::Top, true);
+                        self.hint_window.set_margin(Edge::Top, 4);
+                    }
+                    DockPosition::Left => {
+                        self.window.set_anchor(Edge::Left, true);
+                        self.window.set_anchor(Edge::Top, true);
+                        self.window.set_anchor(Edge::Bottom, true);
+                        self.hint_window.set_anchor(Edge::Left, true);
+                        self.hint_window.set_margin(Edge::Left, 4);
+                    }
+                    DockPosition::Right => {
+                        self.window.set_anchor(Edge::Right, true);
+                        self.window.set_anchor(Edge::Top, true);
+                        self.window.set_anchor(Edge::Bottom, true);
+                        self.hint_window.set_anchor(Edge::Right, true);
+                        self.hint_window.set_margin(Edge::Right, 4);
+                    }
+                }
+            }
+        }
+        self.battery_area.queue_draw();
+    }
+
     pub fn refresh_clock(&self, pattern: &str) {
         let now = Local::now();
-        let text = if self.vertical {
+        let text = if self.vertical.get() {
             now.format("%H:%M\n%-m/%-d").to_string()
         } else {
             format_clock(pattern, &now)
@@ -548,7 +639,7 @@ impl DockUi {
             self.tray_box.append(&btn);
         }
         if !overflow.is_empty() {
-            let arrow_icon = match self.position {
+            let arrow_icon = match self.position.get() {
                 DockPosition::Bottom => "pan-up-symbolic",
                 DockPosition::Top => "pan-down-symbolic",
                 DockPosition::Left => "pan-end-symbolic",
@@ -683,12 +774,12 @@ impl DockUi {
             .set_visible(self.pinned_box.first_child().is_some());
 
         clear_box(&self.windows_box);
-        let orient = if self.vertical {
+        let orient = if self.vertical.get() {
             gtk::Orientation::Vertical
         } else {
             gtk::Orientation::Horizontal
         };
-        let sep_orient = if self.vertical {
+        let sep_orient = if self.vertical.get() {
             gtk::Orientation::Horizontal
         } else {
             gtk::Orientation::Vertical

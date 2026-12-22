@@ -103,6 +103,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     network::spawn(events.clone());
     bluetooth::spawn(events.clone());
     wallpaper::spawn(events.clone());
+    spawn_apply_wallpaper(&config);
 
     let mut pinned_apps = config.dock.pinned_apps.clone();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
@@ -396,32 +397,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     pinned_apps = new_cfg.dock.pinned_apps.clone();
                     config_tx.send_replace(*new_cfg.clone());
                     let _ = mode_tx.send(mode::ModeCommand::SetPolicy(new_cfg.mode.policy)).await;
-                    if new_cfg.wallpaper.enabled {
-                        let wp_path = match new_cfg.theme.scheme {
-                            ThemeScheme::Dark if !new_cfg.wallpaper.dark.trim().is_empty() => {
-                                new_cfg.wallpaper.dark.trim().to_string()
-                            }
-                            _ if !new_cfg.wallpaper.light.trim().is_empty() => {
-                                new_cfg.wallpaper.light.trim().to_string()
-                            }
-                            _ => new_cfg.wallpaper.dark.trim().to_string(),
-                        };
-                        if !wp_path.is_empty() {
-                            tokio::spawn(async move {
-                                let _ = tokio::process::Command::new("awww")
-                                    .args([
-                                        "img",
-                                        &wp_path,
-                                        "--transition-type",
-                                        "fade",
-                                        "--transition-duration",
-                                        "0.4",
-                                    ])
-                                    .status()
-                                    .await;
-                            });
-                        }
-                    }
+                    spawn_apply_wallpaper(&new_cfg);
                     if events
                         .send(AppEvent::ConfigUpdated(new_cfg))
                         .await
@@ -569,6 +545,40 @@ fn spawn_lock_process() -> Result<(), String> {
         let _ = child.wait().await;
     });
     Ok(())
+}
+
+fn spawn_apply_wallpaper(cfg: &Config) {
+    if !cfg.wallpaper.enabled {
+        return;
+    }
+    let wp_path = match cfg.theme.scheme {
+        ThemeScheme::Dark if !cfg.wallpaper.dark.trim().is_empty() => {
+            cfg.wallpaper.dark.trim().to_string()
+        }
+        _ if !cfg.wallpaper.light.trim().is_empty() => cfg.wallpaper.light.trim().to_string(),
+        _ => cfg.wallpaper.dark.trim().to_string(),
+    };
+    if wp_path.is_empty() {
+        return;
+    }
+    let transition = if cfg.wallpaper.transition.trim().is_empty() {
+        "fade".to_string()
+    } else {
+        cfg.wallpaper.transition.trim().to_string()
+    };
+    tokio::spawn(async move {
+        let _ = tokio::process::Command::new("awww")
+            .args([
+                "img",
+                &wp_path,
+                "--transition-type",
+                &transition,
+                "--transition-duration",
+                "0.4",
+            ])
+            .status()
+            .await;
+    });
 }
 
 async fn send_failure(

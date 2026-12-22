@@ -60,7 +60,7 @@ mod spike {
                 titlebar: None,
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(0.), px(0.)),
-                    size: Size::new(px(0.), px(56.)),
+                    size: Size::new(px(800.), px(56.)),
                 })),
                 app_id: Some("papapad-gpui-dock".to_string()),
                 window_background: WindowBackgroundAppearance::Transparent,
@@ -335,7 +335,7 @@ mod spike {
                     titlebar: None,
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: point(px(0.), px(0.)),
-                        size: Size::new(px(0.), px(32.)),
+                        size: Size::new(px(800.), px(32.)),
                     })),
                     app_id: Some("papapad-gpui-topbar".to_string()),
                     window_background: WindowBackgroundAppearance::Transparent,

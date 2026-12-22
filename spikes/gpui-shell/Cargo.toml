@@ -6,6 +6,6 @@ description = "PaPaPad GPUI Wayland LayerShell 独立 Spike（不影响主程序
 publish = false
 
 [dependencies]
-gpui = "0.3"
-gpui_platform = { version = "0.3", features = ["wayland"] }
+gpui = { package = "parallax-gpui", version = "=0.3.16-parallax.8" }
+gpui_platform = { package = "parallax-gpui-platform", version = "=0.3.16-parallax.8", default-features = false, features = ["font-kit", "wayland"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

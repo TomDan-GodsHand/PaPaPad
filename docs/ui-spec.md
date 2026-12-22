@@ -40,33 +40,63 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
 
 ---
 
-## 二、中性磨砂玻璃视觉系统与 GTK4 CSS 避坑规范
+## 二、Fluent 2（WinUI 3）视觉系统与 GTK4 CSS 落地规范
 
-### 1. 设计 Token 与色彩语义表
+![Windows 11 Fluent 2 设计规范](fluent2-design-spec.webp)
+
+> **设计方向决议**：**完全放弃液态玻璃（Liquid Glass）**，统一采用 Microsoft **Fluent 2 / WinUI 3**（https://fluent2.microsoft.design/）。
+
+### 1. 色彩与语义 Token 表
 
 严禁在 Rust 源码中写任何 `#RRGGBB` 或 `rgba(...)`，统一维护在 `style/main.css`：
 
 | Token 语义名 | 亮色主题 (`.theme-light`) | 暗色主题 (`.theme-dark`) | 应用范围 |
 |---|---|---|---|
-| `surface-glass` | `rgba(248, 250, 252, 0.80)` | `rgba(22, 25, 32, 0.80)` | 常驻顶栏、常驻 Dock 底色 |
-| `surface-glass-strong` | `rgba(248, 250, 252, 0.92)` | `rgba(22, 25, 32, 0.92)` | 悬浮下拉面板、启动器、模态框底色 |
-| `card-glass` | `rgba(255, 255, 255, 0.68)` | `rgba(38, 42, 52, 0.72)` | 内部磁贴、通知卡片、列表项、未激活按钮 |
-| `card-hover` | `rgba(255, 255, 255, 0.92)` | `rgba(51, 57, 70, 0.88)` | 悬停与按下态高亮背景 |
-| `border-hairline` | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.12)` | `1px` 玻璃边缘高光描边 |
-| `text-primary` | `#0F172A` | `#F8FAFC` | 主文本、时钟、活动标题 |
-| `text-secondary` | `#475569` | `#94A3B8` | 副标题、时间戳、辅助状态 |
-| `accent-active` | `#3B82F6` | `#60A5FA` | 激活磁贴、焦点指示条、进度填充、主操作按钮 |
-| `semantic-success` | `#10B981` | `#34D399` | 充电中、连接成功 |
-| `semantic-warning` | `#F59E0B` | `#FBBF24` | 电量 `≤ 25%`、重启提示 |
-| `semantic-danger` | `#E11D48` | `#FB7185` | 电量 `≤ 12%`、关闭窗口、关机确认 |
+| `mica-base` | `#F3F3F3` | `#202020` | 窗口底层画布（Mica / Mica Alt Base Layer） |
+| `card-surface` | `#FFFFFF` | `#2C2C2C` | 内容卡片、列表行背景（Content Card） |
+| `acrylic-flyout` | `rgba(249, 249, 249, 0.85)` | `rgba(44, 44, 44, 0.82)` | 瞬态浮层（顶栏日历弹窗、控制中心、通知中心、菜单） |
+| `smoke-scrim` | `rgba(0, 0, 0, 0.30)` | `rgba(0, 0, 0, 0.50)` | 模态弹窗背景暗化遮罩 |
+| `control-fill` | `rgba(255, 255, 255, 0.70)` | `rgba(255, 255, 255, 0.06)` | Standard 按钮、下拉框、输入框默认底色 |
+| `subtle-hover` | `rgba(0, 0, 0, 0.04)` | `rgba(255, 255, 255, 0.06)` | Subtle 按钮与列表项悬停态 |
+| `border-hairline` | `rgba(0, 0, 0, 0.06)` | `rgba(255, 255, 255, 0.07)` | `1px` 卡片与控件细腻边框 |
+| `control-border-bottom` | `rgba(0, 0, 0, 0.16)` | `rgba(255, 255, 255, 0.09)` | 按钮/输入框底边微立体描边 |
+| `text-primary` | `#1C1C1C` | `#FFFFFF` | 主文本、时钟、标题 |
+| `text-secondary` | `#5D5D5D` | `#C5C5C5` | 副标题、时间戳、辅助状态 |
+| `accent` | `#0078D4` | `#60CDFF` | 强调按钮、焦点底线、开关开启、导航指示条、滑块进度 |
+| `semantic-success` | `#0F7B0F` | `#6CCB5F` | 充电中、连接成功 |
+| `semantic-warning` | `#9D5D00` | `#FCE100` | 电量警告、提示 |
+| `semantic-critical` | `#C42B1C` | `#FF99A4` | 错误、关闭窗口、关机确认 |
 
-> **GTK4 落地约定**：Token 名是语义名称，不是 GTK CSS 的自定义属性。GTK4 CSS **不支持** `--x` / `var()`；在 `style/main.css` 中用 `@define-color papapad_<name>_light ...` / `_dark` 定义，再由 `.theme-light` / `.theme-dark` 选择器分别引用（或整体切换两套 CssProvider）。CSS 里不要写 `var(--surface-glass)`。
+> **GTK4 落地约定**：Token 名是语义名称，不是 GTK CSS 的自定义属性。GTK4 CSS **不支持** `--x` / `var()`；在 `style/main.css` 中用 `@define-color papapad_<name>_light ...` / `_dark` 定义，再由 `.theme-light` / `.theme-dark` 选择器分别引用。CSS 里不要写 `var(--mica-base)`。
 
-### 2. GTK4 CSS 关键工程约束（避坑必读）
+### 2. 三类材质分工（完全放弃液态玻璃）
 
-1. **窗口透明底色初始化**：所有 Layer Shell `ApplicationWindow` 必须在 CSS 中设置 `window.papapad-surface { background-color: transparent; }`，由内部根容器 `box.surface-frame` 绘制圆角和半透明玻璃背景，否则圆角外会出现实心直角黑底/白底。
-2. **关于 Wayland 背景模糊（Mica 质感实现）**：GTK4 自身的 CSS 引擎**不支持**浏览器中的 `backdrop-filter: blur()` 跨窗口模糊底层其它应用。`PaPaPad` 通过 **高饱和微透底色（`80%–92%` alpha）+ 顶部 `1px` 内侧高光描边（`inset 0 1px 0 rgba(255,255,255,0.22)`）+ 柔和外投影（`0 10px 28px rgba(0,0,0,0.20)`）** 实现纯净利落的原生 Mica 磨砂质感，且 GPU 合成开销为零；若后续 `niri` 开启 Layer Surface 背景模糊支持，可无缝叠加。
-3. **圆角阶梯**：胶囊元素 `999px` · 悬浮面板 `20–22px` · 悬浮 Dock `18px` · 内部磁贴与卡片 `12–15px` · 键盘按键 `6–8px`。
+| 材质 | 特性 | 使用场景 |
+|---|---|---|
+| **Mica / Mica Alt** | 不透明（Opaque · Base Layer），微吸桌面背景色调、渲染开销极低 | 独立应用主窗口（设置、日历等）底层画布 |
+| **Acrylic** | 半透明磨砂（Translucent · Transient），配合轻微高光描边 | 仅用于瞬态浮层（顶栏日历弹窗、控制中心、通知中心、右键菜单、开始菜单） |
+| **Smoke** | 半透明暗色遮罩（Dimmed Black · Modal） | 模态确认对话框（如关机确认）背景遮罩 |
+
+### 3. 分层架构（Layering & Panels）
+
+自下而上遵循 WinUI 3 三层结构：
+1. **Mica Alt Base**（底层）：整窗底层画布（`#F3F3F3` / `#202020`）。
+2. **Commanding Layer**（中层）：顶部工具栏、左侧导航栏（`NavigationView`）。
+3. **Content Card**（顶层）：内容卡片（`#FFFFFF` / `#2C2C2C`），**`8px` 圆角 + `1px` 边框**。
+
+### 4. 核心控件与栅格规范（`4px / 8px` Grid）
+
+- **圆角阶梯**：基础控件（`Accent` / `Standard` / `Subtle` / `Disabled` 按钮、`TextBox`、`ComboBox`）**`4px`** · 内容卡片 / 瞬态浮层 / 面板 **`8px`** · 大对话框 **`12px`** · `ToggleSwitch` / `Slider` / 导航指示条 **`999px`**。
+- **核心控件特征**：
+  - **Button**：`Accent`（实心主色填充）、`Standard`（白/深灰底 + 微立体底边描边）、`Subtle`（无底色，仅悬停浅灰）、`Disabled`（降低不透明度）。
+  - **TextBox**：`4px` 圆角 + 获焦时底部 **`2px` Accent 焦点线**。
+  - **ToggleSwitch**：`40×20px` 胶囊；Off 为描边空心轨道 + 灰圆点，On 为实心 Accent 填充 + 亮/暗反色圆点。
+  - **CheckBox / RadioButton / Slider / ProgressBar**：严格遵循 WinUI 3 比例与 Accent 填充语义。
+
+### 5. GTK4 CSS 关键工程约束（避坑必读）
+
+1. **窗口透明底色初始化**：所有 Layer Shell `ApplicationWindow` 必须在 CSS 中设置 `window.papapad-surface { background-color: transparent; }`，由内部根容器绘制圆角与 Acrylic/Mica 背景，避免圆角外出现直角底块。
+2. **Wayland 背景模糊说明**：GTK4 CSS 引擎自身不支持 `backdrop-filter: blur()` 跨窗口模糊底层其它应用。**Mica** 在 GTK4 中天然是不透明低开销实色底板（完美还原 WinUI 3）；**Acrylic** 瞬态浮层采用 `82%–88%` 微透底色 + `1px` 高光描边 + 柔和阴影模拟，若后续 `niri` 开启 Layer Surface 背景模糊可无缝叠加。
 
 ---
 

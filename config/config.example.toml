@@ -7,8 +7,8 @@ desktop_restore_landscape = true
 
 [theme]
 scheme = "auto"                # "auto" | "light" | "dark"
-material = "liquid_glass"      # "liquid_glass" | "mica"
-accent = "#EB762A"
+material = "mica"              # Fluent 2 默认 "mica"（兼容旧值 "liquid_glass"）
+accent = "#0078D4"
 css_hot_reload = true
 
 [topbar]

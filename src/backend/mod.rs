@@ -95,7 +95,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     apps::spawn(events.clone());
     focus::spawn(events.clone(), focus_tx);
     notify::spawn(events.clone());
-    gesture::spawn(events.clone());
+    gesture::spawn(events.clone(), config.dock.position);
     idle::spawn(
         events.clone(),
         config.idle.lock_after_secs,
@@ -179,6 +179,12 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     }
                 }
                 Some(command @ (AppCommand::FocusWindow { .. }
+                    | AppCommand::CloseWindow { .. }
+                    | AppCommand::MaximizeWindow { .. }
+                    | AppCommand::FullscreenWindow { .. }
+                    | AppCommand::FocusWorkspace { .. }
+                    | AppCommand::MoveWindowToWorkspaceUp { .. }
+                    | AppCommand::MoveWindowToWorkspaceDown { .. }
                     | AppCommand::ToggleOverview)) => {
                     if let Some(niri_command) = niri_state::to_niri_command(&command) {
                         if let Err(error) = niri_tx.send(niri_command).await {

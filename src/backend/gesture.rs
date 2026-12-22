@@ -13,6 +13,7 @@ use async_channel::Sender;
 use evdev::{AbsoluteAxisCode as Abs, Device, EventSummary, KeyCode, SynchronizationCode};
 use tracing::{info, warn};
 
+use crate::core::config::DockPosition;
 use crate::protocol::AppEvent;
 
 /// 顶边下拉移动超过 0.5% 屏高就开始跟手露出（约 5px / 1042px）。
@@ -22,12 +23,12 @@ const TOP_DRAG_OPEN_THRESHOLD: f64 = 0.01;
 /// 下拉过程中从最高点往回（上）拖超过 2% 屏高 → 视为拖回取消，松手不打开；再创新高才重新武装。
 const TOP_DRAG_REVERSED_DROP: f64 = 0.02;
 
-pub fn spawn(events: Sender<AppEvent>) {
+pub fn spawn(events: Sender<AppEvent>, dock_position: DockPosition) {
     let _ = std::thread::Builder::new()
         .name("papapad-gesture".into())
         .spawn(move || {
             loop {
-                if let Err(error) = run(&events) {
+                if let Err(error) = run(&events, dock_position) {
                     warn!(%error, "触屏手势设备读取结束，2 秒后重试");
                     std::thread::sleep(Duration::from_secs(2));
                 }
@@ -79,7 +80,7 @@ fn find_touchscreen() -> Result<Device, String> {
     Err("未找到支持 MT 的 Virtual Touchscreen 设备".into())
 }
 
-fn run(events: &Sender<AppEvent>) -> Result<(), String> {
+fn run(events: &Sender<AppEvent>, dock_position: DockPosition) -> Result<(), String> {
     let mut device = find_touchscreen()?;
     let mut y_min = 0i32;
     let mut y_max = 1000i32;
@@ -97,8 +98,9 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
         }
     }
     let y_range = (y_max - y_min).max(1) as f64;
+    let x_range = (x_max - x_min).max(1) as f64;
     let x_mid = (i64::from(x_min) + i64::from(x_max)) as f64 / 2.0;
-    info!(y_min, y_max, x_min, x_max, "触屏手势引擎已启动");
+    info!(y_min, y_max, x_min, x_max, ?dock_position, "触屏手势引擎已启动");
 
     let mut slots: HashMap<i32, (i32, i32)> = HashMap::new();
     let mut current_slot = 0i32;
@@ -189,7 +191,18 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
                 }
                 EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
                     evaluate(
-                        &slots, y_min, y_max, y_range, x_mid, events, &mut pinch, &mut edge,
+                        &slots,
+                        x_min,
+                        x_max,
+                        x_range,
+                        y_min,
+                        y_max,
+                        y_range,
+                        x_mid,
+                        dock_position,
+                        events,
+                        &mut pinch,
+                        &mut edge,
                     );
                 }
                 _ => {}
@@ -201,12 +214,17 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate(
     slots: &HashMap<i32, (i32, i32)>,
+    x_min: i32,
+    x_max: i32,
+    x_range: f64,
     y_min: i32,
     y_max: i32,
     y_range: f64,
     x_mid: f64,
+    dock_position: DockPosition,
     events: &Sender<AppEvent>,
     pinch: &mut Pinch,
     edge: &mut EdgeSwipe,
@@ -257,9 +275,13 @@ fn evaluate(
         pinch.start = None;
     }
 
-    // ── 单指边缘手势：顶边连续下拉 → 面板跟手；底边内滑 → 呼出 Tablet Dock ─────
+    // ── 单指边缘手势：按 dock_position 从对应边缘向内滑 → DockEdgeSwipe；顶边左右侧下拉 → 中心面板 ──
     let top_threshold = y_min as f64 + y_range * 0.06;
     let bottom_threshold = y_max as f64 - y_range * 0.06;
+    let left_threshold = x_min as f64 + x_range * 0.06;
+    let right_threshold = x_max as f64 - x_range * 0.06;
+    let top_center_min = x_min as f64 + x_range * 0.30;
+    let top_center_max = x_max as f64 - x_range * 0.30;
     if count == 0 {
         edge.origin = None;
         edge.top_origin = None;
@@ -317,21 +339,39 @@ fn evaluate(
             {
                 edge.top_origin = None;
             }
-        } else if let Some((_, start_y, start_time)) = edge.origin {
+        } else if let Some((start_x, start_y, start_time)) = edge.origin {
             edge.top_origin = None;
             if now.duration_since(start_time) < Duration::from_millis(800) {
-                if f64::from(y) <= f64::from(start_y) - y_range * 0.10 {
-                    info!("检测到底边向内滑动 → DockEdgeSwipe");
+                let triggered = match dock_position {
+                    DockPosition::Bottom => f64::from(y) <= f64::from(start_y) - y_range * 0.08,
+                    DockPosition::Top => f64::from(y) >= f64::from(start_y) + y_range * 0.08,
+                    DockPosition::Left => f64::from(x) >= f64::from(start_x) + x_range * 0.08,
+                    DockPosition::Right => f64::from(x) <= f64::from(start_x) - x_range * 0.08,
+                };
+                if triggered {
+                    info!(?dock_position, "检测到 Dock 边缘向内滑动 → DockEdgeSwipe");
                     let _ = events.try_send(AppEvent::DockEdgeSwipe);
                     edge.origin = None;
                 }
             } else {
                 edge.origin = None;
             }
-        } else if f64::from(y) <= top_threshold {
-            edge.top_origin = Some((x.round() as i32, y.round() as i32, now));
-        } else if f64::from(y) >= bottom_threshold {
-            edge.origin = Some((x.round() as i32, y.round() as i32, now));
+        } else {
+            let on_dock_edge = match dock_position {
+                DockPosition::Bottom => f64::from(y) >= bottom_threshold,
+                DockPosition::Top => {
+                    f64::from(y) <= top_threshold
+                        && f64::from(x) >= top_center_min
+                        && f64::from(x) <= top_center_max
+                }
+                DockPosition::Left => f64::from(x) <= left_threshold,
+                DockPosition::Right => f64::from(x) >= right_threshold,
+            };
+            if on_dock_edge {
+                edge.origin = Some((x.round() as i32, y.round() as i32, now));
+            } else if f64::from(y) <= top_threshold {
+                edge.top_origin = Some((x.round() as i32, y.round() as i32, now));
+            }
         }
     } else {
         if let Some(drag) = edge.top_drag.take() {
@@ -344,12 +384,23 @@ fn evaluate(
         edge.top_origin = None;
     }
 
-    let _ = (y_max, y_min, x_mid);
+    let _ = (y_max, y_min, x_min, x_max, x_mid);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn eval_default(
+        slots: &HashMap<i32, (i32, i32)>,
+        x_mid: f64,
+        pos: DockPosition,
+        tx: &Sender<AppEvent>,
+        pinch: &mut Pinch,
+        edge: &mut EdgeSwipe,
+    ) {
+        evaluate(slots, 0, 9600, 9600.0, 0, 7200, 7200.0, x_mid, pos, tx, pinch, edge);
+    }
 
     #[test]
     fn five_finger_inward_pinch_triggers() {
@@ -365,13 +416,13 @@ mod tests {
         for (slot, point) in initial.iter().enumerate() {
             slots.insert(slot as i32, *point);
         }
-        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 0.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(rx.try_recv().is_err());
 
         for (slot, (x, y)) in initial.iter().enumerate() {
             slots.insert(slot as i32, (x / 2, y / 2));
         }
-        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 0.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::FiveFingerPinch)));
         assert!(pinch.triggered);
     }
@@ -387,9 +438,39 @@ mod tests {
         };
         let mut slots = HashMap::new();
         slots.insert(0, (1000, 7000));
-        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 4800.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         slots.insert(0, (1000, 6000));
-        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 4800.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::DockEdgeSwipe)));
+    }
+
+    #[test]
+    fn left_right_top_center_dock_edge_swipes_trigger() {
+        // Left edge -> inward right
+        let (tx, rx) = async_channel::unbounded();
+        let mut pinch = Pinch::default();
+        let mut edge = EdgeSwipe { origin: None, top_origin: None, top_drag: None };
+        let mut slots = HashMap::new();
+        slots.insert(0, (200, 3600));
+        eval_default(&slots, 4800.0, DockPosition::Left, &tx, &mut pinch, &mut edge);
+        slots.insert(0, (1200, 3600));
+        eval_default(&slots, 4800.0, DockPosition::Left, &tx, &mut pinch, &mut edge);
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::DockEdgeSwipe)));
+
+        // Right edge -> inward left
+        let mut edge = EdgeSwipe { origin: None, top_origin: None, top_drag: None };
+        slots.insert(0, (9400, 3600));
+        eval_default(&slots, 4800.0, DockPosition::Right, &tx, &mut pinch, &mut edge);
+        slots.insert(0, (8400, 3600));
+        eval_default(&slots, 4800.0, DockPosition::Right, &tx, &mut pinch, &mut edge);
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::DockEdgeSwipe)));
+
+        // Top center -> inward down
+        let mut edge = EdgeSwipe { origin: None, top_origin: None, top_drag: None };
+        slots.insert(0, (4800, 200));
+        eval_default(&slots, 4800.0, DockPosition::Top, &tx, &mut pinch, &mut edge);
+        slots.insert(0, (4800, 1200));
+        eval_default(&slots, 4800.0, DockPosition::Top, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::DockEdgeSwipe)));
     }
 
@@ -407,11 +488,11 @@ mod tests {
         for (slot, point) in initial.iter().enumerate() {
             slots.insert(slot as i32, *point);
         }
-        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 0.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         for (slot, (x, y)) in initial.iter().enumerate() {
             slots.insert(slot as i32, (x * 7 / 10, y * 7 / 10));
         }
-        evaluate(&slots, 0, 7200, 7200.0, 0.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 0.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::FiveFingerPinch)));
     }
 
@@ -426,17 +507,17 @@ mod tests {
         };
         let mut slots = HashMap::new();
         slots.insert(0, (1000, 200));
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(rx.try_recv().is_err());
         slots.insert(0, (1000, 1100));
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppEvent::TopEdgeDrag { progress, left }) if left && progress > 0.1
         ));
         // 松手：最后一帧 progress > 5.5% → open=true，left=true
         slots.clear();
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppEvent::TopEdgeDragEnd {
@@ -457,19 +538,19 @@ mod tests {
         };
         let mut slots = HashMap::new();
         slots.insert(0, (6000, 200));
-        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 4800.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         slots.insert(0, (6000, 1300));
-        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 4800.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::TopEdgeDrag { .. })));
         // 不松手拖回起点附近
         slots.insert(0, (6000, 250));
-        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 4800.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppEvent::TopEdgeDrag { progress, left: false }) if progress < 0.01
         ));
         slots.clear();
-        evaluate(&slots, 0, 7200, 7200.0, 4800.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 4800.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppEvent::TopEdgeDragEnd {
@@ -490,19 +571,19 @@ mod tests {
         };
         let mut slots = HashMap::new();
         slots.insert(0, (1000, 200));
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         slots.insert(0, (1000, 1300));
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppEvent::TopEdgeDrag { progress, left: true }) if progress > 0.1
         ));
         // 回拖到 900：剩余 progress 仍 >1% 阈值，但比最高点回落 >2% → 必须取消打开。
         slots.insert(0, (1000, 900));
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         let _ = rx.try_recv();
         slots.clear();
-        evaluate(&slots, 0, 7200, 7200.0, 2000.0, &tx, &mut pinch, &mut edge);
+        eval_default(&slots, 2000.0, DockPosition::Bottom, &tx, &mut pinch, &mut edge);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppEvent::TopEdgeDragEnd {

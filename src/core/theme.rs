@@ -113,23 +113,118 @@ pub fn watch_style(path: &Path, events: Sender<AppEvent>) -> Result<RecommendedW
     Ok(watcher)
 }
 
-/// 解析 `#RRGGBB` 主题强调色并生成 5 级 GTK4 `@define-color` 动态覆盖样式。
-/// 无效色值时自动回退 PaPaPad 暖橙 `#EB762A`。
+/// 解析 `#RRGGBB` 主题强调色并生成 GTK4 `@define-color` 动态覆盖样式。
+/// - 无效色值时自动回退 Fluent 2 默认蓝 `#0078D4`。
+/// - 暗色主题自动生成提亮版本（如 `#0078D4` -> `#60CDFF` 观感），确保在深色底板上的对比度。
+/// - 自动计算亮/暗强调色上对应的前景色（`#1C1C1C` 或 `#FFFFFF`）。
 pub fn build_accent_css(hex: &str) -> String {
-    let (r, g, b) = parse_hex_rgb(hex).unwrap_or((0xEB, 0x76, 0x2A));
+    let (r, g, b) = parse_hex_rgb(hex).unwrap_or((0x00, 0x78, 0xD4));
+    let (dr, dg, db) = lift_for_dark_mode(r, g, b);
+    let fg_light = contrast_fg(r, g, b);
+    let fg_dark = contrast_fg(dr, dg, db);
     format!(
         "@define-color papapad_accent #{r:02X}{g:02X}{b:02X};\n\
          @define-color papapad_accent_light #{r:02X}{g:02X}{b:02X};\n\
-         @define-color papapad_accent_dark #{r:02X}{g:02X}{b:02X};\n\
-         @define-color papapad_accent_hover rgba({r}, {g}, {b}, 0.72);\n\
-         @define-color papapad_accent_soft rgba({r}, {g}, {b}, 0.20);\n\
-         @define-color papapad_accent_tint rgba({r}, {g}, {b}, 0.10);\n\
-         @define-color papapad_accent_glow rgba({r}, {g}, {b}, 0.38);\n\
+         @define-color papapad_accent_dark #{dr:02X}{dg:02X}{db:02X};\n\
+         @define-color papapad_accent_fg_light {fg_light};\n\
+         @define-color papapad_accent_fg_dark {fg_dark};\n\
+         @define-color papapad_accent_hover rgba({r}, {g}, {b}, 0.85);\n\
+         @define-color papapad_accent_hover_light rgba({r}, {g}, {b}, 0.85);\n\
+         @define-color papapad_accent_hover_dark rgba({dr}, {dg}, {db}, 0.85);\n\
+         @define-color papapad_accent_soft rgba({r}, {g}, {b}, 0.14);\n\
+         @define-color papapad_accent_soft_light rgba({r}, {g}, {b}, 0.12);\n\
+         @define-color papapad_accent_soft_dark rgba({dr}, {dg}, {db}, 0.16);\n\
+         @define-color papapad_accent_tint rgba({r}, {g}, {b}, 0.08);\n\
+         @define-color papapad_accent_tint_light rgba({r}, {g}, {b}, 0.08);\n\
+         @define-color papapad_accent_tint_dark rgba({dr}, {dg}, {db}, 0.10);\n\
+         @define-color papapad_accent_glow rgba({r}, {g}, {b}, 0.34);\n\
          @define-color papapad_button_light rgba({r}, {g}, {b}, 0.12);\n\
-         @define-color papapad_button_dark rgba({r}, {g}, {b}, 0.18);\n\
-         @define-color papapad_button_hover_light rgba({r}, {g}, {b}, 0.22);\n\
-         @define-color papapad_button_hover_dark rgba({r}, {g}, {b}, 0.30);\n"
+         @define-color papapad_button_dark rgba({dr}, {dg}, {db}, 0.18);\n\
+         @define-color papapad_button_hover_light rgba({r}, {g}, {b}, 0.20);\n\
+         @define-color papapad_button_hover_dark rgba({dr}, {dg}, {db}, 0.28);\n"
     )
+}
+
+fn contrast_fg(r: u8, g: u8, b: u8) -> &'static str {
+    let luminance = 0.299 * (r as f32) + 0.587 * (g as f32) + 0.114 * (b as f32);
+    if luminance > 160.0 {
+        "#1C1C1C"
+    } else {
+        "#FFFFFF"
+    }
+}
+
+fn lift_for_dark_mode(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
+    // Fluent 2 默认蓝特例：精确映射为 WinUI 3 官方暗色强调色 #60CDFF。
+    if (r, g, b) == (0x00, 0x78, 0xD4) {
+        return (0x60, 0xCD, 0xFF);
+    }
+    let luminance = 0.299 * (r as f32) + 0.587 * (g as f32) + 0.114 * (b as f32);
+    if luminance >= 165.0 {
+        return (r, g, b);
+    }
+    let (h, s, _l) = rgb_to_hsl(r, g, b);
+    hsl_to_rgb(h, (s * 1.05).clamp(0.0, 1.0), 0.70)
+}
+
+fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let l = (max + min) / 2.0;
+    if (max - min).abs() < f32::EPSILON {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if (max - rf).abs() < f32::EPSILON {
+        (gf - bf) / d + if gf < bf { 6.0 } else { 0.0 }
+    } else if (max - gf).abs() < f32::EPSILON {
+        (bf - rf) / d + 2.0
+    } else {
+        (rf - gf) / d + 4.0
+    };
+    (h / 6.0, s, l)
+}
+
+fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
+    if s <= f32::EPSILON {
+        let v = (l * 255.0).round().clamp(0.0, 255.0) as u8;
+        return (v, v, v);
+    }
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let hue_to_rgb = |mut t: f32| {
+        if t < 0.0 {
+            t += 1.0;
+        }
+        if t > 1.0 {
+            t -= 1.0;
+        }
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 1.0 / 2.0 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    let r = (hue_to_rgb(h + 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let g = (hue_to_rgb(h) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let b = (hue_to_rgb(h - 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+    (r, g, b)
 }
 
 fn parse_hex_rgb(input: &str) -> Option<(u8, u8, u8)> {
@@ -141,6 +236,35 @@ fn parse_hex_rgb(input: &str) -> Option<(u8, u8, u8)> {
     let g = u8::from_str_radix(&s[2..4], 16).ok()?;
     let b = u8::from_str_radix(&s[4..6], 16).ok()?;
     Some((r, g, b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fluent_default_blue_maps_exact_dark_accent() {
+        let css = build_accent_css("#0078D4");
+        assert!(css.contains("@define-color papapad_accent_light #0078D4;"));
+        assert!(css.contains("@define-color papapad_accent_dark #60CDFF;"));
+        assert!(css.contains("@define-color papapad_accent_fg_light #FFFFFF;"));
+        assert!(css.contains("@define-color papapad_accent_fg_dark #1C1C1C;"));
+    }
+
+    #[test]
+    fn invalid_hex_falls_back_to_fluent_blue() {
+        let css = build_accent_css("not-a-color");
+        assert!(css.contains("@define-color papapad_accent #0078D4;"));
+        assert!(css.contains("@define-color papapad_accent_dark #60CDFF;"));
+    }
+
+    #[test]
+    fn custom_accent_generates_lifted_dark_variant() {
+        let css = build_accent_css("#EB762A");
+        assert!(css.contains("@define-color papapad_accent_light #EB762A;"));
+        assert!(css.contains("@define-color papapad_accent_dark #"));
+        assert!(css.contains("@define-color papapad_accent_soft_dark rgba("));
+    }
 }
 
 /// 按配置选择主题类；`Auto` 读取 GTK 的暗色偏好。

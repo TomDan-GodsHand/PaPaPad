@@ -7,29 +7,49 @@
 //! - 其他情况 → 直接聚焦/跳转到该应用的窗口
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+use chrono::Local;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::warn;
 
-use crate::core::config::{Config, DockPosition, WindowScope};
-use crate::core::state::{AppEntry, AppState, FormFactor, NiriWindow};
+use crate::core::config::{Config, DockPosition, WindowScope, format_clock};
+use crate::core::state::{AppEntry, AppState, FormFactor, NiriWindow, TrayItem, TrayMenuEntry};
 use crate::protocol::AppCommand;
+use crate::ui::calendar_popup::CalendarPopup;
+use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::metrics::DOCK_HEIGHT;
 use crate::ui::start_menu::StartMenuUi;
+use crate::ui::topbar::{
+    build_tray_button, draw_battery_icon, populate_dbusmenu_box, show_tray_popover,
+    tray_item_is_hidden,
+};
 
 pub struct DockUi {
     window: gtk::ApplicationWindow,
+    hint_window: gtk::ApplicationWindow,
+    content: gtk::Box,
     pinned_box: gtk::Box,
     windows_box: gtk::Box,
+    system_area: gtk::Box,
+    tray_box: gtk::Box,
+    tray_anchors: RefCell<HashMap<String, gtk::Button>>,
+    wifi_icon: gtk::Image,
+    bluetooth_icon: gtk::Image,
+    battery_area: gtk::DrawingArea,
+    battery_pct: Rc<Cell<u8>>,
+    battery_charging: Rc<Cell<bool>>,
+    show_battery_pct: Rc<Cell<bool>>,
+    clock_label: gtk::Label,
     start_menu: Rc<StartMenuUi>,
     commands: Sender<AppCommand>,
     pinned: RefCell<Vec<String>>,
-    all_workspaces: bool,
+    vertical: bool,
     exclusive_zone: i32,
     layer_shell: bool,
     visible: Cell<bool>,
@@ -41,21 +61,16 @@ impl DockUi {
         app: &gtk::Application,
         commands: Sender<AppCommand>,
         start_menu: Rc<StartMenuUi>,
+        calendar_popup: Rc<CalendarPopup>,
+        center_panel: Rc<CenterPanelUi>,
         config: &Config,
         theme_class: &str,
     ) -> Rc<Self> {
         let window = gtk::ApplicationWindow::new(app);
         window.set_title(Some("PaPaPad Dock"));
         window.set_decorated(false);
-        window.set_resizable(false);
         let position = config.dock.position;
         let vertical = matches!(position, DockPosition::Left | DockPosition::Right);
-        let (default_width, default_height) = if vertical {
-            (DOCK_HEIGHT, 1042)
-        } else {
-            (1563, DOCK_HEIGHT)
-        };
-        window.set_default_size(default_width, default_height);
         window.add_css_class("papapad-surface");
         window.add_css_class("dock-window");
         window.add_css_class("mode-desktop");
@@ -99,15 +114,22 @@ impl DockUi {
             window.set_exclusive_zone(exclusive_zone);
         }
 
-        // 整个 Dock 内容水平居中；容器本身透明，与 TopBar 一致。
-        let center = gtk::CenterBox::new();
-        center.add_css_class("dock-center");
-        center.set_hexpand(true);
+        // 整个 Dock 内容按停靠方向动态居中；桌面模式系统区（托盘/状态/时钟）放在末尾（最下/最右）。
         let content_orientation = if vertical {
             gtk::Orientation::Vertical
         } else {
             gtk::Orientation::Horizontal
         };
+        let center = gtk::CenterBox::new();
+        center.set_orientation(content_orientation);
+        center.add_css_class("dock-center");
+        center.set_hexpand(true);
+        center.set_vexpand(true);
+        if vertical {
+            center.set_size_request(DOCK_HEIGHT, -1);
+        } else {
+            center.set_size_request(-1, DOCK_HEIGHT);
+        }
         let content = gtk::Box::new(content_orientation, 6);
         content.add_css_class("dock-frame");
         content.set_halign(gtk::Align::Center);
@@ -121,30 +143,196 @@ impl DockUi {
         let menu = Rc::clone(&start_menu);
         start_button.connect_clicked(move |_| menu.toggle());
 
+        let overview_button = gtk::Button::new();
+        overview_button.set_child(Some(&build_overview_icon()));
+        overview_button.add_css_class("dock-button");
+        overview_button.add_css_class("dock-overview");
+        overview_button.set_tooltip_text(Some("多任务总览（可拖拽窗口换工作区）"));
+        {
+            let cmds = commands.clone();
+            overview_button.connect_clicked(move |_| {
+                if let Err(error) = cmds.try_send(AppCommand::ToggleOverview) {
+                    warn!(%error, "从 Dock 打开 Overview 失败");
+                }
+            });
+        }
+
         let pinned_box = gtk::Box::new(content_orientation, 4);
         pinned_box.add_css_class("dock-pinned");
         let windows_box = gtk::Box::new(content_orientation, 4);
         windows_box.add_css_class("dock-windows");
 
         content.append(&start_button);
+        content.append(&overview_button);
         content.append(&pinned_box);
         content.append(&windows_box);
         center.set_center_widget(Some(&content));
+
+        // ── 桌面模式末尾系统区：托盘（≤4+折叠） / 状态（≤3） / 时钟 ─────
+        let system_area = gtk::Box::new(content_orientation, 6);
+        system_area.add_css_class("dock-system-area");
+        system_area.set_halign(gtk::Align::Center);
+        system_area.set_valign(gtk::Align::Center);
+
+        let tray_box = gtk::Box::new(content_orientation, 2);
+        tray_box.add_css_class("dock-tray");
+        tray_box.set_halign(gtk::Align::Center);
+        tray_box.set_valign(gtk::Align::Center);
+        tray_box.set_visible(false);
+
+        let wifi_icon = gtk::Image::from_icon_name("network-wireless-signal-none-symbolic");
+        wifi_icon.set_pixel_size(16);
+        wifi_icon.add_css_class("status-icon");
+        let bluetooth_icon = gtk::Image::from_icon_name("bluetooth-disabled-symbolic");
+        bluetooth_icon.set_pixel_size(16);
+        bluetooth_icon.add_css_class("status-icon");
+        let show_battery_pct = Rc::new(Cell::new(config.topbar.show_battery_percentage));
+        let battery_pct = Rc::new(Cell::new(0u8));
+        let battery_charging = Rc::new(Cell::new(false));
+        let battery_area = gtk::DrawingArea::new();
+        battery_area.add_css_class("status-icon");
+        battery_area.set_content_width(32);
+        battery_area.set_content_height(16);
+        battery_area.set_halign(gtk::Align::Center);
+        battery_area.set_valign(gtk::Align::Center);
+        {
+            let show_pct = Rc::clone(&show_battery_pct);
+            let pct_cell = Rc::clone(&battery_pct);
+            let charging_cell = Rc::clone(&battery_charging);
+            battery_area.set_draw_func(move |area, cr, _w, _h| {
+                draw_battery_icon(area, cr, pct_cell.get(), charging_cell.get(), show_pct.get());
+            });
+        }
+        let status_box = gtk::Box::new(content_orientation, 4);
+        status_box.add_css_class("dock-status");
+        status_box.set_halign(gtk::Align::Center);
+        status_box.set_valign(gtk::Align::Center);
+        status_box.append(&wifi_icon);
+        status_box.append(&bluetooth_icon);
+        status_box.append(&battery_area);
+
+        let status_btn = gtk::Button::new();
+        status_btn.add_css_class("dock-button");
+        status_btn.add_css_class("dock-status-btn");
+        status_btn.set_tooltip_text(Some("控制中心"));
+        status_btn.set_child(Some(&status_box));
+        {
+            let cp = Rc::clone(&center_panel);
+            let pop = Rc::clone(&calendar_popup);
+            let sm = Rc::clone(&start_menu);
+            status_btn.connect_clicked(move |_| {
+                pop.hide();
+                sm.close();
+                cp.toggle(CenterPage::Control);
+            });
+        }
+
+        let clock_label = gtk::Label::new(Some(""));
+        clock_label.add_css_class("dock-clock-label");
+        clock_label.set_justify(gtk::Justification::Center);
+        clock_label.set_xalign(0.5);
+        clock_label.set_halign(gtk::Align::Center);
+        clock_label.set_valign(gtk::Align::Center);
+
+        let clock_btn = gtk::Button::new();
+        clock_btn.add_css_class("dock-button");
+        clock_btn.add_css_class("dock-clock-btn");
+        clock_btn.set_tooltip_text(Some("点击打开日历"));
+        clock_btn.set_child(Some(&clock_label));
+        {
+            let pop = Rc::clone(&calendar_popup);
+            let cp = Rc::clone(&center_panel);
+            let sm = Rc::clone(&start_menu);
+            clock_btn.connect_clicked(move |_| {
+                cp.close();
+                sm.close();
+                pop.toggle();
+            });
+        }
+
+        system_area.append(&tray_box);
+        system_area.append(&status_btn);
+        system_area.append(&clock_btn);
+        center.set_end_widget(Some(&system_area));
         window.set_child(Some(&center));
 
-        Rc::new(Self {
+        // ── 平板模式隐藏 Dock 时的边缘提示条（点击也可直接呼出） ────────
+        let hint_window = gtk::ApplicationWindow::new(app);
+        hint_window.set_title(Some("PaPaPad Dock 提示条"));
+        hint_window.set_decorated(false);
+        hint_window.add_css_class("papapad-surface");
+        hint_window.add_css_class("dock-hint-window");
+        hint_window.add_css_class(theme_class);
+        hint_window.set_visible(false);
+        if layer_shell {
+            hint_window.init_layer_shell();
+            hint_window.set_namespace(Some("papapad-dock-hint"));
+            hint_window.set_layer(Layer::Overlay);
+            hint_window.set_keyboard_mode(KeyboardMode::None);
+            hint_window.set_exclusive_zone(0);
+            match config.dock.position {
+                DockPosition::Bottom => {
+                    hint_window.set_anchor(Edge::Bottom, true);
+                    hint_window.set_margin(Edge::Bottom, 4);
+                }
+                DockPosition::Top => {
+                    hint_window.set_anchor(Edge::Top, true);
+                    hint_window.set_margin(Edge::Top, 4);
+                }
+                DockPosition::Left => {
+                    hint_window.set_anchor(Edge::Left, true);
+                    hint_window.set_margin(Edge::Left, 4);
+                }
+                DockPosition::Right => {
+                    hint_window.set_anchor(Edge::Right, true);
+                    hint_window.set_margin(Edge::Right, 4);
+                }
+            }
+        }
+        let hint_btn = gtk::Button::new();
+        hint_btn.add_css_class("dock-edge-hint");
+        hint_btn.add_css_class(if vertical {
+            "is-vertical"
+        } else {
+            "is-horizontal"
+        });
+        hint_btn.set_tooltip_text(Some("向内滑动或点击呼出 Dock"));
+        hint_window.set_child(Some(&hint_btn));
+
+        let ui = Rc::new(Self {
             window,
+            hint_window,
+            content,
             pinned_box,
             windows_box,
+            system_area,
+            tray_box,
+            tray_anchors: RefCell::new(HashMap::new()),
+            wifi_icon,
+            bluetooth_icon,
+            battery_area,
+            battery_pct,
+            battery_charging,
+            show_battery_pct,
+            clock_label,
             start_menu,
             commands,
             pinned: RefCell::new(config.dock.pinned_apps.clone()),
-            all_workspaces: config.dock.window_scope == WindowScope::AllWorkspaces,
+            vertical,
             exclusive_zone,
             layer_shell,
             visible: Cell::new(true),
             reveal_generation: Cell::new(0),
-        })
+        });
+        ui.refresh_clock(&config.topbar.clock_format);
+        let weak = Rc::downgrade(&ui);
+        hint_btn.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.reveal_temporarily();
+            }
+        });
+        let _ = WindowScope::AllWorkspaces;
+        ui
     }
 
     pub fn set_form(&self, form: FormFactor) {
@@ -158,14 +346,20 @@ impl DockUi {
                 .set_exclusive_zone(if desktop { self.exclusive_zone } else { 0 });
         }
         if desktop {
-            // 首次必须在 TopBar 之后 present，这样同为 Top 层的两个 exclusive 表面
-            // 在顶部停靠时顺序才是 TopBar 在上、Dock 在其下。
+            // 桌面模式：顶栏隐藏，Dock 内显示系统区（托盘 / 状态 / 时钟）。
+            self.system_area.set_visible(true);
+            self.hint_window.set_visible(false);
             if !self.window.get_visible() {
                 self.window.present();
             }
         } else {
+            // 平板模式：恢复顶栏，Dock 默认隐藏且不显示系统区。
+            self.system_area.set_visible(false);
             self.window.set_visible(false);
             self.start_menu.close();
+            if !self.hint_window.get_visible() {
+                self.hint_window.present();
+            }
         }
     }
 
@@ -177,12 +371,170 @@ impl DockUi {
         } else {
             "text-on-light"
         });
+        self.battery_area.queue_draw();
     }
 
     pub fn set_theme_class(&self, class: &str) {
         self.window.remove_css_class("theme-light");
         self.window.remove_css_class("theme-dark");
         self.window.add_css_class(class);
+        self.hint_window.remove_css_class("theme-light");
+        self.hint_window.remove_css_class("theme-dark");
+        self.hint_window.add_css_class(class);
+    }
+
+    pub fn set_solid_bg(&self, solid: bool) {
+        if solid {
+            self.window.add_css_class("has-solid-bg");
+        } else {
+            self.window.remove_css_class("has-solid-bg");
+        }
+        self.battery_area.queue_draw();
+    }
+
+    pub fn refresh_clock(&self, pattern: &str) {
+        let now = Local::now();
+        let text = if self.vertical {
+            now.format("%H:%M\n%-m/%-d").to_string()
+        } else {
+            format_clock(pattern, &now)
+        };
+        self.clock_label.set_text(&text);
+    }
+
+    pub fn refresh_status(&self, state: &AppState, show_battery_pct: bool) {
+        self.wifi_icon.remove_css_class("status-icon-dim");
+        if let Some(ssid) = state.wifi.connected_ssid.as_deref() {
+            let icon = if state.wifi.signal_pct >= 75 {
+                "network-wireless-signal-excellent-symbolic"
+            } else if state.wifi.signal_pct >= 50 {
+                "network-wireless-signal-good-symbolic"
+            } else if state.wifi.signal_pct >= 25 {
+                "network-wireless-signal-ok-symbolic"
+            } else {
+                "network-wireless-signal-weak-symbolic"
+            };
+            self.wifi_icon.set_icon_name(Some(icon));
+            self.wifi_icon
+                .set_tooltip_text(Some(&format!("{ssid} · {}%", state.wifi.signal_pct)));
+        } else {
+            self.wifi_icon
+                .set_icon_name(Some("network-wireless-signal-none-symbolic"));
+            self.wifi_icon.add_css_class("status-icon-dim");
+            self.wifi_icon.set_tooltip_text(Some("Wi-Fi 未连接"));
+        }
+
+        self.bluetooth_icon.remove_css_class("status-icon-dim");
+        self.bluetooth_icon.remove_css_class("status-icon-accent");
+        if !state.bluetooth.powered {
+            self.bluetooth_icon
+                .set_icon_name(Some("bluetooth-disabled-symbolic"));
+            self.bluetooth_icon.add_css_class("status-icon-dim");
+            self.bluetooth_icon.set_tooltip_text(Some("蓝牙已关闭"));
+        } else if state.bluetooth.connected_devices > 0 {
+            self.bluetooth_icon
+                .set_icon_name(Some("bluetooth-active-symbolic"));
+            self.bluetooth_icon.add_css_class("status-icon-accent");
+        } else {
+            self.bluetooth_icon
+                .set_icon_name(Some("bluetooth-active-symbolic"));
+        }
+
+        self.show_battery_pct.set(show_battery_pct);
+        self.battery_pct.set(state.battery.pct);
+        self.battery_charging.set(state.battery.charging);
+        self.battery_area.queue_draw();
+        self.battery_area
+            .set_tooltip_text(Some(&format!("{}% · {}", state.battery.pct, state.battery.status)));
+    }
+
+    pub fn refresh_tray(&self, items: &[TrayItem], hidden_ids: &[String]) {
+        clear_box(&self.tray_box);
+        self.tray_anchors.borrow_mut().clear();
+
+        let visible_items: Vec<TrayItem> = items
+            .iter()
+            .filter(|item| item.status != "Passive" && !tray_item_is_hidden(&item.id, hidden_ids))
+            .cloned()
+            .collect();
+        if visible_items.is_empty() {
+            self.tray_box.set_visible(false);
+            return;
+        }
+        self.tray_box.set_visible(true);
+
+        const MAX_INLINE: usize = 4;
+        let (inline, overflow) = if visible_items.len() > MAX_INLINE {
+            visible_items.split_at(MAX_INLINE)
+        } else {
+            (visible_items.as_slice(), &[][..])
+        };
+        for item in inline {
+            let btn = build_tray_button(item, self.commands.clone());
+            self.tray_anchors
+                .borrow_mut()
+                .insert(item.key.clone(), btn.clone());
+            self.tray_box.append(&btn);
+        }
+        if !overflow.is_empty() {
+            let label = if self.vertical {
+                format!("+{}", overflow.len())
+            } else {
+                "⌄".to_string()
+            };
+            let overflow_btn = gtk::Button::with_label(&label);
+            overflow_btn.add_css_class("dock-button");
+            overflow_btn.add_css_class("dock-tray-overflow");
+            overflow_btn.set_tooltip_text(Some(&format!("更多托盘项（{}）", overflow.len())));
+            let ov_items = overflow.to_vec();
+            let cmds = self.commands.clone();
+            let anchor = overflow_btn.clone();
+            overflow_btn.connect_clicked(move |_| {
+                show_tray_popover(&anchor, &ov_items, cmds.clone());
+            });
+            self.tray_box.append(&overflow_btn);
+        }
+    }
+
+    pub fn show_dbusmenu_popover(
+        &self,
+        key: &str,
+        bus_name: &str,
+        menu_path: &str,
+        items: &[TrayMenuEntry],
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let popover = gtk::Popover::new();
+        popover.add_css_class("papapad-context-menu");
+        popover.set_has_arrow(false);
+        popover.set_autohide(true);
+
+        if let Some(btn) = self.tray_anchors.borrow().get(key) {
+            popover.set_parent(btn);
+        } else {
+            popover.set_parent(&self.tray_box);
+        }
+
+        let scroll = gtk::ScrolledWindow::new();
+        scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_max_content_height(460);
+
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        list.set_margin_top(4);
+        list.set_margin_bottom(4);
+        list.set_margin_start(4);
+        list.set_margin_end(4);
+        populate_dbusmenu_box(&list, items, bus_name, menu_path, &popover, &self.commands);
+
+        scroll.set_child(Some(&list));
+        popover.set_child(Some(&scroll));
+        popover.connect_closed(|p| {
+            p.unparent();
+        });
+        popover.popup();
     }
 
     pub fn set_material_class(&self, class: &str) {
@@ -202,12 +554,14 @@ impl DockUi {
         }
         let generation = self.reveal_generation.get() + 1;
         self.reveal_generation.set(generation);
+        self.hint_window.set_visible(false);
         self.window.present();
         let weak = Rc::downgrade(self);
         let _ = gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
             if let Some(ui) = weak.upgrade() {
                 if ui.reveal_generation.get() == generation && !ui.visible.get() {
                     ui.window.set_visible(false);
+                    ui.hint_window.present();
                 }
             }
         });
@@ -240,41 +594,69 @@ impl DockUi {
                 self.commands.clone(),
                 Some(desktop_id.clone()),
                 true,
-                false,
+                Vec::new(),
             );
             self.pinned_box.append(&button);
         }
 
-        clear_box(&self.windows_box);
-        let focused_workspace_id = state
-            .niri
-            .workspaces
-            .iter()
-            .find(|workspace| workspace.is_focused)
-            .map(|workspace| workspace.id);
+        self.pinned_box
+            .set_visible(self.pinned_box.first_child().is_some());
 
-        // 只把当前工作区的普通窗口纳入（或全部工作区）。
-        let mut groups: Vec<(String, Vec<&NiriWindow>)> = Vec::new();
-        for window in &state.niri.windows {
-            let in_scope = self.all_workspaces || window.workspace_id == focused_workspace_id;
-            if !in_scope {
+        clear_box(&self.windows_box);
+        let orient = if self.vertical {
+            gtk::Orientation::Vertical
+        } else {
+            gtk::Orientation::Horizontal
+        };
+        let sep_orient = if self.vertical {
+            gtk::Orientation::Horizontal
+        } else {
+            gtk::Orientation::Vertical
+        };
+
+        // 按工作区分组展示窗口，不同工作区之间以细分隔线隔开。
+        let mut workspaces: Vec<_> = state.niri.workspaces.iter().collect();
+        workspaces.sort_by_key(|ws| (ws.idx, ws.id));
+
+        let mut appended_any_group = false;
+        for ws in workspaces {
+            let mut groups: Vec<(String, Vec<&NiriWindow>)> = Vec::new();
+            for window in &state.niri.windows {
+                if window.workspace_id != Some(ws.id) {
+                    continue;
+                }
+                let key = if window.app_id.is_empty() {
+                    format!("#{}", window.id)
+                } else {
+                    window.app_id.clone()
+                };
+                match groups.iter_mut().find(|(existing, _)| *existing == key) {
+                    Some((_, windows)) => windows.push(window),
+                    None => groups.push((key, vec![window])),
+                }
+            }
+            if groups.is_empty() {
                 continue;
             }
-            let key = if window.app_id.is_empty() {
-                format!("#{}", window.id)
-            } else {
-                window.app_id.clone()
-            };
-            match groups.iter_mut().find(|(existing, _)| *existing == key) {
-                Some((_, windows)) => windows.push(window),
-                None => groups.push((key, vec![window])),
+            if appended_any_group {
+                let sep = gtk::Separator::new(sep_orient);
+                sep.add_css_class("dock-ws-sep");
+                self.windows_box.append(&sep);
             }
-        }
+            appended_any_group = true;
 
-        for (key, windows) in groups {
-            self.windows_box
-                .append(&self.running_entry(state, &key, &windows));
+            let ws_group = gtk::Box::new(orient, 4);
+            ws_group.add_css_class("dock-ws-group");
+            if ws.is_focused {
+                ws_group.add_css_class("is-current-ws");
+            }
+            for (key, windows) in groups {
+                ws_group.append(&self.running_entry(state, &key, &windows));
+            }
+            self.windows_box.append(&ws_group);
         }
+        self.windows_box.set_visible(appended_any_group);
+        self.content.queue_resize();
     }
 
     fn running_entry(
@@ -343,12 +725,13 @@ impl DockUi {
         let is_pinned = matched_desktop_id
             .as_deref()
             .is_some_and(|id| self.pinned.borrow().iter().any(|p| p == id));
+        let window_ids: Vec<u64> = windows.iter().map(|w| w.id).collect();
         attach_dock_context_menu(
             &button,
             self.commands.clone(),
             matched_desktop_id,
             is_pinned,
-            true,
+            window_ids,
         );
         button
     }
@@ -359,15 +742,22 @@ fn attach_dock_context_menu(
     commands: Sender<AppCommand>,
     desktop_id: Option<String>,
     is_pinned: bool,
-    has_windows: bool,
+    window_ids: Vec<u64>,
 ) {
     let rc = gtk::GestureClick::new();
     rc.set_button(3);
     let btn_rc = button.clone();
     let cmds_rc = commands.clone();
     let id_rc = desktop_id.clone();
+    let wids_rc = window_ids.clone();
     rc.connect_pressed(move |_, _, _, _| {
-        show_dock_context_menu(&btn_rc, cmds_rc.clone(), id_rc.clone(), is_pinned, has_windows);
+        show_dock_context_menu(
+            &btn_rc,
+            cmds_rc.clone(),
+            id_rc.clone(),
+            is_pinned,
+            wids_rc.clone(),
+        );
     });
     button.add_controller(rc);
 
@@ -379,7 +769,7 @@ fn attach_dock_context_menu(
             commands.clone(),
             desktop_id.clone(),
             is_pinned,
-            has_windows,
+            window_ids.clone(),
         );
     });
     button.add_controller(lp);
@@ -390,8 +780,9 @@ fn show_dock_context_menu(
     commands: Sender<AppCommand>,
     desktop_id: Option<String>,
     is_pinned: bool,
-    has_windows: bool,
+    window_ids: Vec<u64>,
 ) {
+    let has_windows = !window_ids.is_empty();
     let popover = gtk::Popover::new();
     popover.add_css_class("papapad-context-menu");
     popover.set_has_arrow(false);
@@ -403,6 +794,67 @@ fn show_dock_context_menu(
     list.set_margin_bottom(4);
     list.set_margin_start(4);
     list.set_margin_end(4);
+
+    if let Some(first_id) = window_ids.first().copied() {
+        let max_btn = gtk::Button::with_label("最大列宽 / 最大化 / 恢复");
+        max_btn.add_css_class("context-menu-item");
+        let cmds = commands.clone();
+        let pop = popover.clone();
+        max_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::MaximizeWindow { id: first_id });
+            pop.popdown();
+        });
+        list.append(&max_btn);
+
+        let fs_btn = gtk::Button::with_label("全屏 / 退出全屏");
+        fs_btn.add_css_class("context-menu-item");
+        let cmds = commands.clone();
+        let pop = popover.clone();
+        fs_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::FullscreenWindow { id: first_id });
+            pop.popdown();
+        });
+        list.append(&fs_btn);
+
+        let move_up_btn = gtk::Button::with_label("移至上一个工作区");
+        move_up_btn.add_css_class("context-menu-item");
+        let cmds = commands.clone();
+        let pop = popover.clone();
+        move_up_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::MoveWindowToWorkspaceUp { id: first_id });
+            pop.popdown();
+        });
+        list.append(&move_up_btn);
+
+        let move_down_btn = gtk::Button::with_label("移至下一个工作区");
+        move_down_btn.add_css_class("context-menu-item");
+        let cmds = commands.clone();
+        let pop = popover.clone();
+        move_down_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::MoveWindowToWorkspaceDown { id: first_id });
+            pop.popdown();
+        });
+        list.append(&move_down_btn);
+
+        let close_label = if window_ids.len() > 1 {
+            format!("关闭全部窗口 ({})", window_ids.len())
+        } else {
+            "关闭窗口".to_string()
+        };
+        let close_btn = gtk::Button::with_label(&close_label);
+        close_btn.add_css_class("context-menu-item");
+        close_btn.add_css_class("context-menu-danger");
+        let cmds = commands.clone();
+        let ids_to_close = window_ids.clone();
+        let pop = popover.clone();
+        close_btn.connect_clicked(move |_| {
+            for id in &ids_to_close {
+                let _ = cmds.try_send(AppCommand::CloseWindow { id: Some(*id) });
+            }
+            pop.popdown();
+        });
+        list.append(&close_btn);
+    }
 
     if let Some(id) = desktop_id.clone() {
         let open_label = if has_windows {
@@ -504,6 +956,70 @@ fn build_start_icon() -> gtk::DrawingArea {
         );
         cr.new_sub_path();
         cr.arc(17.4, 19.6, 1.7, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        let _ = cr.restore();
+    });
+    area
+}
+
+/// 方案 C（niri 滚动列）手绘风格多任务总览图标，颜色随 `.dock-overview` CSS 实时变化。
+fn build_overview_icon() -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(28);
+    area.set_content_height(28);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
+    area.add_css_class("dock-overview-icon");
+    area.set_draw_func(|area, cr, width, height| {
+        let color = area.color();
+        let size = width.min(height) as f64;
+        if size <= 0.0 {
+            return;
+        }
+        let scale = size / 24.0;
+        let ox = (width as f64 - size) * 0.5;
+        let oy = (height as f64 - size) * 0.5;
+        let r = color.red() as f64;
+        let g = color.green() as f64;
+        let b = color.blue() as f64;
+        let a = color.alpha() as f64;
+
+        let _ = cr.save();
+        cr.translate(ox, oy);
+        cr.scale(scale, scale);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+
+        // 左侧探出的歪斜副列
+        cr.set_source_rgba(r, g, b, a * 0.62);
+        cr.set_line_width(2.4);
+        cr.move_to(5.8, 6.2);
+        cr.line_to(2.6, 7.0);
+        cr.line_to(2.2, 18.2);
+        cr.line_to(5.4, 17.6);
+        let _ = cr.stroke();
+
+        // 右侧探出的歪斜副列
+        cr.move_to(18.8, 5.8);
+        cr.line_to(21.6, 6.6);
+        cr.line_to(20.8, 17.2);
+        cr.line_to(18.2, 16.6);
+        let _ = cr.stroke();
+
+        // 中央加粗歪斜主列
+        cr.set_source_rgba(r, g, b, a);
+        cr.set_line_width(2.7);
+        cr.move_to(7.8, 4.4);
+        cr.line_to(16.8, 3.2);
+        cr.line_to(15.6, 19.4);
+        cr.line_to(6.8, 20.2);
+        cr.close_path();
+        let _ = cr.stroke();
+
+        // 呼应开始菜单图标的手绘墨点
+        cr.set_source_rgba(r, g, b, a * 0.72);
+        cr.new_sub_path();
+        cr.arc(11.6, 11.6, 1.4, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
         let _ = cr.restore();
     });

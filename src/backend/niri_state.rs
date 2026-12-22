@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use niri_ipc::socket::Socket;
-use niri_ipc::{Action, Event, Request};
+use niri_ipc::{Action, Event, Request, WorkspaceReferenceArg};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -17,17 +17,28 @@ use crate::protocol::{AppCommand, AppEvent};
 
 pub enum NiriCommand {
     FocusWindow { id: u64 },
+    CloseWindow { id: Option<u64> },
+    MaximizeWindow { id: u64 },
+    FullscreenWindow { id: u64 },
+    FocusWorkspace { index: u8 },
+    MoveWindowToWorkspaceUp { id: u64 },
+    MoveWindowToWorkspaceDown { id: u64 },
     ToggleOverview,
 }
 
 pub fn spawn(events: Sender<AppEvent>, mut commands: mpsc::Receiver<NiriCommand>) {
     let latest = Arc::new(Mutex::new(NiriState::default()));
+    // 0 = 普通, 1 = 最大列宽 (MaximizeColumn), 2 = 最大化贴边 (MaximizeWindowToEdges)
+    let max_stages: Arc<Mutex<HashMap<u64, u8>>> = Arc::new(Mutex::new(HashMap::new()));
 
     let latest_for_stream = Arc::clone(&latest);
+    let stages_for_stream = Arc::clone(&max_stages);
     let events_for_stream = events.clone();
     tokio::task::spawn_blocking(move || {
         loop {
-            if let Err(error) = run_event_stream(&latest_for_stream, &events_for_stream) {
+            if let Err(error) =
+                run_event_stream(&latest_for_stream, &stages_for_stream, &events_for_stream)
+            {
                 warn!(%error, "niri 事件流断开，2 秒后重连");
             }
             std::thread::sleep(Duration::from_secs(2));
@@ -36,7 +47,7 @@ pub fn spawn(events: Sender<AppEvent>, mut commands: mpsc::Receiver<NiriCommand>
 
     tokio::spawn(async move {
         while let Some(command) = commands.recv().await {
-            handle_command(command, &events).await;
+            handle_command(command, &events, &latest, &max_stages).await;
         }
     });
 }
@@ -46,6 +57,7 @@ struct Mirror {
     workspaces: HashMap<u64, niri_ipc::Workspace>,
     windows: HashMap<u64, niri_ipc::Window>,
     layouts: HashMap<u64, niri_ipc::WindowLayout>,
+    max_stages: Arc<Mutex<HashMap<u64, u8>>>,
 }
 
 impl Mirror {
@@ -97,6 +109,9 @@ impl Mirror {
             Event::WindowClosed { id } => {
                 self.windows.remove(id);
                 self.layouts.remove(id);
+                if let Ok(mut stages) = self.max_stages.lock() {
+                    stages.remove(id);
+                }
             }
             Event::WindowFocusChanged { id } => {
                 for window in self.windows.values_mut() {
@@ -144,12 +159,21 @@ impl Mirror {
                     .filter(|title| !title.trim().is_empty())
                     .unwrap_or(fallback);
                 let layout = self.layouts.get(&window.id).unwrap_or(&window.layout);
+                let stage = self
+                    .max_stages
+                    .lock()
+                    .ok()
+                    .and_then(|s| s.get(&window.id).copied())
+                    .unwrap_or(0);
+                // 仅在「最大化贴边」时才实体化 Dock / 顶栏；「最大列宽」保持透明。
+                let is_maximized = stage == 2 || layout.window_size.1 >= 1020;
                 NiriWindow {
                     id: window.id,
                     title,
                     app_id: window.app_id.clone().unwrap_or_default(),
                     workspace_id: window.workspace_id,
                     is_focused: window.is_focused,
+                    is_maximized,
                     pos_in_layout: layout.pos_in_scrolling_layout,
                 }
             })
@@ -170,6 +194,7 @@ impl Mirror {
 
 fn run_event_stream(
     latest: &Arc<Mutex<NiriState>>,
+    max_stages: &Arc<Mutex<HashMap<u64, u8>>>,
     events: &Sender<AppEvent>,
 ) -> Result<(), String> {
     let Some(path) = niri::socket_path() else {
@@ -186,7 +211,10 @@ fn run_event_stream(
     }
 
     info!("NiriAdapter 已连接 niri 事件流");
-    let mut mirror = Mirror::default();
+    let mut mirror = Mirror {
+        max_stages: Arc::clone(max_stages),
+        ..Default::default()
+    };
     let mut read_event = socket.read_events();
     loop {
         let event = read_event().map_err(|error| format!("读取 niri 事件失败：{error}"))?;
@@ -202,11 +230,113 @@ fn run_event_stream(
     }
 }
 
-async fn handle_command(command: NiriCommand, events: &Sender<AppEvent>) {
+async fn handle_command(
+    command: NiriCommand,
+    events: &Sender<AppEvent>,
+    latest: &Arc<Mutex<NiriState>>,
+    max_stages: &Arc<Mutex<HashMap<u64, u8>>>,
+) {
     match command {
         NiriCommand::FocusWindow { id } => {
             if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
                 failed(events, "FocusWindow", error).await;
+            }
+        }
+        NiriCommand::CloseWindow { id } => {
+            if let Err(error) = niri::perform_action(Action::CloseWindow { id }).await {
+                failed(events, "CloseWindow", error).await;
+            }
+        }
+        NiriCommand::MaximizeWindow { id } => {
+            if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
+                failed(events, "MaximizeWindow", error).await;
+                return;
+            }
+            let current_stage = max_stages
+                .lock()
+                .ok()
+                .and_then(|s| s.get(&id).copied())
+                .unwrap_or(0);
+            let next_stage = match current_stage {
+                0 => {
+                    if let Err(error) = niri::perform_action(Action::MaximizeColumn {}).await {
+                        failed(events, "MaximizeWindow", error).await;
+                        return;
+                    }
+                    1
+                }
+                1 => {
+                    if let Err(error) =
+                        niri::perform_action(Action::MaximizeWindowToEdges { id: Some(id) }).await
+                    {
+                        failed(events, "MaximizeWindow", error).await;
+                        return;
+                    }
+                    2
+                }
+                _ => {
+                    if let Err(error) =
+                        niri::perform_action(Action::MaximizeWindowToEdges { id: Some(id) }).await
+                    {
+                        failed(events, "MaximizeWindow", error).await;
+                        return;
+                    }
+                    if let Err(error) = niri::perform_action(Action::MaximizeColumn {}).await {
+                        failed(events, "MaximizeWindow", error).await;
+                        return;
+                    }
+                    0
+                }
+            };
+            if let Ok(mut stages) = max_stages.lock() {
+                stages.insert(id, next_stage);
+            }
+            if let Ok(mut snapshot) = latest.lock() {
+                if let Some(w) = snapshot.windows.iter_mut().find(|w| w.id == id) {
+                    w.is_maximized = next_stage == 2;
+                }
+                let _ = events.try_send(AppEvent::NiriStateChanged(snapshot.clone()));
+            }
+        }
+        NiriCommand::FullscreenWindow { id } => {
+            if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
+                failed(events, "FullscreenWindow", error).await;
+                return;
+            }
+            if let Err(error) = niri::perform_action(Action::FullscreenWindow { id: Some(id) }).await
+            {
+                failed(events, "FullscreenWindow", error).await;
+            }
+        }
+        NiriCommand::FocusWorkspace { index } => {
+            if let Err(error) = niri::perform_action(Action::FocusWorkspace {
+                reference: WorkspaceReferenceArg::Index(index),
+            })
+            .await
+            {
+                failed(events, "FocusWorkspace", error).await;
+            }
+        }
+        NiriCommand::MoveWindowToWorkspaceUp { id } => {
+            if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
+                failed(events, "MoveWindowToWorkspaceUp", error).await;
+                return;
+            }
+            if let Err(error) =
+                niri::perform_action(Action::MoveWindowToWorkspaceUp { focus: true }).await
+            {
+                failed(events, "MoveWindowToWorkspaceUp", error).await;
+            }
+        }
+        NiriCommand::MoveWindowToWorkspaceDown { id } => {
+            if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
+                failed(events, "MoveWindowToWorkspaceDown", error).await;
+                return;
+            }
+            if let Err(error) =
+                niri::perform_action(Action::MoveWindowToWorkspaceDown { focus: true }).await
+            {
+                failed(events, "MoveWindowToWorkspaceDown", error).await;
             }
         }
         NiriCommand::ToggleOverview => {
@@ -226,6 +356,16 @@ async fn failed(events: &Sender<AppEvent>, command: &'static str, message: Strin
 pub fn to_niri_command(command: &AppCommand) -> Option<NiriCommand> {
     match command {
         AppCommand::FocusWindow { id } => Some(NiriCommand::FocusWindow { id: *id }),
+        AppCommand::CloseWindow { id } => Some(NiriCommand::CloseWindow { id: *id }),
+        AppCommand::MaximizeWindow { id } => Some(NiriCommand::MaximizeWindow { id: *id }),
+        AppCommand::FullscreenWindow { id } => Some(NiriCommand::FullscreenWindow { id: *id }),
+        AppCommand::FocusWorkspace { index } => Some(NiriCommand::FocusWorkspace { index: *index }),
+        AppCommand::MoveWindowToWorkspaceUp { id } => {
+            Some(NiriCommand::MoveWindowToWorkspaceUp { id: *id })
+        }
+        AppCommand::MoveWindowToWorkspaceDown { id } => {
+            Some(NiriCommand::MoveWindowToWorkspaceDown { id: *id })
+        }
         AppCommand::ToggleOverview => Some(NiriCommand::ToggleOverview),
         _ => None,
     }

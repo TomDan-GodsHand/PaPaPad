@@ -24,6 +24,7 @@ use crate::core::state::{
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, build_accent_css, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
+use crate::ui::calendar_popup::CalendarPopup;
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::desktop_menu::DesktopMenuUi;
 use crate::ui::dock::DockUi;
@@ -93,6 +94,7 @@ pub fn present(
     let theme_class = resolve_theme_class(config.theme.scheme);
     let material_class = config.theme.material.css_class();
     let center_panel = CenterPanelUi::new(app, commands.clone(), theme_class);
+    let calendar_popup = CalendarPopup::new(app, theme_class, config.dock.position);
     let rotation_fade = RotationFade::new(app);
     let start_menu = StartMenuUi::new(
         app,
@@ -116,6 +118,8 @@ pub fn present(
         app,
         commands.clone(),
         Rc::clone(&start_menu),
+        Rc::clone(&calendar_popup),
+        Rc::clone(&center_panel),
         config,
         theme_class,
     );
@@ -249,10 +253,47 @@ pub fn present(
     clock_label.add_css_class("clock-label");
     clock_label.set_valign(gtk::Align::Center);
 
+    let clock_button = gtk::Button::new();
+    clock_button.add_css_class("topbar-button");
+    clock_button.add_css_class("clock-trigger");
+    clock_button.set_child(Some(&clock_label));
+    clock_button.set_valign(gtk::Align::Center);
+    clock_button.set_tooltip_text(Some("点击打开日历"));
+    {
+        let popup = Rc::clone(&calendar_popup);
+        let cp = Rc::clone(&center_panel);
+        let sm = Rc::clone(&start_menu);
+        let ic = Rc::clone(&island_card);
+        let pm = Rc::clone(&power_menu);
+        clock_button.connect_clicked(move |_| {
+            cp.close();
+            sm.close();
+            ic.close();
+            pm.close();
+            popup.toggle();
+        });
+    }
+
+    let tablet_close_btn = gtk::Button::from_icon_name("window-close-symbolic");
+    tablet_close_btn.add_css_class("topbar-button");
+    tablet_close_btn.add_css_class("tablet-close-btn");
+    tablet_close_btn.set_valign(gtk::Align::Center);
+    tablet_close_btn.set_tooltip_text(Some("关闭当前窗口"));
+    tablet_close_btn.set_visible(false);
+    {
+        let cmds = commands.clone();
+        tablet_close_btn.connect_clicked(move |_| {
+            if let Err(error) = cmds.try_send(AppCommand::CloseWindow { id: None }) {
+                warn!(%error, "顶栏关闭当前窗口失败");
+            }
+        });
+    }
+
     let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     end_box.set_valign(gtk::Align::Center);
     end_box.append(&right_box);
-    end_box.append(&clock_label);
+    end_box.append(&clock_button);
+    end_box.append(&tablet_close_btn);
 
     // ── 顶栏骨架 ──────────────────────────────────────────────────────
     let center_box = gtk::CenterBox::new();
@@ -274,6 +315,7 @@ pub fn present(
         layer_shell,
         clock_label,
         clock_format,
+        tablet_close_btn,
         tray_box,
         notif_box,
         tray_anchors: RefCell::new(HashMap::new()),
@@ -305,12 +347,15 @@ pub fn present(
         island_card,
         shutdown_splash,
         center_panel,
+        calendar_popup,
         rotation_fade,
         last_orientation: Cell::new(initial_orientation),
     });
 
     ui.refresh_status();
     ui.refresh_island();
+    ui.refresh_tablet_close_btn();
+    ui.refresh_solid_chrome();
     let initial_state = ui.store.borrow().state().clone();
     ui.start_menu.set_form(initial_state.form_factor);
     ui.power_menu.set_form(initial_state.form_factor);
@@ -413,13 +458,14 @@ pub fn present(
     // 面板入口改为纯手势：evdev 手势引擎从屏幕顶边左半/右半向下滑 → TopEdgeSwipe；
     // 桌面模式也可从顶栏向下拖拽。状态栏与时间栏不响应点击。
 
-    // 时钟：每秒更新一次（只改文本；下一次刷新在整秒后）。
+    // 时钟：每秒更新一次（同步更新 TopBar 与桌面模式 Dock 时钟）。
     {
         let weak = Rc::downgrade(&ui);
         let _ = gtk::glib::timeout_add_seconds_local(1, move || {
             if let Some(ui) = weak.upgrade() {
                 let fmt = ui.clock_format.borrow().clone();
                 ui.clock_label.set_text(&clock_text(&fmt));
+                ui.dock.refresh_clock(&fmt);
                 gtk::glib::ControlFlow::Continue
             } else {
                 gtk::glib::ControlFlow::Break
@@ -480,7 +526,15 @@ pub fn present(
     let ui_for_present = Rc::clone(&ui);
     drop(ui);
 
-    window.present();
+    if initial_state.form_factor == FormFactor::Tablet {
+        window.present();
+    } else {
+        if layer_shell {
+            window.set_exclusive_zone(0);
+        }
+        window.set_visible(false);
+    }
+    ui_for_present.calendar_popup.set_form(initial_state.form_factor);
     ui_for_present.dock.set_form(initial_state.form_factor);
     info!(
         layer_shell,
@@ -499,6 +553,7 @@ struct TopBarUi {
     layer_shell: bool,
     clock_label: gtk::Label,
     clock_format: Rc<RefCell<String>>,
+    tablet_close_btn: gtk::Button,
     tray_box: gtk::Box,
     notif_box: gtk::Box,
     tray_anchors: RefCell<HashMap<String, gtk::Button>>,
@@ -530,6 +585,7 @@ struct TopBarUi {
     island_card: Rc<IslandCardUi>,
     shutdown_splash: ShutdownSplashUi,
     center_panel: Rc<CenterPanelUi>,
+    calendar_popup: Rc<CalendarPopup>,
     rotation_fade: Rc<RotationFade>,
     last_orientation: Cell<ScreenOrientation>,
 }
@@ -653,6 +709,8 @@ impl TopBarUi {
             AppEvent::NiriStateChanged(_) => {
                 let state = self.store.borrow().state().clone();
                 self.dock.refresh(&state);
+                self.refresh_tablet_close_btn();
+                self.refresh_solid_chrome();
             }
             AppEvent::AppsUpdated(_) => {
                 let state = self.store.borrow().state().clone();
@@ -710,7 +768,12 @@ impl TopBarUi {
                 menu_path,
                 items,
             } => {
-                self.show_dbusmenu_popover(&key, &bus_name, &menu_path, &items);
+                if self.store.borrow().state().form_factor == FormFactor::Desktop {
+                    self.dock
+                        .show_dbusmenu_popover(&key, &bus_name, &menu_path, &items);
+                } else {
+                    self.show_dbusmenu_popover(&key, &bus_name, &menu_path, &items);
+                }
             }
             AppEvent::FiveFingerPinch => {
                 if let Err(error) = self.commands.try_send(AppCommand::ToggleOverview) {
@@ -731,18 +794,21 @@ impl TopBarUi {
             }
             AppEvent::PowerMenuRequested => {
                 self.center_panel.close();
+                self.calendar_popup.hide();
                 self.start_menu.close();
                 self.island_card.close();
                 self.power_menu.open();
             }
             AppEvent::ToggleStartMenu => {
                 self.center_panel.close();
+                self.calendar_popup.hide();
                 self.island_card.close();
                 self.power_menu.close();
                 self.start_menu.toggle();
             }
             AppEvent::ShutdownSplash { action } => {
                 self.center_panel.close();
+                self.calendar_popup.hide();
                 self.start_menu.close();
                 self.island_card.close();
                 self.power_menu.close();
@@ -761,6 +827,8 @@ impl TopBarUi {
             AppEvent::ShowBatteryPercentageChanged(show) => {
                 self.show_battery_percentage.set(show);
                 self.battery_area.queue_draw();
+                let state = self.store.borrow().state().clone();
+                self.dock.refresh_status(&state, show);
                 info!(show, "顶栏电量百分比显示已更新");
             }
             AppEvent::TrayHiddenIdsChanged(ids) => {
@@ -771,6 +839,7 @@ impl TopBarUi {
             AppEvent::ClockFormatChanged(fmt) => {
                 *self.clock_format.borrow_mut() = fmt.clone();
                 self.clock_label.set_text(&clock_text(&fmt));
+                self.dock.refresh_clock(&fmt);
                 info!(format = %fmt, "顶栏时间格式已更新");
             }
             AppEvent::CommandFailed { command, message } => {
@@ -787,9 +856,22 @@ impl TopBarUi {
         self.window.add_css_class(form.css_class());
         let height = topbar_height(&self.config, form);
         self.root.set_size_request(-1, height);
-        if self.layer_shell {
-            self.window.set_exclusive_zone(height);
+        match form {
+            FormFactor::Desktop => {
+                if self.layer_shell {
+                    self.window.set_exclusive_zone(0);
+                }
+                self.window.set_visible(false);
+            }
+            FormFactor::Tablet => {
+                if self.layer_shell {
+                    self.window.set_exclusive_zone(height);
+                }
+                self.window.set_visible(true);
+                self.window.present();
+            }
         }
+        self.calendar_popup.set_form(form);
         self.refresh_status();
         self.refresh_tray();
         self.refresh_notifications();
@@ -801,6 +883,41 @@ impl TopBarUi {
         self.island_card.set_form(form);
         self.dock.refresh(&state);
         self.center_panel.refresh(&state);
+        self.refresh_tablet_close_btn();
+    }
+
+    fn refresh_tablet_close_btn(&self) {
+        let state = self.store.borrow();
+        let st = state.state();
+        let show = st.form_factor == FormFactor::Tablet
+            && st.niri.windows.iter().any(|w| w.is_focused);
+        self.tablet_close_btn.set_visible(show);
+    }
+
+    fn refresh_solid_chrome(&self) {
+        let state = self.store.borrow();
+        let st = state.state();
+        let focused_ws = st
+            .niri
+            .workspaces
+            .iter()
+            .find(|ws| ws.is_focused)
+            .map(|ws| ws.id);
+        let solid = focused_ws.is_some_and(|ws_id| {
+            let ws_windows = st.niri.windows.iter().filter(|w| w.workspace_id == Some(ws_id));
+            if st.form_factor == FormFactor::Tablet {
+                ws_windows.count() > 0
+            } else {
+                ws_windows.into_iter().any(|w| w.is_maximized)
+            }
+        });
+        if solid {
+            self.window.add_css_class("has-solid-bg");
+        } else {
+            self.window.remove_css_class("has-solid-bg");
+        }
+        self.battery_area.queue_draw();
+        self.dock.set_solid_bg(solid);
     }
 
     fn toggle_center(&self, page: CenterPage) {
@@ -825,6 +942,7 @@ impl TopBarUi {
         self.window.remove_css_class("theme-dark");
         self.window.add_css_class(class);
         self.center_panel.set_theme_class(class);
+        self.calendar_popup.set_theme_class(class);
         self.start_menu.set_theme_class(class);
         self.power_menu.set_theme_class(class);
         self.desktop_menu.set_theme_class(class);
@@ -912,6 +1030,8 @@ impl TopBarUi {
             "{}% · {} · {}",
             state.battery.pct, state.battery.status, state.battery.power_profile
         )));
+        self.dock
+            .refresh_status(&state, self.show_battery_percentage.get());
     }
 
     fn refresh_notifications(self: &Rc<Self>) {
@@ -1036,6 +1156,7 @@ impl TopBarUi {
             let store = self.store.borrow();
             let state = store.state();
             let hidden_ids = self.tray_hidden_ids.borrow();
+            self.dock.refresh_tray(&state.tray_items, hidden_ids.as_slice());
             let items: Vec<TrayItem> = state
                 .tray_items
                 .iter()
@@ -1228,7 +1349,7 @@ impl TopBarUi {
     }
 }
 
-fn build_tray_button(item: &TrayItem, commands: Sender<AppCommand>) -> gtk::Button {
+pub(crate) fn build_tray_button(item: &TrayItem, commands: Sender<AppCommand>) -> gtk::Button {
     let button = gtk::Button::new();
     button.add_css_class("topbar-button");
     button.add_css_class("tray-button");
@@ -1275,7 +1396,7 @@ fn build_tray_button(item: &TrayItem, commands: Sender<AppCommand>) -> gtk::Butt
     button
 }
 
-fn tray_item_is_hidden(id: &str, hidden_ids: &[String]) -> bool {
+pub(crate) fn tray_item_is_hidden(id: &str, hidden_ids: &[String]) -> bool {
     let id = id.trim();
     !id.is_empty()
         && hidden_ids
@@ -1283,7 +1404,7 @@ fn tray_item_is_hidden(id: &str, hidden_ids: &[String]) -> bool {
             .any(|hidden| hidden.trim().eq_ignore_ascii_case(id))
 }
 
-fn populate_dbusmenu_box(
+pub(crate) fn populate_dbusmenu_box(
     container: &gtk::Box,
     items: &[TrayMenuEntry],
     bus_name: &str,
@@ -1345,7 +1466,7 @@ fn populate_dbusmenu_box(
     }
 }
 
-fn show_tray_popover(anchor: &gtk::Button, items: &[TrayItem], commands: Sender<AppCommand>) {
+pub(crate) fn show_tray_popover(anchor: &gtk::Button, items: &[TrayItem], commands: Sender<AppCommand>) {
     let popover = gtk::Popover::new();
     popover.add_css_class("papapad-context-menu");
     popover.set_has_arrow(false);
@@ -1659,7 +1780,7 @@ fn build_mini_start_icon() -> gtk::DrawingArea {
 }
 
 /// 绘制横向圆角电池图标（支持内部百分比数字开关 + 充电态着色 + 低电告警色）。
-fn draw_battery_icon(
+pub(crate) fn draw_battery_icon(
     area: &gtk::DrawingArea,
     cr: &gtk::cairo::Context,
     pct: u8,

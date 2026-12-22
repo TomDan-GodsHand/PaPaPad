@@ -65,8 +65,8 @@ impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
             scheme: ThemeScheme::Auto,
-            material: SurfaceMaterial::LiquidGlass,
-            accent: "#EB762A".into(),
+            material: SurfaceMaterial::Mica,
+            accent: "#0078D4".into(),
             css_hot_reload: true,
         }
     }

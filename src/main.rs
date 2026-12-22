@@ -40,6 +40,10 @@ fn main() {
         ui::settings::run();
         return;
     }
+    if std::env::args().skip(1).any(|arg| arg == "--calendar") {
+        ui::calendar_app::run();
+        return;
+    }
     if std::env::args().skip(1).any(|arg| arg == "--greeter") {
         ui::greeter::run();
         return;

@@ -21,8 +21,11 @@
    - 全系统共享唯一的双态状态（支持 `Auto` 自动感知键盘插拔 / `SW_TABLET_MODE` / 蓝牙键盘，以及手动锁定）。
    - 每个 Layer Shell surface 的根容器动态挂载 `.mode-desktop` / `.mode-tablet`（同时挂 `.theme-light` / `.theme-dark`）。
    - **标题栏双态联动**：桌面模式显示应用原生标题栏（去掉 `prefer-no-csd`，默认 `0.5` 列宽）；平板模式隐藏标题栏（开启 `prefer-no-csd`，默认 `1.0` 列宽），通过生成 `~/.config/niri/papapad-mode.kdl` 并调用 `niri-ipc` 热重载实现。有效 `FormFactor` 与 `ModePolicy` 归后台 `FormFactorEngine` 独占，UI 只镜像 `AppEvent::FormFactorChanged`；候选 kdl 必须先用指向 `.tmp` 的包装配置校验，热重载成功后才提交与广播。
-2. **中性磨砂玻璃视觉语言**：
-   - 类似 Windows 11 Mica / iPadOS 半透明毛玻璃，支持亮/暗双色自动或手动切换。
+2. **Fluent 2（Windows 11 / WinUI 3）视觉语言**：
+   - **完全放弃液态玻璃（Liquid Glass）**，统一采用 Microsoft **Fluent 2**（https://fluent2.microsoft.design/，视觉参考 [docs/fluent2-design-spec.webp](docs/fluent2-design-spec.webp)）。
+   - **三类材质分工**：**Mica / Mica Alt**（不透明窗口底板，微吸壁纸色、低渲染开销，用于应用主窗口）；**Acrylic**（半透明磨砂，仅用于瞬态浮层如日历弹窗/菜单/控制中心/通知中心）；**Smoke**（半透明暗色遮罩，用于模态弹窗背景）。
+   - **色彩与层级**：Light（`Base #F3F3F3` · `Card #FFFFFF` · `Text #1C1C1C` · `Accent #0078D4`）；Dark（`Base #202020` · `Card #2C2C2C` · `Text #FFFFFF` · `Accent #60CDFF`）；语义色 `Success #0F7B0F` / `Warning #9D5D00` / `Critical #C42B1C`。
+   - **栅格与圆角**：`4px / 8px` 栅格；基础控件（按钮/输入框/下拉框）`4px` 圆角，内容卡片与浮层 `8px` 圆角（大对话框 `12px`），`1px` 细腻边框。
    - 所有颜色、圆角、字体与可由 CSS 表达的尺寸间距（padding/margin、min-width/min-height 等）必须定义在独立 CSS 文件（`style/main.css`）中并支持热重载，禁止在 Rust 代码里硬编码颜色值；GtkBox/GtkGrid spacing、GtkStack、GtkScrolledWindow 等 CSS 无法控制的布局属性集中为 `src/ui/metrics.rs` 的命名常量（按 `FormFactor` 取值），不得散落硬编码。GTK4 CSS 不支持 `--var()` / `var()`，亮暗 token 用 `@define-color` 与 `.theme-light` / `.theme-dark` 选择器（详见 `docs/ui-spec.md`）。
 3. **外壳布局架构**：
    - **顶部极细常驻状态栏 + 中央灵动岛（Dynamic Island）**：承载时间、系统状态、OSD（音量/亮度/双态切换）、MPRIS 媒体卡片与通知横幅。

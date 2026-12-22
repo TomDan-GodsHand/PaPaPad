@@ -17,35 +17,41 @@
 ### 核心设计原则
 1. **全局双态自适应（Global Form-Factor）**：整个系统维护统一的全局形态变量 `FormFactor`（`Desktop` / `Tablet`），像现代二合一系统一样根据键盘连接/平板姿态自动识别并实时广播，所有 UI 组件、窗口规则、手势与虚拟键盘行为统一响应。
 2. **顺应 `niri` 基因，而非硬搬 Windows**：借鉴 Windows 任务栏/开始菜单的直观心智与 iPadOS/Android 的平板交互，但底层深度贴合 `niri` 的 **纵向动态工作区 + 横向无限滚动列 + 原生 Overview** 空间模型。
-3. **中性磨砂玻璃视觉语言**：采用类似 Windows 11 Mica / iPadOS 的半透明磨砂玻璃质感，支持亮色 / 暗色双主题自动或手动切换，所有视觉样式通过独立 CSS 热重载。
+3. **Fluent 2（Windows 11 / WinUI 3）视觉语言**：**完全放弃液态玻璃（Liquid Glass）**，统一采用 Microsoft Fluent 2（https://fluent2.microsoft.design/，参考 [fluent2-design-spec.webp](fluent2-design-spec.webp)）的 Mica / Acrylic / Smoke 三类材质与分层规范，支持亮色 / 暗色双主题自动或手动切换，所有视觉样式通过独立 CSS 热重载。
 4. **单进程、事件驱动、极低占用**：后台守护全部复用成熟 Linux 服务（`NetworkManager`、`PipeWire/WirePlumber`、`BlueZ`、`UPower`、`iio-sensor-proxy`、`power-profiles-daemon`、`fcitx5`），前台外壳与平板联动收敛进单个 Rust 进程。
 
 ---
 
-## 二、视觉与设计系统（中性磨砂玻璃）
+## 二、视觉与设计系统（Fluent 2 / WinUI 3）
 
-### 1. 色彩与材质 Token（独立 CSS 文件，支持热重载）
+> 唯一视觉真相源：[Microsoft Fluent 2](https://fluent2.microsoft.design/) · [Windows 11 Fluent 2 视觉规范图](fluent2-design-spec.webp)。**已明确完全放弃液态玻璃（Liquid Glass）。**
+
+### 1. 色彩与语义 Token（独立 CSS 文件，支持热重载）
 
 | 语义 | 亮色模式（Light） | 暗色模式（Dark） | 用途 |
 |---|---|---|---|
-| **Surface Glass** | `rgba(248, 250, 252, 0.80)` | `rgba(22, 25, 32, 0.80)` | 状态栏、Dock 底色 |
-| **Surface Glass Strong** | `rgba(248, 250, 252, 0.92)` | `rgba(22, 25, 32, 0.92)` | 悬浮下拉面板、启动器、模态框底色 |
-| **Card Glass** | `rgba(255, 255, 255, 0.68)` | `rgba(38, 42, 52, 0.72)` | 内部卡片、通知卡片、滑块轨道、快捷磁贴 |
-| **Card Hover** | `rgba(255, 255, 255, 0.92)` | `rgba(51, 57, 70, 0.88)` | 悬停与按下态高亮背景 |
-| **Border Hairline** | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.12)` | 1px 细腻玻璃描边 |
-| **Text Primary** | `#0F172A` | `#F8FAFC` | 主标题、时间、当前状态 |
-| **Text Secondary** | `#475569` | `#94A3B8` | 副标题、非活动工作区、辅助信息 |
-| **Accent Active** | `#3B82F6`（克制中性蓝） | `#60A5FA` | 激活状态、开关开启、滑块进度 |
-| **Semantic Success** | `#10B981` | `#34D399` | 充电中、已连接 |
-| **Semantic Warning** | `#F59E0B` | `#FBBF24` | 低电量警告（≤25%） |
-| **Semantic Danger** | `#E11D48` | `#FB7185` | 极低电量（≤12%）、关闭/关机确认 |
+| **Mica / Base** | `#F3F3F3` | `#202020` | 窗口底板（Mica / Mica Alt Base Layer） |
+| **Card / Surface** | `#FFFFFF` | `#2C2C2C` | 内容卡片、列表容器（Content Card） |
+| **Acrylic Flyout** | `rgba(249, 249, 249, 0.85)` | `rgba(44, 44, 44, 0.82)` | 瞬态浮层（顶栏日历弹窗、控制中心、菜单） |
+| **Smoke Scrim** | `rgba(0, 0, 0, 0.30)` | `rgba(0, 0, 0, 0.50)` | 模态弹窗背景遮罩 |
+| **Stroke / Border** | `rgba(0, 0, 0, 0.06)` | `rgba(255, 255, 255, 0.07)` | `1px` 卡片与控件细腻边框 |
+| **Text Primary** | `#1C1C1C` | `#FFFFFF` | 主标题、正文、时间 |
+| **Text Secondary** | `#5D5D5D` | `#C5C5C5` | 副标题、辅助说明、占位符 |
+| **Accent** | `#0078D4` | `#60CDFF` | 强调按钮、选中态指示条、开关开启、滑块进度 |
+| **Semantic Success** | `#0F7B0F` | `#6CCB5F` | 充电中、已连接、成功状态 |
+| **Semantic Warning** | `#9D5D00` | `#FCE100` | 低电量警告、注意提示 |
+| **Semantic Critical** | `#C42B1C` | `#FF99A4` | 错误、关闭、关机确认 |
 
-> 完整 token 表见 [ui-spec.md §二.1](ui-spec.md)。GTK4 CSS **不支持** `--x` 自定义属性与 `var()`；这里的名字是语义名，落地时用 `@define-color papapad_<token>_light/_dark` 定义，并由 `.theme-light` / `.theme-dark` 选择器分别引用。
+> 完整分层与控件规范见 [ui-spec.md §二](ui-spec.md)。GTK4 CSS **不支持** `--x` 自定义属性与 `var()`；这里的名字是语义名，落地时用 `@define-color papapad_<token>_light/_dark` 定义，并由 `.theme-light` / `.theme-dark` 选择器分别引用。
 
-### 2. 圆角、字体与动效规范
-- **字体**：中文 `Noto Sans CJK SC`，等宽/图标 `CaskaydiaCove Nerd Font Propo` + `Noto Color Emoji`。
-- **圆角**：状态栏胶囊/灵动岛 `999px`（全圆角）；悬浮 Dock `18px`；控制中心/开始菜单面板 `20px`；内部磁贴 `12px`。
-- **动效**：轻快阻尼过渡（`150ms–220ms cubic-bezier(0.2, 0.8, 0.2, 1)`），包括 Dock 滑入/滑出、灵动岛胶囊展开/收起、OSD 淡入淡出。
+### 2. 三类材质、圆角栅格与动效规范
+- **三类材质（严格区分）**：
+  - **Mica / Mica Alt（Opaque · Base Layer）**：不透明窗口底板，轻微融合桌面色调、低渲染开销，用于独立应用（设置、日历等）主窗口。
+  - **Acrylic（Translucent · Transient）**：半透明磨砂 + 轻微高光描边，仅用于瞬态浮层（弹出菜单、顶栏日历弹窗、控制中心、通知中心）。
+  - **Smoke（Dimmed Black · Modal）**：半透明暗色遮罩，用于模态对话框背景层。
+- **栅格与圆角**：`4px / 8px` 基准栅格；基础控件（按钮/输入框/下拉框）**`4px`** · 内容卡片/悬浮面板 **`8px`** · 大模态对话框 **`12px`** · 胶囊/状态指示条 **`999px`**。
+- **字体**：优先 `Segoe UI Variable` / `Segoe UI`，Linux 环境回退至 `Noto Sans CJK SC`；等宽/图标 `CaskaydiaCove Nerd Font Propo` + `Noto Color Emoji`。
+- **动效**：克制利落的 Fluent 缓动（`120ms–180ms cubic-bezier(0.1, 0.9, 0.2, 1)`）。
 - **CSS 模式类**：每个 Layer Shell surface 的根容器都由统一入口挂载 `.mode-desktop` / `.mode-tablet` 与 `.theme-light` / `.theme-dark`（不是只有一个全局根窗口），CSS 按模式切换热区尺寸与间距。
 
 ---

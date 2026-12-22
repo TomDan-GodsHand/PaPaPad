@@ -98,6 +98,7 @@ pub enum AppEvent {
     AccentColorChanged(String),
     ShowBatteryPercentageChanged(bool),
     TrayHiddenIdsChanged(Vec<String>),
+    TrayOrderChanged(Vec<String>),
     ClockFormatChanged(String),
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
@@ -142,6 +143,7 @@ pub enum AppCommand {
     TogglePinApp { desktop_id: String },
     SetStartMenuLayout(StartMenuLayout),
     CloseNotification { id: u32 },
+    InvokeNotificationAction { id: u32 },
     ClearNotifications,
     SetDnd { enabled: bool },
     SetWifiEnabled { enabled: bool },
@@ -159,6 +161,7 @@ pub enum AppCommand {
     SetAccentColor(String),
     SetShowBatteryPercentage(bool),
     SetTrayHiddenIds(Vec<String>),
+    SetTrayOrder(Vec<String>),
     SetClockFormat(String),
     TrayActivate {
         bus_name: String,

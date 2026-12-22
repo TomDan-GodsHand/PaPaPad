@@ -176,10 +176,9 @@ pub fn format_clock<Tz: chrono::TimeZone>(pattern: &str, now: &chrono::DateTime<
 pub struct TopbarConfig {
     pub desktop_height: u32,
     pub tablet_height: u32,
-    pub dynamic_island: bool,
-    pub island_idle_hidden: bool,
     pub show_battery_percentage: bool,
     pub tray_hidden_ids: Vec<String>,
+    pub tray_order: Vec<String>,
     pub clock_format: String,
 }
 
@@ -188,10 +187,9 @@ impl Default for TopbarConfig {
         Self {
             desktop_height: 30,
             tablet_height: 34,
-            dynamic_island: true,
-            island_idle_hidden: false,
             show_battery_percentage: true,
             tray_hidden_ids: vec!["nm-applet".into(), "blueman".into()],
+            tray_order: Vec::new(),
             clock_format: DEFAULT_CLOCK_FORMAT.into(),
         }
     }
@@ -423,10 +421,10 @@ mod tests {
     #[test]
     fn new_phase_fields_parse() {
         let parsed = Config::parse(
-            "[topbar]\nisland_idle_hidden = true\n[wallpaper]\nenabled = true\nlight = \"/tmp/l.png\"\n",
+            "[topbar]\nshow_battery_percentage = false\n[wallpaper]\nenabled = true\nlight = \"/tmp/l.png\"\n",
         )
         .unwrap();
-        assert!(parsed.topbar.island_idle_hidden);
+        assert!(!parsed.topbar.show_battery_percentage);
         assert!(parsed.wallpaper.enabled);
         assert_eq!(parsed.wallpaper.light, "/tmp/l.png");
         assert_eq!(parsed.wallpaper.dark, "");

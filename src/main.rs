@@ -130,8 +130,6 @@ fn log_config_summary(config: &Config) {
         css_hot_reload = config.theme.css_hot_reload,
         topbar_desktop = config.topbar.desktop_height,
         topbar_tablet = config.topbar.tablet_height,
-        dynamic_island = config.topbar.dynamic_island,
-        island_idle_hidden = config.topbar.island_idle_hidden,
         dock = config.dock.position.label(),
         dock_scope = config.dock.window_scope.label(),
         pinned_apps = config.dock.pinned_apps.len(),

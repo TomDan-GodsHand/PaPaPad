@@ -128,6 +128,7 @@ pub struct WifiState {
     pub enabled: bool,
     pub connected_ssid: Option<String>,
     pub signal_pct: u8,
+    pub wired_connected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -204,6 +205,8 @@ pub struct NotificationEntry {
     pub summary: String,
     pub body: String,
     pub time: String,
+    pub desktop_entry: Option<String>,
+    pub has_default_action: bool,
 }
 
 /// 一条系统托盘项（org.kde.StatusNotifierItem 镜像）。
@@ -241,7 +244,6 @@ bitflags! {
         const FORM_FACTOR = 1 << 0;
         const THEME = 1 << 1;
         const CLOCK = 1 << 2;
-        const ISLAND = 1 << 3;
         const NIRI_WINDOWS = 1 << 4;
         const NETWORK = 1 << 5;
         const BLUETOOTH = 1 << 6;

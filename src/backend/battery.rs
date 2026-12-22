@@ -5,12 +5,23 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use tokio::process::Command;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::core::state::BatteryState;
 use crate::protocol::AppEvent;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(2000);
+const LOW_BATTERY_THRESHOLD: u8 = 20;
+
+fn desired_power_profile(charging: bool, pct: u8) -> &'static str {
+    if charging {
+        "performance"
+    } else if pct < LOW_BATTERY_THRESHOLD {
+        "power-saver"
+    } else {
+        "balanced"
+    }
+}
 
 pub async fn set_power_profile(profile: &str) -> Result<(), String> {
     let output = Command::new("powerprofilesctl")
@@ -32,18 +43,39 @@ pub async fn set_power_profile(profile: &str) -> Result<(), String> {
 pub fn spawn(events: Sender<AppEvent>) {
     tokio::spawn(async move {
         let mut last: Option<BatteryState> = None;
+        let mut last_auto_profile: Option<&'static str> = None;
         let mut degraded = false;
         let mut ticker = tokio::time::interval(POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             ticker.tick().await;
             match read_battery().await {
-                Ok(state) => {
+                Ok(mut state) => {
                     if degraded {
                         degraded = false;
                         let _ = events
                             .send(AppEvent::SubsystemRecovered { module: "battery" })
                             .await;
+                    }
+                    let target = desired_power_profile(state.charging, state.pct);
+                    if last_auto_profile != Some(target) {
+                        last_auto_profile = Some(target);
+                        if state.power_profile != target {
+                            match set_power_profile(target).await {
+                                Ok(()) => {
+                                    info!(
+                                        charging = state.charging,
+                                        pct = state.pct,
+                                        profile = target,
+                                        "按电源状态自动切换电源档位"
+                                    );
+                                    state.power_profile = target.to_string();
+                                }
+                                Err(error) => {
+                                    warn!(%error, profile = target, "自动切换电源档位失败");
+                                }
+                            }
+                        }
                     }
                     if last.as_ref() != Some(&state) {
                         last = Some(state.clone());
@@ -153,5 +185,15 @@ mod tests {
         assert!(external_power_online_in(&root));
         assert!(!external_power_online_in(&root.join("missing")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn desired_power_profile_matches_charging_and_threshold() {
+        assert_eq!(desired_power_profile(true, 5), "performance");
+        assert_eq!(desired_power_profile(true, 98), "performance");
+        assert_eq!(desired_power_profile(false, 100), "balanced");
+        assert_eq!(desired_power_profile(false, 20), "balanced");
+        assert_eq!(desired_power_profile(false, 19), "power-saver");
+        assert_eq!(desired_power_profile(false, 0), "power-saver");
     }
 }

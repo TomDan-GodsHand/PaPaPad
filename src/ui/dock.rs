@@ -26,8 +26,8 @@ use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::metrics::DOCK_HEIGHT;
 use crate::ui::start_menu::StartMenuUi;
 use crate::ui::topbar::{
-    build_tray_button, draw_battery_icon, populate_dbusmenu_box, show_tray_popover,
-    tray_item_is_hidden,
+    build_tray_button, draw_battery_icon, draw_bluetooth_icon, populate_dbusmenu_box,
+    show_tray_popover, sort_tray_items, tray_item_is_hidden,
 };
 
 pub struct DockUi {
@@ -39,8 +39,11 @@ pub struct DockUi {
     system_area: gtk::Box,
     tray_box: gtk::Box,
     tray_anchors: RefCell<HashMap<String, gtk::Button>>,
+    notif_btn: gtk::Button,
+    notif_dot: gtk::Box,
     wifi_icon: gtk::Image,
-    bluetooth_icon: gtk::Image,
+    bluetooth_area: gtk::DrawingArea,
+    bt_connected: Rc<Cell<bool>>,
     battery_area: gtk::DrawingArea,
     battery_pct: Rc<Cell<u8>>,
     battery_charging: Rc<Cell<bool>>,
@@ -49,6 +52,7 @@ pub struct DockUi {
     start_menu: Rc<StartMenuUi>,
     commands: Sender<AppCommand>,
     pinned: RefCell<Vec<String>>,
+    position: DockPosition,
     vertical: bool,
     exclusive_zone: i32,
     layer_shell: bool,
@@ -183,9 +187,20 @@ impl DockUi {
         let wifi_icon = gtk::Image::from_icon_name("network-wireless-signal-none-symbolic");
         wifi_icon.set_pixel_size(16);
         wifi_icon.add_css_class("status-icon");
-        let bluetooth_icon = gtk::Image::from_icon_name("bluetooth-disabled-symbolic");
-        bluetooth_icon.set_pixel_size(16);
-        bluetooth_icon.add_css_class("status-icon");
+        let bt_connected = Rc::new(Cell::new(false));
+        let bluetooth_area = gtk::DrawingArea::new();
+        bluetooth_area.add_css_class("status-icon");
+        bluetooth_area.set_content_width(18);
+        bluetooth_area.set_content_height(16);
+        bluetooth_area.set_halign(gtk::Align::Center);
+        bluetooth_area.set_valign(gtk::Align::Center);
+        bluetooth_area.set_visible(false);
+        {
+            let connected = Rc::clone(&bt_connected);
+            bluetooth_area.set_draw_func(move |area, cr, _w, _h| {
+                draw_bluetooth_icon(area, cr, connected.get());
+            });
+        }
         let show_battery_pct = Rc::new(Cell::new(config.topbar.show_battery_percentage));
         let battery_pct = Rc::new(Cell::new(0u8));
         let battery_charging = Rc::new(Cell::new(false));
@@ -208,7 +223,7 @@ impl DockUi {
         status_box.set_halign(gtk::Align::Center);
         status_box.set_valign(gtk::Align::Center);
         status_box.append(&wifi_icon);
-        status_box.append(&bluetooth_icon);
+        status_box.append(&bluetooth_area);
         status_box.append(&battery_area);
 
         let status_btn = gtk::Button::new();
@@ -250,7 +265,36 @@ impl DockUi {
             });
         }
 
+        let notif_icon = gtk::Image::from_icon_name("preferences-system-notifications-symbolic");
+        notif_icon.set_pixel_size(16);
+        notif_icon.add_css_class("status-icon");
+        let notif_dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        notif_dot.add_css_class("dock-notif-dot");
+        notif_dot.set_halign(gtk::Align::End);
+        notif_dot.set_valign(gtk::Align::Start);
+        notif_dot.set_visible(false);
+        let notif_overlay = gtk::Overlay::new();
+        notif_overlay.set_child(Some(&notif_icon));
+        notif_overlay.add_overlay(&notif_dot);
+        let notif_btn = gtk::Button::new();
+        notif_btn.add_css_class("dock-button");
+        notif_btn.add_css_class("dock-notif-btn");
+        notif_btn.set_tooltip_text(Some("通知中心"));
+        notif_btn.set_child(Some(&notif_overlay));
+        notif_btn.set_visible(false);
+        {
+            let cp = Rc::clone(&center_panel);
+            let pop = Rc::clone(&calendar_popup);
+            let sm = Rc::clone(&start_menu);
+            notif_btn.connect_clicked(move |_| {
+                pop.hide();
+                sm.close();
+                cp.toggle(CenterPage::Notifications);
+            });
+        }
+
         system_area.append(&tray_box);
+        system_area.append(&notif_btn);
         system_area.append(&status_btn);
         system_area.append(&clock_btn);
         center.set_end_widget(Some(&system_area));
@@ -308,8 +352,11 @@ impl DockUi {
             system_area,
             tray_box,
             tray_anchors: RefCell::new(HashMap::new()),
+            notif_btn,
+            notif_dot,
             wifi_icon,
-            bluetooth_icon,
+            bluetooth_area,
+            bt_connected,
             battery_area,
             battery_pct,
             battery_charging,
@@ -318,6 +365,7 @@ impl DockUi {
             start_menu,
             commands,
             pinned: RefCell::new(config.dock.pinned_apps.clone()),
+            position,
             vertical,
             exclusive_zone,
             layer_shell,
@@ -371,6 +419,7 @@ impl DockUi {
         } else {
             "text-on-light"
         });
+        self.bluetooth_area.queue_draw();
         self.battery_area.queue_draw();
     }
 
@@ -389,11 +438,23 @@ impl DockUi {
         } else {
             self.window.remove_css_class("has-solid-bg");
         }
+        self.bluetooth_area.queue_draw();
         self.battery_area.queue_draw();
     }
 
     pub fn queue_draw(&self) {
         self.window.queue_draw();
+    }
+
+    pub fn refresh_notifications(&self, count: usize) {
+        self.notif_btn.set_visible(count > 0);
+        self.notif_dot.set_visible(count > 0);
+        if count > 0 {
+            self.notif_btn
+                .set_tooltip_text(Some(&format!("通知中心（{count} 条未读）")));
+        } else {
+            self.notif_btn.set_tooltip_text(Some("通知中心"));
+        }
     }
 
     pub fn refresh_clock(&self, pattern: &str) {
@@ -408,7 +469,11 @@ impl DockUi {
 
     pub fn refresh_status(&self, state: &AppState, show_battery_pct: bool) {
         self.wifi_icon.remove_css_class("status-icon-dim");
-        if let Some(ssid) = state.wifi.connected_ssid.as_deref() {
+        if state.wifi.wired_connected {
+            self.wifi_icon.set_visible(true);
+            self.wifi_icon.set_icon_name(Some("network-wired-symbolic"));
+            self.wifi_icon.set_tooltip_text(Some("有线网络已连接"));
+        } else if let Some(ssid) = state.wifi.connected_ssid.as_deref() {
             let icon = if state.wifi.signal_pct >= 75 {
                 "network-wireless-signal-excellent-symbolic"
             } else if state.wifi.signal_pct >= 50 {
@@ -418,30 +483,29 @@ impl DockUi {
             } else {
                 "network-wireless-signal-weak-symbolic"
             };
+            self.wifi_icon.set_visible(true);
             self.wifi_icon.set_icon_name(Some(icon));
             self.wifi_icon
                 .set_tooltip_text(Some(&format!("{ssid} · {}%", state.wifi.signal_pct)));
         } else {
-            self.wifi_icon
-                .set_icon_name(Some("network-wireless-signal-none-symbolic"));
-            self.wifi_icon.add_css_class("status-icon-dim");
-            self.wifi_icon.set_tooltip_text(Some("Wi-Fi 未连接"));
+            self.wifi_icon.set_visible(false);
         }
 
-        self.bluetooth_icon.remove_css_class("status-icon-dim");
-        self.bluetooth_icon.remove_css_class("status-icon-accent");
         if !state.bluetooth.powered {
-            self.bluetooth_icon
-                .set_icon_name(Some("bluetooth-disabled-symbolic"));
-            self.bluetooth_icon.add_css_class("status-icon-dim");
-            self.bluetooth_icon.set_tooltip_text(Some("蓝牙已关闭"));
-        } else if state.bluetooth.connected_devices > 0 {
-            self.bluetooth_icon
-                .set_icon_name(Some("bluetooth-active-symbolic"));
-            self.bluetooth_icon.add_css_class("status-icon-accent");
+            self.bluetooth_area.set_visible(false);
         } else {
-            self.bluetooth_icon
-                .set_icon_name(Some("bluetooth-active-symbolic"));
+            let connected = state.bluetooth.connected_devices > 0;
+            self.bt_connected.set(connected);
+            self.bluetooth_area.set_visible(true);
+            self.bluetooth_area.queue_draw();
+            if connected {
+                self.bluetooth_area.set_tooltip_text(Some(&format!(
+                    "蓝牙已开启 · 已连接 {} 台",
+                    state.bluetooth.connected_devices
+                )));
+            } else {
+                self.bluetooth_area.set_tooltip_text(Some("蓝牙已开启"));
+            }
         }
 
         self.show_battery_pct.set(show_battery_pct);
@@ -452,21 +516,24 @@ impl DockUi {
             .set_tooltip_text(Some(&format!("{}% · {}", state.battery.pct, state.battery.status)));
     }
 
-    pub fn refresh_tray(&self, items: &[TrayItem], hidden_ids: &[String]) {
+    pub fn refresh_tray(&self, items: &[TrayItem], hidden_ids: &[String], tray_order: &[String]) {
         clear_box(&self.tray_box);
         self.tray_anchors.borrow_mut().clear();
 
-        let visible_items: Vec<TrayItem> = items
+        let mut visible_items: Vec<TrayItem> = items
             .iter()
             .filter(|item| item.status != "Passive" && !tray_item_is_hidden(&item.id, hidden_ids))
             .cloned()
             .collect();
+        sort_tray_items(&mut visible_items, tray_order);
         if visible_items.is_empty() {
             self.tray_box.set_visible(false);
             return;
         }
         self.tray_box.set_visible(true);
 
+        let all_visible_ids: Vec<String> =
+            visible_items.iter().map(|item| item.id.clone()).collect();
         const MAX_INLINE: usize = 4;
         let (inline, overflow) = if visible_items.len() > MAX_INLINE {
             visible_items.split_at(MAX_INLINE)
@@ -474,27 +541,34 @@ impl DockUi {
             (visible_items.as_slice(), &[][..])
         };
         for item in inline {
-            let btn = build_tray_button(item, self.commands.clone());
+            let btn = build_tray_button(item, &all_visible_ids, self.commands.clone());
             self.tray_anchors
                 .borrow_mut()
                 .insert(item.key.clone(), btn.clone());
             self.tray_box.append(&btn);
         }
         if !overflow.is_empty() {
-            let label = if self.vertical {
-                format!("+{}", overflow.len())
-            } else {
-                "⌄".to_string()
+            let arrow_icon = match self.position {
+                DockPosition::Bottom => "pan-up-symbolic",
+                DockPosition::Top => "pan-down-symbolic",
+                DockPosition::Left => "pan-end-symbolic",
+                DockPosition::Right => "pan-start-symbolic",
             };
-            let overflow_btn = gtk::Button::with_label(&label);
+            let overflow_btn = gtk::Button::from_icon_name(arrow_icon);
             overflow_btn.add_css_class("dock-button");
             overflow_btn.add_css_class("dock-tray-overflow");
             overflow_btn.set_tooltip_text(Some(&format!("更多托盘项（{}）", overflow.len())));
+            for item in overflow {
+                self.tray_anchors
+                    .borrow_mut()
+                    .insert(item.key.clone(), overflow_btn.clone());
+            }
             let ov_items = overflow.to_vec();
+            let ids = all_visible_ids.clone();
             let cmds = self.commands.clone();
             let anchor = overflow_btn.clone();
             overflow_btn.connect_clicked(move |_| {
-                show_tray_popover(&anchor, &ov_items, cmds.clone());
+                show_tray_popover(&anchor, &ov_items, &ids, cmds.clone());
             });
             self.tray_box.append(&overflow_btn);
         }

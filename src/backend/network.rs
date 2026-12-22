@@ -79,14 +79,16 @@ async fn read_wifi() -> Result<WifiState, String> {
 
     let status = nmcli(&["-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"]).await?;
     let mut connected_ssid = None;
+    let mut wired_connected = false;
     for line in status.lines() {
         let mut parts = line.splitn(3, ':');
         let kind = parts.next().unwrap_or("");
         let state = parts.next().unwrap_or("");
         let connection = parts.next().unwrap_or("").trim();
-        if kind == "wifi" && state.starts_with("connected") && !connection.is_empty() {
+        if kind == "ethernet" && state.starts_with("connected") {
+            wired_connected = true;
+        } else if kind == "wifi" && state.starts_with("connected") && !connection.is_empty() {
             connected_ssid = Some(connection.to_string());
-            break;
         }
     }
 
@@ -122,5 +124,6 @@ async fn read_wifi() -> Result<WifiState, String> {
         enabled,
         connected_ssid,
         signal_pct,
+        wired_connected,
     })
 }

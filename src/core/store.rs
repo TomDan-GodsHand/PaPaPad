@@ -39,11 +39,11 @@ impl AppStore {
             } => {
                 self.state.form_factor = *form_factor;
                 self.state.mode_policy = *policy;
-                DirtyFlags::FORM_FACTOR | DirtyFlags::ISLAND
+                DirtyFlags::FORM_FACTOR
             }
             AppEvent::BatteryUpdated(battery) => {
                 self.state.battery = battery.clone();
-                DirtyFlags::POWER | DirtyFlags::ISLAND
+                DirtyFlags::POWER
             }
             AppEvent::WifiUpdated(wifi) => {
                 self.state.wifi = wifi.clone();
@@ -66,7 +66,7 @@ impl AppStore {
             }
             AppEvent::MprisUpdated(track) => {
                 self.state.mpris = track.clone();
-                DirtyFlags::AUDIO_MPRIS | DirtyFlags::ISLAND
+                DirtyFlags::AUDIO_MPRIS
             }
             AppEvent::OrientationChanged {
                 orientation,
@@ -138,6 +138,7 @@ impl AppStore {
             | AppEvent::AccentColorChanged(_)
             | AppEvent::ShowBatteryPercentageChanged(_)
             | AppEvent::TrayHiddenIdsChanged(_)
+            | AppEvent::TrayOrderChanged(_)
             | AppEvent::ClockFormatChanged(_) => DirtyFlags::empty(),
             AppEvent::ThemeChanged { scheme } => {
                 self.state.theme_scheme = *scheme;

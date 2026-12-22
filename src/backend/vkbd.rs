@@ -37,6 +37,7 @@ pub fn spawn(
         let mut shown = false;
         let mut degraded = false;
         let mut override_visible: Option<bool> = None;
+        let mut manual_hide_until: Option<tokio::time::Instant> = None;
         cleanup_stale_wvkbd();
 
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
@@ -69,6 +70,7 @@ pub fn spawn(
                 }
                 shown = false;
                 override_visible = None;
+                manual_hide_until = None;
             } else {
                 if child.is_none() {
                     match spawn_wvkbd(landscape_height, portrait_height) {
@@ -120,19 +122,36 @@ pub fn spawn(
                     if changed.is_err() { break; }
                     form = *form_rx.borrow();
                     override_visible = None;
+                    manual_hide_until = None;
                     info!(?form, "VkbdBridge 收到 FormFactor 变化");
                 }
                 changed = focus_rx.changed() => {
                     if changed.is_err() { break; }
                     focused = *focus_rx.borrow();
-                    override_visible = None;
-                    info!(focused, "VkbdBridge 收到输入框焦点变化");
+                    let in_grace = manual_hide_until
+                        .map(|until| tokio::time::Instant::now() < until)
+                        .unwrap_or(false);
+                    if in_grace && override_visible == Some(false) {
+                        // 手动隐藏后短暂的焦点抖动/回弹不立即重新弹出键盘。
+                        info!(focused, "VkbdBridge 处于手动隐藏宽限期，保持隐藏");
+                    } else {
+                        override_visible = None;
+                        manual_hide_until = None;
+                        info!(focused, "VkbdBridge 收到输入框焦点变化");
+                    }
                 }
                 command = commands.recv() => match command {
                     Some(VkbdCommand::Toggle) => {
                         if form == FormFactor::Tablet {
-                            override_visible = Some(!shown);
-                            info!(show = !shown, "VKBD 手动切换");
+                            let show = !shown;
+                            override_visible = Some(show);
+                            if show {
+                                manual_hide_until = None;
+                            } else {
+                                manual_hide_until =
+                                    Some(tokio::time::Instant::now() + Duration::from_millis(1500));
+                            }
+                            info!(show, "VKBD 手动切换");
                         } else {
                             info!("Desktop 忽略 VKBD 手动切换（桌面不会自动弹键盘）");
                         }

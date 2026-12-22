@@ -231,6 +231,9 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     let _ = events.send(AppEvent::NotificationClosed { id }).await;
                     notify::notify_closed(id, 2).await;
                 }
+                Some(AppCommand::InvokeNotificationAction { id }) => {
+                    notify::invoke_default_action(id).await;
+                }
                 Some(AppCommand::ClearNotifications) => {
                     let ids = notify::clear_all(2).await;
                     info!(count = ids.len(), "收到 ClearNotifications");
@@ -366,6 +369,26 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         .await
                         .is_err()
                     {
+                        break;
+                    }
+                }
+                Some(AppCommand::SetTrayOrder(order)) => {
+                    let path = crate::core::config::config_path();
+                    let mut cfg = if path.is_file() {
+                        Config::load_from(&path).unwrap_or_else(|_| config.clone())
+                    } else {
+                        config.clone()
+                    };
+                    cfg.topbar.tray_order = order.clone();
+                    if let Ok(text) = toml::to_string_pretty(&cfg) {
+                        if let Some(parent) = path.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if let Err(error) = std::fs::write(&path, text) {
+                            warn!(path = %path.display(), %error, "写入 tray_order 配置失败");
+                        }
+                    }
+                    if events.send(AppEvent::TrayOrderChanged(order)).await.is_err() {
                         break;
                     }
                 }

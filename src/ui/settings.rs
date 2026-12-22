@@ -36,8 +36,6 @@ struct Form {
     mode: gtk::DropDown,
     topbar_desktop: gtk::SpinButton,
     topbar_tablet: gtk::SpinButton,
-    dynamic_island: gtk::Switch,
-    island_idle_hidden: gtk::Switch,
     show_battery_percentage: gtk::Switch,
     clock_preset: gtk::DropDown,
     clock_format: gtk::Entry,
@@ -70,8 +68,6 @@ impl Form {
             mode: gtk::DropDown::from_strings(&["自动", "锁定桌面", "锁定平板"]),
             topbar_desktop: spin(20.0, 80.0),
             topbar_tablet: spin(20.0, 80.0),
-            dynamic_island: gtk::Switch::new(),
-            island_idle_hidden: gtk::Switch::new(),
             show_battery_percentage: gtk::Switch::new(),
             clock_preset: {
                 let mut labels: Vec<&str> = CLOCK_FORMAT_PRESETS
@@ -125,9 +121,6 @@ impl Form {
             .set_value(f64::from(config.topbar.desktop_height));
         self.topbar_tablet
             .set_value(f64::from(config.topbar.tablet_height));
-        self.dynamic_island.set_active(config.topbar.dynamic_island);
-        self.island_idle_hidden
-            .set_active(config.topbar.island_idle_hidden);
         self.show_battery_percentage
             .set_active(config.topbar.show_battery_percentage);
         let fmt = if config.topbar.clock_format.trim().is_empty() {
@@ -218,8 +211,6 @@ impl Form {
         config.mode.desktop_restore_landscape = self.restore_landscape.is_active();
         config.topbar.desktop_height = self.topbar_desktop.value().round() as u32;
         config.topbar.tablet_height = self.topbar_tablet.value().round() as u32;
-        config.topbar.dynamic_island = self.dynamic_island.is_active();
-        config.topbar.island_idle_hidden = self.island_idle_hidden.is_active();
         config.topbar.show_battery_percentage = self.show_battery_percentage.is_active();
         let clock_fmt = self.clock_format.text().trim().to_string();
         config.topbar.clock_format = if clock_fmt.is_empty() {
@@ -390,8 +381,6 @@ fn build_ui(app: &gtk::Application) {
     let topbar = section(&root, "顶栏");
     topbar.append(&row("桌面高度 (px)", &form.topbar_desktop));
     topbar.append(&row("平板高度 (px)", &form.topbar_tablet));
-    topbar.append(&row("动态岛", &form.dynamic_island));
-    topbar.append(&row("空闲时隐藏灵动岛", &form.island_idle_hidden));
     topbar.append(&row("电量图标内显示数字", &form.show_battery_percentage));
     topbar.append(&row("时间格式预设", &form.clock_preset));
     form.clock_format

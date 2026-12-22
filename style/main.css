@@ -230,100 +230,6 @@ window.papapad-surface {
   padding: 6px 10px;
 }
 
-/* ── Dynamic Island ─────────────────────────────────────────────────── */
-.dynamic-island {
-  min-height: 22px;
-  padding: 2px 12px;
-  border: 1px solid @papapad_border_light;
-  border-radius: 999px;
-  background-color: @papapad_surface_strong_light;
-  color: @papapad_text_light;
-  box-shadow: 0 4px 14px @papapad_shadow_light;
-}
-
-.dynamic-island:hover {
-  background-color: @papapad_surface_strong_light;
-}
-
-.theme-dark .dynamic-island,
-.theme-dark .dynamic-island:hover {
-  background-color: @papapad_surface_strong_dark;
-  border-color: @papapad_border_dark;
-  color: @papapad_text_dark;
-}
-
-.material-glass.theme-light .dynamic-island,
-.material-glass.theme-light .dynamic-island:hover {
-  background-color: rgba(255, 255, 255, 0.44);
-  border: 1px solid rgba(255, 255, 255, 0.80);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}
-
-.material-glass.theme-dark .dynamic-island,
-.material-glass.theme-dark .dynamic-island:hover {
-  background-color: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.30);
-}
-
-.material-mica.theme-light .dynamic-island,
-.material-mica.theme-light .dynamic-island:hover {
-  background-image: linear-gradient(145deg, rgba(250, 249, 246, 0.94), @papapad_accent_tint);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.10);
-}
-
-.material-mica.theme-dark .dynamic-island,
-.material-mica.theme-dark .dynamic-island:hover {
-  background-image: linear-gradient(145deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-}
-
-.island-idle-bar {
-  min-width: 64px;
-  min-height: 8px;
-  border-radius: 999px;
-  background-color: @papapad_text_secondary_light;
-}
-
-.theme-dark .island-idle-bar {
-  background-color: @papapad_text_secondary_dark;
-}
-
-.osd-label,
-.mpris-label,
-.toast-label {
-  font-size: 12px;
-  font-weight: bold;
-  color: @papapad_text_light;
-}
-
-.theme-dark .osd-label,
-.theme-dark .mpris-label,
-.theme-dark .toast-label {
-  color: @papapad_text_dark;
-}
-
-.toast-label {
-  font-weight: bold;
-}
-
-.alert-label {
-  font-size: 12px;
-  font-weight: bold;
-  color: @papapad_danger_light;
-}
-
-.theme-dark .alert-label {
-  color: @papapad_danger_dark;
-}
-
-.osd-progress {
-  min-width: 84px;
-  min-height: 4px;
-}
-
 /* ── Phase 2 最简原型：Dock + 全屏开始菜单 ─────────────────────────── */
 .dock-window {
   background-color: transparent;
@@ -725,301 +631,375 @@ window.desktop-window {
   background-color: rgba(0, 0, 0, 0.01);
 }
 
-/* ── Phase 3 双页面板：通知中心 ←→ 控制中心 ───────────────────────── */
-.center-panel-window {
-  background-color: transparent;
-}
-
+/* ── 控制中心 & 通知中心（方案 A · Fluent 2 / WinUI 3） ──────────────── */
+.center-panel-window,
 .center-panel-root {
   background-color: transparent;
 }
 
 .center-panel-backdrop {
   background-color: transparent;
-  background-image: linear-gradient(
-    to bottom,
-    rgba(4, 6, 10, 0.62),
-    rgba(4, 6, 10, 0.46)
-  );
+  background-image: none;
+}
+
+/* 平板模式使用 Fluent 2 Smoke 遮罩；桌面模式保持全透明点击关闭层。 */
+.mode-tablet.theme-light .center-panel-backdrop {
+  background-color: rgba(0, 0, 0, 0.30);
+}
+
+.mode-tablet.theme-dark .center-panel-backdrop {
+  background-color: rgba(0, 0, 0, 0.50);
 }
 
 .center-panel {
-  padding: 24px;
-  border-radius: 28px;
-  background-color: @papapad_surface_strong_light;
-  border: 1px solid @papapad_border_light;
-  box-shadow: 0 16px 48px @papapad_shadow_light;
-  color: @papapad_text_light;
+  padding: 0;
+  border-radius: 8px;
+  background-color: @papapad_f2_acrylic_light;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  color: @papapad_f2_text_light;
 }
 
 .theme-dark .center-panel {
-  background-color: @papapad_surface_strong_dark;
-  border-color: @papapad_border_dark;
-  color: @papapad_text_dark;
+  background-color: @papapad_f2_acrylic_dark;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: @papapad_f2_text_dark;
 }
 
-/* 通知中心（居中）与控制中心（靠右）：都不显示外层背景框，直接浮在遮罩上。 */
-.center-panel.center-panel-notifications,
-.center-panel.center-panel-control {
+/* 通用 Fluent 2 Subtle 按钮 */
+.f2-btn-subtle {
   background-color: transparent;
+  background-image: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  border-radius: 4px;
+  color: @papapad_f2_sub_light;
+  font-size: 12px;
+  padding: 4px 8px;
+  min-height: 24px;
+}
+
+.theme-dark .f2-btn-subtle {
+  color: @papapad_f2_sub_dark;
+}
+
+.f2-btn-subtle:hover {
+  background-color: rgba(0, 0, 0, 0.05);
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .f2-btn-subtle:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: @papapad_f2_text_dark;
+}
+
+.f2-btn-subtle.is-active {
+  background-color: alpha(@papapad_accent, 0.14);
+  color: @papapad_accent;
+}
+
+/* ── 控制中心（方案 A：3×3 紧凑磁贴 + 细长滑块 + 沉底 Footer） ──────── */
+.cc-main {
+  padding: 16px;
+}
+
+.cc-tile-item {
+  background-color: transparent;
+  background-image: none;
   border: none;
   box-shadow: none;
+  padding: 0;
+  min-width: 0;
 }
 
-.center-panel.center-panel-notifications .center-title,
-.center-panel.center-panel-notifications .center-empty-title,
-.center-panel.center-panel-notifications .center-notification-summary {
-  color: #ffffff;
+.cc-tile-icon-box {
+  min-height: 44px;
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.62);
+  border: 1px solid @papapad_f2_border_light;
+  color: @papapad_f2_text_light;
 }
 
-.center-panel.center-panel-notifications .center-hint,
-.center-panel.center-panel-notifications .center-notification-meta,
-.center-panel.center-panel-notifications .center-notification-body {
-  color: rgba(255, 255, 255, 0.78);
+.mode-tablet .cc-tile-icon-box {
+  min-height: 48px;
 }
 
-.center-panel.center-panel-notifications .center-notification-row {
-  background-color: rgba(255, 255, 255, 0.14);
+.theme-dark .cc-tile-icon-box {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: @papapad_f2_border_dark;
+  color: @papapad_f2_text_dark;
 }
 
-.center-panel.center-panel-control .center-title,
-.center-panel.center-panel-control .center-slider-label {
-  color: #ffffff;
+.cc-tile-item:hover .cc-tile-icon-box {
+  background-color: rgba(0, 0, 0, 0.045);
 }
 
-.center-panel.center-panel-control .center-status,
-.center-panel.center-panel-control .center-hint {
-  color: rgba(255, 255, 255, 0.78);
+.theme-dark .cc-tile-item:hover .cc-tile-icon-box {
+  background-color: rgba(255, 255, 255, 0.10);
 }
 
-.center-panel.center-panel-control .center-tile,
-.center-panel.center-panel-control .center-close {
-  background-color: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-
-.center-panel.center-panel-control .center-tile:hover,
-.center-panel.center-panel-control .center-close:hover {
-  background-color: rgba(255, 255, 255, 0.26);
-}
-
-.center-panel.center-panel-control .center-tile:active,
-.center-panel.center-panel-control .center-close:active {
-  background-color: rgba(255, 255, 255, 0.34);
-}
-
-.center-panel.center-panel-control .center-tile.center-tile-active {
+.cc-tile-item.is-active .cc-tile-icon-box {
   background-color: @papapad_accent;
-  border-color: rgba(255, 255, 255, 0.32);
-  box-shadow: 0 6px 20px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.38);
-  color: #FFFFFF;
+  border-color: transparent;
+  color: #ffffff;
 }
 
-.center-panel.center-panel-control .center-tile.center-tile-active:hover {
+.cc-tile-item.is-active:hover .cc-tile-icon-box {
   background-color: @papapad_accent_hover;
 }
 
-/* 滑杆：定稿 4 · 液态玻璃水滴滑块（扁宽透明高光胶囊滑块 + 动态主题色填充） */
-.center-slider trough {
-  min-height: 8px;
+.cc-tile-caption {
+  font-size: 12px;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .cc-tile-caption {
+  color: @papapad_f2_text_dark;
+}
+
+.cc-slider-icon,
+.cc-slider-pct {
+  font-size: 12px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .cc-slider-icon,
+.theme-dark .cc-slider-pct {
+  color: @papapad_f2_sub_dark;
+}
+
+.cc-slider-mute-btn {
+  padding: 2px;
+  min-width: 26px;
+  min-height: 26px;
+}
+
+.cc-slider trough {
+  min-height: 4px;
   border-radius: 999px;
-  background-color: rgba(15, 23, 42, 0.12);
+  background-color: rgba(0, 0, 0, 0.14);
   border: none;
 }
 
-.theme-dark .center-slider trough,
-.center-panel.center-panel-control .center-slider trough {
-  background-color: rgba(255, 255, 255, 0.16);
+.theme-dark .cc-slider trough {
+  background-color: rgba(255, 255, 255, 0.22);
 }
 
-.center-slider trough highlight {
-  min-height: 8px;
+.cc-slider trough highlight {
+  min-height: 4px;
   border-radius: 999px;
   background-color: @papapad_accent;
 }
 
-.center-slider slider {
-  min-width: 28px;
-  min-height: 18px;
-  margin: -5px -2px;
+.cc-slider slider {
+  min-width: 16px;
+  min-height: 16px;
+  margin: -6px 0;
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.90);
-  box-shadow: 0 3px 10px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  background-color: @papapad_accent;
+  border: 3px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
-.theme-dark .center-slider slider,
-.center-panel.center-panel-control .center-slider slider {
-  background-color: rgba(255, 255, 255, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow: 0 3px 10px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.85);
+.theme-dark .cc-slider slider {
+  border-color: #2c2c2c;
 }
 
-.center-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: @papapad_text_light;
+.cc-footer {
+  padding: 8px 14px;
+  background-color: rgba(0, 0, 0, 0.035);
+  border-top: 1px solid @papapad_f2_border_light;
 }
 
-.theme-dark .center-title {
-  color: @papapad_text_dark;
+.theme-dark .cc-footer {
+  background-color: rgba(255, 255, 255, 0.04);
+  border-top-color: @papapad_f2_border_dark;
 }
 
-.center-clock {
-  font-size: 40px;
-  font-weight: 200;
-  color: #ffffff;
+.cc-footer-icon,
+.cc-footer-text {
+  font-size: 12px;
+  color: @papapad_f2_sub_light;
 }
 
-.center-date {
-  font-size: 14px;
-  font-weight: bold;
-  color: rgba(255, 255, 255, 0.82);
+.theme-dark .cc-footer-icon,
+.theme-dark .cc-footer-text {
+  color: @papapad_f2_sub_dark;
 }
 
-.center-notification-icon {
-  min-width: 34px;
-  min-height: 34px;
+.cc-footer-btn {
+  padding: 4px 8px;
+}
+
+.cc-footer-icon-btn {
   padding: 4px;
-  border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: bold;
+  min-width: 28px;
+  min-height: 28px;
 }
 
-.center-empty-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: @papapad_text_light;
+/* ── 通知中心（靠边纵向拉满、从下到上堆叠、左右滑动清除） ──────────── */
+.notif-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid @papapad_f2_border_light;
 }
 
-.theme-dark .center-empty-title {
-  color: @papapad_text_dark;
+.theme-dark .notif-header {
+  border-bottom-color: @papapad_f2_border_dark;
 }
 
-.center-hint,
-.center-status {
+.notif-header-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .notif-header-title {
+  color: @papapad_f2_text_dark;
+}
+
+.notif-count-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
   font-size: 12px;
-  color: @papapad_text_secondary_light;
+  font-weight: 600;
+  background-color: alpha(@papapad_accent, 0.14);
+  color: @papapad_accent;
 }
 
-.theme-dark .center-hint,
-.theme-dark .center-status {
-  color: @papapad_text_secondary_dark;
+.notif-body {
+  padding: 12px;
 }
 
-.center-slider-label {
-  font-size: 13px;
-  font-weight: bold;
-  color: @papapad_text_light;
+.notif-empty-icon {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.05);
+  color: @papapad_f2_sub_light;
 }
 
-.theme-dark .center-slider-label {
-  color: @papapad_text_dark;
+.theme-dark .notif-empty-icon {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: @papapad_f2_sub_dark;
 }
 
-.center-tile,
-.center-close {
-  padding: 14px 12px;
-  border-radius: 14px;
-  border: 1px solid transparent;
-  background-color: @papapad_button_light;
-  background-image: none;
-  box-shadow: none;
-  color: @papapad_text_light;
+.notif-empty-label {
+  font-size: 12px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .notif-empty-label {
+  color: @papapad_f2_sub_dark;
+}
+
+.notif-scrolled {
+  background-color: transparent;
+}
+
+.notif-swipe-track {
+  border-radius: 6px;
+}
+
+.notif-card {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.62);
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .notif-card {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: @papapad_f2_border_dark;
+}
+
+.notif-card:hover {
+  background-color: #ffffff;
+  border-color: @papapad_f2_border_light;
+}
+
+.theme-dark .notif-card:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+  border-color: @papapad_f2_border_dark;
+}
+
+.notif-card-badge {
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 999px;
+  background-color: alpha(@papapad_accent, 0.14);
+  color: @papapad_accent;
+  font-size: 12px;
   font-weight: 600;
 }
 
-.theme-dark .center-tile,
-.theme-dark .center-close {
-  background-color: @papapad_button_dark;
-  color: @papapad_text_dark;
+.notif-card-summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
 }
 
-.material-glass.theme-light .center-tile,
-.material-glass.theme-light .center-notification-row {
-  background-color: rgba(255, 255, 255, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84);
+.theme-dark .notif-card-summary {
+  color: @papapad_f2_text_dark;
 }
 
-.material-glass.theme-dark .center-tile,
-.material-glass.theme-dark .center-notification-row {
-  background-color: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-
-.material-mica.theme-light .center-tile,
-.material-mica.theme-light .center-notification-row {
-  background-image: linear-gradient(155deg, rgba(250, 249, 246, 0.90), @papapad_accent_tint);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-.material-mica.theme-dark .center-tile,
-.material-mica.theme-dark .center-notification-row {
-  background-image: linear-gradient(155deg, rgba(30, 32, 42, 0.88), @papapad_accent_tint);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-}
-
-.center-tile.center-tile-active {
-  background-color: @papapad_accent;
-  background-image: none;
-  border-color: rgba(255, 255, 255, 0.30);
-  box-shadow: 0 6px 18px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  color: #FFFFFF;
-}
-
-.center-close {
-  padding: 9px 16px;
-  border-radius: 999px;
-}
-
-.center-notifications-list {
-  min-height: 120px;
-}
-
-.center-notification-row {
-  padding: 12px 14px;
-  border-radius: 20px;
-  background-color: @papapad_button_light;
-}
-
-.theme-dark .center-notification-row {
-  background-color: @papapad_button_dark;
-}
-
-.center-notification-summary {
-  font-size: 13px;
-  font-weight: bold;
-  color: @papapad_text_light;
-}
-
-.theme-dark .center-notification-summary {
-  color: @papapad_text_dark;
-}
-
-.center-notification-meta,
-.center-notification-body {
+.notif-card-body,
+.notif-card-meta {
   font-size: 12px;
-  color: @papapad_text_secondary_light;
+  color: @papapad_f2_sub_light;
 }
 
-.theme-dark .center-notification-meta,
-.theme-dark .center-notification-body {
-  color: @papapad_text_secondary_dark;
+.theme-dark .notif-card-body,
+.theme-dark .notif-card-meta {
+  color: @papapad_f2_sub_dark;
 }
 
-.center-notification-close {
-  padding: 3px 8px;
+.notif-card-close {
+  padding: 2px;
+  min-width: 22px;
+  min-height: 22px;
+}
+
+/* Dock 通知铃铛未读小圆点 */
+.dock-notif-dot {
+  min-width: 7px;
+  min-height: 7px;
+  margin-top: 2px;
+  margin-right: 2px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+}
+
+/* ── 系统托盘折叠小弹窗（Fluent 2 Acrylic 紧凑图标网格） ──────────── */
+.tray-overflow-popover > contents {
+  padding: 6px;
   border-radius: 8px;
-  border: 1px solid transparent;
-  background-color: transparent;
-  background-image: none;
-  box-shadow: none;
-  color: @papapad_text_secondary_light;
+  background-color: @papapad_f2_acrylic_light;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .tray-overflow-popover > contents {
+  background-color: @papapad_f2_acrylic_dark;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: @papapad_f2_text_dark;
+}
+
+.tray-overflow-item {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  border-radius: 4px;
+}
+
+.tray-overflow-item:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.theme-dark .tray-overflow-item:hover {
+  background-color: rgba(255, 255, 255, 0.10);
 }
 
 .rotation-fade-window {
@@ -1120,7 +1100,6 @@ window.desktop-window {
 }
 
 .material-glass.theme-light .power-menu-panel,
-.material-glass.theme-light .island-card-panel,
 .material-glass.theme-light .papapad-context-menu > contents {
   background-color: rgba(255, 255, 255, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.78);
@@ -1128,7 +1107,6 @@ window.desktop-window {
 }
 
 .material-glass.theme-dark .power-menu-panel,
-.material-glass.theme-dark .island-card-panel,
 .material-glass.theme-dark .papapad-context-menu > contents {
   background-color: rgba(20, 23, 32, 0.50);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -1136,7 +1114,6 @@ window.desktop-window {
 }
 
 .material-mica.theme-light .power-menu-panel,
-.material-mica.theme-light .island-card-panel,
 .material-mica.theme-light .papapad-context-menu > contents {
   background-image: linear-gradient(155deg, rgba(250, 249, 246, 0.94), @papapad_accent_tint);
   border: 1px solid rgba(15, 23, 42, 0.08);
@@ -1144,7 +1121,6 @@ window.desktop-window {
 }
 
 .material-mica.theme-dark .power-menu-panel,
-.material-mica.theme-dark .island-card-panel,
 .material-mica.theme-dark .papapad-context-menu > contents {
   background-image: linear-gradient(155deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -1197,69 +1173,6 @@ window.desktop-window {
 .theme-dark .power-menu-button:active {
   background-color: @papapad_accent;
   color: #FFFFFF;
-}
-
-/* ── 灵动岛展开媒体卡片 ─────────────────────────────────────────────── */
-.island-card-window,
-.island-card-root {
-  background-color: transparent;
-}
-
-.island-card-backdrop {
-  background-color: rgba(0, 0, 0, 0.22);
-}
-
-.island-card-panel {
-  min-width: 420px;
-  padding: 16px 18px;
-  border-radius: 20px;
-  background-color: @papapad_surface_strong_light;
-  border: 1px solid @papapad_border_light;
-  box-shadow: 0 14px 40px @papapad_shadow_light;
-  color: @papapad_text_light;
-}
-
-.theme-dark .island-card-panel {
-  background-color: @papapad_surface_strong_dark;
-  border-color: @papapad_border_dark;
-  color: @papapad_text_dark;
-}
-
-.island-card-cover {
-  min-width: 48px;
-  min-height: 48px;
-  border-radius: 14px;
-  background-color: @papapad_accent;
-  color: #ffffff;
-  font-size: 24px;
-}
-
-.island-card-title {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.island-card-artist {
-  font-size: 13px;
-  opacity: 0.7;
-}
-
-.island-card-control {
-  min-width: 52px;
-  min-height: 48px;
-  padding: 0;
-  border-radius: 14px;
-  border: none;
-  background-color: @papapad_button_light;
-  background-image: none;
-  box-shadow: none;
-  color: @papapad_text_light;
-  font-size: 20px;
-}
-
-.theme-dark .island-card-control {
-  background-color: @papapad_button_dark;
-  color: @papapad_text_dark;
 }
 
 /* ── 关机/重启过渡画面（应用内 Overlay，niri 退出前先显示） ─────────── */
@@ -1535,8 +1448,8 @@ window.settings-window.theme-dark {
 @define-color papapad_f2_base_dark #202020;
 @define-color papapad_f2_card_light #FFFFFF;
 @define-color papapad_f2_card_dark #2C2C2C;
-@define-color papapad_f2_acrylic_light rgba(249, 249, 249, 0.90);
-@define-color papapad_f2_acrylic_dark rgba(44, 44, 44, 0.88);
+@define-color papapad_f2_acrylic_light rgba(249, 249, 249, 0.78);
+@define-color papapad_f2_acrylic_dark rgba(40, 40, 44, 0.74);
 @define-color papapad_f2_border_light rgba(0, 0, 0, 0.08);
 @define-color papapad_f2_border_dark rgba(255, 255, 255, 0.09);
 @define-color papapad_f2_divider_light rgba(0, 0, 0, 0.06);

@@ -31,7 +31,7 @@ fn active() -> &'static Mutex<HashMap<u32, u64>> {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".to_string()]
+        vec!["body".to_string(), "actions".to_string()]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -46,7 +46,13 @@ impl Notifications {
         hints: HashMap<String, OwnedVariant>,
         expire_timeout: i32,
     ) -> u32 {
-        let _ = (actions, hints);
+        let desktop_entry = hints.get("desktop-entry").and_then(|v| match &**v {
+            zbus::Variant::Str(s) if !s.as_str().trim().is_empty() => Some(s.as_str().to_string()),
+            _ => None,
+        });
+        let has_default_action = actions
+            .chunks(2)
+            .any(|pair| pair.first().map(String::as_str) == Some("default"));
         // freedesktop 规范：replaces_id 必须指向仍活跃的通知，否则分配新 id。
         let id = if replaces_id != 0 && active().lock().unwrap().contains_key(&replaces_id) {
             replaces_id
@@ -63,6 +69,8 @@ impl Notifications {
             summary,
             body,
             time: chrono::Local::now().format("%H:%M").to_string(),
+            desktop_entry,
+            has_default_action,
         };
         let _ = self.events.try_send(AppEvent::NotificationPosted(entry));
         // expire_timeout: >0 表示毫秒后自动关闭（reason 1=expired）；0/-1 暂不自动关闭。
@@ -116,6 +124,32 @@ impl Notifications {
         id: u32,
         reason: u32,
     ) -> zbus::Result<()>;
+
+    /// org.freedesktop.Notifications.ActionInvoked(u32 id, string action_key)
+    #[zbus(signal)]
+    async fn action_invoked(
+        context: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        action_key: &str,
+    ) -> zbus::Result<()>;
+}
+
+/// UI 侧（点击通知）触发默认动作：`ActionInvoked(id, "default")`。
+pub async fn invoke_default_action(id: u32) {
+    let Some(connection) = CONNECTION.get() else {
+        return;
+    };
+    let Ok(interface) = connection
+        .object_server()
+        .interface::<_, Notifications>("/org/freedesktop/Notifications")
+        .await
+    else {
+        return;
+    };
+    let emitter = interface.signal_emitter();
+    if let Err(error) = Notifications::action_invoked(&emitter, id, "default").await {
+        warn!(%error, id, "发送 ActionInvoked 信号失败");
+    }
 }
 
 /// UI 侧（× 按钮）关闭：reason 2 = dismissed by user；清掉活跃表并发信号。

@@ -14,8 +14,6 @@ css_hot_reload = true
 [topbar]
 desktop_height = 30
 tablet_height = 34
-dynamic_island = true
-island_idle_hidden = false
 show_battery_percentage = true
 # 按 StatusNotifierItem 的 Id 隐藏托盘图标（默认隐藏网络与蓝牙的重复入口）
 tray_hidden_ids = ["nm-applet", "blueman"]

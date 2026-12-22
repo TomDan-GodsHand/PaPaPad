@@ -1,5 +1,5 @@
 diff --git a/src/cursor.rs b/src/cursor.rs
-index a856de9..cb16f26 100644
+index a856de9..21538d5 100644
 --- a/src/cursor.rs
 +++ b/src/cursor.rs
 @@ -25,6 +25,7 @@ pub struct CursorManager {
@@ -45,8 +45,8 @@ index a856de9..cb16f26 100644
 +    fn build_tablet_dot_cursor(scale: i32) -> XCursor {
 +        let dim = 16 * scale;
 +        let center = (dim as f32) / 2.0 - 0.5;
-+        let outer_r = 4.2 * scale as f32;
-+        let inner_r = 2.8 * scale as f32;
++        let outer_r = 2.4 * scale as f32;
++        let inner_r = 1.5 * scale as f32;
 +        let mut pixels = vec![0u8; (dim * dim * 4) as usize];
 +
 +        for y in 0..dim {
@@ -55,7 +55,7 @@ index a856de9..cb16f26 100644
 +                let dy = y as f32 - center;
 +                let d = (dx * dx + dy * dy).sqrt();
 +
-+                let outer_a = (outer_r + 0.5 - d).clamp(0.0, 1.0) * 0.58;
++                let outer_a = (outer_r + 0.5 - d).clamp(0.0, 1.0) * 0.68;
 +                let inner_a = (inner_r + 0.5 - d).clamp(0.0, 1.0) * 0.96;
 +
 +                // Source-over: bright white core over dark outer ring, premultiplied RGBA.

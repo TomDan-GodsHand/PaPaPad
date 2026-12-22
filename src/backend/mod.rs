@@ -179,9 +179,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     }
                 }
                 Some(command @ (AppCommand::FocusWindow { .. }
-                    | AppCommand::ToggleOverview
-                    | AppCommand::MinimizeWindow { .. }
-                    | AppCommand::RestoreWindow { .. })) => {
+                    | AppCommand::ToggleOverview)) => {
                     if let Some(niri_command) = niri_state::to_niri_command(&command) {
                         if let Err(error) = niri_tx.send(niri_command).await {
                             send_failure(&events, "niri", &error).await;

@@ -131,8 +131,6 @@ pub enum AppCommand {
     MprisControl(MprisAction),
     FocusWindow { id: u64 },
     ToggleOverview,
-    MinimizeWindow { id: u64 },
-    RestoreWindow { id: u64 },
     LaunchApp { desktop_id: String },
     TogglePinApp { desktop_id: String },
     SetStartMenuLayout(StartMenuLayout),

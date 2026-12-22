@@ -1005,11 +1005,12 @@ impl TopBarUi {
             if let Some(icon_str) = icon {
                 let path = std::path::Path::new(icon_str);
                 let img = if path.is_file() {
-                    gtk::Image::from_file(path)
+                    build_scaled_file_icon(path, 14)
                 } else {
-                    gtk::Image::from_icon_name(icon_str)
+                    let img = gtk::Image::from_icon_name(icon_str);
+                    img.set_pixel_size(14);
+                    img
                 };
-                img.set_pixel_size(16);
                 btn.set_child(Some(&img));
             } else {
                 btn.set_child(Some(&build_mini_start_icon()));
@@ -1464,6 +1465,16 @@ fn show_tray_popover(anchor: &gtk::Button, items: &[TrayItem], commands: Sender<
     popover.popup();
 }
 
+fn build_scaled_file_icon(path: &std::path::Path, size: i32) -> gtk::Image {
+    let image = match gtk::gdk::Texture::from_filename(path) {
+        Ok(texture) => gtk::Image::from_paintable(Some(&texture)),
+        Err(_) => gtk::Image::from_file(path),
+    };
+    image.set_pixel_size(size);
+    image.set_size_request(size, size);
+    image
+}
+
 fn build_tray_icon(item: &TrayItem, size: i32) -> gtk::Widget {
     if let Some((width, height, ref rgba)) = item.icon_pixmap {
         if width > 0 && height > 0 {
@@ -1485,9 +1496,7 @@ fn build_tray_icon(item: &TrayItem, size: i32) -> gtk::Widget {
     if !item.icon_name.is_empty() {
         let icon_path = std::path::Path::new(&item.icon_name);
         if icon_path.is_file() {
-            let image = gtk::Image::from_file(icon_path);
-            image.set_pixel_size(size);
-            return image.upcast();
+            return build_scaled_file_icon(icon_path, size).upcast();
         }
         if !item.icon_theme_path.is_empty() {
             if let Some(display) = gtk::gdk::Display::default() {
@@ -1559,14 +1568,14 @@ fn resolve_notification_icon(app_name: &str, app_icon: &str, apps: &[AppEntry]) 
     None
 }
 
-/// 16×16 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
+/// 14×14 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
 fn build_mini_start_icon() -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
-    area.set_content_width(16);
-    area.set_content_height(16);
+    area.set_content_width(14);
+    area.set_content_height(14);
     area.set_draw_func(|area, cr, width, height| {
         let color = area.color();
-        let scale = (width.min(height) as f64) / 24.0;
+        let scale = (width.min(height) as f64) / 26.0;
         let _ = cr.save();
         cr.translate(
             (width as f64 - 24.0 * scale) / 2.0,

@@ -2,11 +2,9 @@
 //! 内容只有：开始按钮 + 手动固定的快捷方式 + 当前开启的软件。
 //! 开启的软件只显示图标，同一 app_id 的多个窗口折叠为一个图标并用数字角标表示数量。
 //!
-//! 图标点击语义（保留最小化能力）：
-//! - 该应用只有 1 个窗口且已聚焦 → 最小化到 `papapad-minimized`
-//! - 该应用有多个窗口 → 依次切换；遇到最小化的窗口则恢复它
-//! - 没有聚焦窗口 → 聚焦该应用的一个普通窗口；若全部已最小化 → 恢复第一个
-//! 最小化后的应用仍显示图标（带数量），再次点击可恢复。
+//! 图标点击语义（直接跳转窗口，无最小化）：
+//! - 该应用有多个窗口且当前已聚焦 → 依次切换到下一个窗口
+//! - 其他情况 → 直接聚焦/跳转到该应用的窗口
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -242,7 +240,7 @@ impl DockUi {
                 self.commands.clone(),
                 Some(desktop_id.clone()),
                 true,
-                None,
+                false,
             );
             self.pinned_box.append(&button);
         }
@@ -255,14 +253,12 @@ impl DockUi {
             .find(|workspace| workspace.is_focused)
             .map(|workspace| workspace.id);
 
-        // 只把当前工作区的普通窗口纳入；最小化的窗口（无论原工作区）仍保留在 Dock 里。
+        // 只把当前工作区的普通窗口纳入（或全部工作区）。
         let mut groups: Vec<(String, Vec<&NiriWindow>)> = Vec::new();
         for window in &state.niri.windows {
-            if !window.is_minimized {
-                let in_scope = self.all_workspaces || window.workspace_id == focused_workspace_id;
-                if !in_scope {
-                    continue;
-                }
+            let in_scope = self.all_workspaces || window.workspace_id == focused_workspace_id;
+            if !in_scope {
+                continue;
             }
             let key = if window.app_id.is_empty() {
                 format!("#{}", window.id)
@@ -302,14 +298,11 @@ impl DockUi {
         if windows.iter().any(|window| window.is_focused) {
             button.add_css_class("dock-app-focused");
         }
-        if windows.iter().all(|window| window.is_minimized) {
-            button.add_css_class("dock-app-minimized");
-        }
         let count = windows.len();
         button.set_tooltip_text(Some(&if count > 1 {
-            format!("{label} ×{count}（点击依次切换）")
+            format!("{label} ×{count}（点击切换窗口）")
         } else {
-            format!("{label}（点击聚焦 / 再点最小化）")
+            format!("{label}（点击跳转窗口）")
         }));
 
         let icon = icon_widget(app.and_then(|app| app.icon.as_deref()), &label);
@@ -328,27 +321,17 @@ impl DockUi {
 
         let info = windows
             .iter()
-            .map(|window| (window.id, window.is_focused, window.is_minimized))
+            .map(|window| (window.id, window.is_focused))
             .collect::<Vec<_>>();
         let commands = self.commands.clone();
         button.connect_clicked(move |_| {
-            let focused = info.iter().position(|(_, is_focused, _)| *is_focused);
-            let command = if let Some(index) = focused {
-                if info.len() == 1 {
-                    Some(AppCommand::MinimizeWindow { id: info[0].0 })
-                } else {
-                    let next = info[(index + 1) % info.len()];
-                    if next.2 {
-                        Some(AppCommand::RestoreWindow { id: next.0 })
-                    } else {
-                        Some(AppCommand::FocusWindow { id: next.0 })
-                    }
-                }
-            } else if let Some((id, _, false)) = info.iter().find(|(_, _, minimized)| !*minimized) {
-                Some(AppCommand::FocusWindow { id: *id })
+            let focused = info.iter().position(|(_, is_focused)| *is_focused);
+            let command = if let Some(index) = focused.filter(|_| info.len() > 1) {
+                let next = info[(index + 1) % info.len()];
+                Some(AppCommand::FocusWindow { id: next.0 })
             } else {
                 info.first()
-                    .map(|(id, _, _)| AppCommand::RestoreWindow { id: *id })
+                    .map(|(id, _)| AppCommand::FocusWindow { id: *id })
             };
             if let Some(command) = command {
                 if let Err(error) = commands.try_send(command) {
@@ -360,17 +343,12 @@ impl DockUi {
         let is_pinned = matched_desktop_id
             .as_deref()
             .is_some_and(|id| self.pinned.borrow().iter().any(|p| p == id));
-        let toggle_win_cmd = if windows.iter().all(|w| w.is_minimized) {
-            Some(AppCommand::RestoreWindow { id: first.id })
-        } else {
-            Some(AppCommand::MinimizeWindow { id: first.id })
-        };
         attach_dock_context_menu(
             &button,
             self.commands.clone(),
             matched_desktop_id,
             is_pinned,
-            toggle_win_cmd,
+            true,
         );
         button
     }
@@ -381,16 +359,15 @@ fn attach_dock_context_menu(
     commands: Sender<AppCommand>,
     desktop_id: Option<String>,
     is_pinned: bool,
-    window_action: Option<AppCommand>,
+    has_windows: bool,
 ) {
     let rc = gtk::GestureClick::new();
     rc.set_button(3);
     let btn_rc = button.clone();
     let cmds_rc = commands.clone();
     let id_rc = desktop_id.clone();
-    let win_rc = window_action.clone();
     rc.connect_pressed(move |_, _, _, _| {
-        show_dock_context_menu(&btn_rc, cmds_rc.clone(), id_rc.clone(), is_pinned, win_rc.clone());
+        show_dock_context_menu(&btn_rc, cmds_rc.clone(), id_rc.clone(), is_pinned, has_windows);
     });
     button.add_controller(rc);
 
@@ -402,7 +379,7 @@ fn attach_dock_context_menu(
             commands.clone(),
             desktop_id.clone(),
             is_pinned,
-            window_action.clone(),
+            has_windows,
         );
     });
     button.add_controller(lp);
@@ -413,7 +390,7 @@ fn show_dock_context_menu(
     commands: Sender<AppCommand>,
     desktop_id: Option<String>,
     is_pinned: bool,
-    window_action: Option<AppCommand>,
+    has_windows: bool,
 ) {
     let popover = gtk::Popover::new();
     popover.add_css_class("papapad-context-menu");
@@ -428,7 +405,7 @@ fn show_dock_context_menu(
     list.set_margin_end(4);
 
     if let Some(id) = desktop_id.clone() {
-        let open_label = if window_action.is_some() {
+        let open_label = if has_windows {
             "打开新窗口"
         } else {
             "打开应用"
@@ -463,20 +440,9 @@ fn show_dock_context_menu(
         list.append(&pin_btn);
     }
 
-    if let Some(cmd) = window_action {
-        let label = match cmd {
-            AppCommand::RestoreWindow { .. } => "恢复窗口",
-            _ => "最小化窗口",
-        };
-        let win_btn = gtk::Button::with_label(label);
-        win_btn.add_css_class("context-menu-item");
-        let cmds = commands;
-        let pop = popover.clone();
-        win_btn.connect_clicked(move |_| {
-            let _ = cmds.try_send(cmd.clone());
-            pop.popdown();
-        });
-        list.append(&win_btn);
+    if list.first_child().is_none() {
+        popover.unparent();
+        return;
     }
 
     popover.set_child(Some(&list));

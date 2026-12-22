@@ -175,7 +175,6 @@ pub struct NiriWindow {
     pub app_id: String,
     pub workspace_id: Option<u64>,
     pub is_focused: bool,
-    pub is_minimized: bool,
     pub pos_in_layout: Option<(usize, usize)>,
 }
 

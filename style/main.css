@@ -375,10 +375,6 @@ window.papapad-surface {
   background-color: @papapad_button_dark;
 }
 
-.dock-app-minimized {
-  opacity: 0.6;
-}
-
 .dock-app-count {
   min-width: 14px;
   padding: 0 3px;

@@ -1,5 +1,5 @@
 //! NiriAdapter：把 niri 的 workspace / window / layout 事件镜像成 NiriState，
-//! 并提供 Dock 所需的窗口聚焦、Overview 与“暂存工作区”最小化/恢复。
+//! 并提供 Dock 所需的窗口聚焦与 Overview。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use niri_ipc::socket::Socket;
-use niri_ipc::{Action, Event, Request, WorkspaceReferenceArg};
+use niri_ipc::{Action, Event, Request};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -15,18 +15,13 @@ use crate::backend::niri;
 use crate::core::state::{NiriState, NiriWindow, NiriWorkspace};
 use crate::protocol::{AppCommand, AppEvent};
 
-const MINIMIZED_WORKSPACE: &str = "papapad-minimized";
-
 pub enum NiriCommand {
     FocusWindow { id: u64 },
     ToggleOverview,
-    MinimizeWindow { id: u64 },
-    RestoreWindow { id: u64 },
 }
 
 pub fn spawn(events: Sender<AppEvent>, mut commands: mpsc::Receiver<NiriCommand>) {
     let latest = Arc::new(Mutex::new(NiriState::default()));
-    let orig_workspaces = Arc::new(Mutex::new(HashMap::<u64, u64>::new()));
 
     let latest_for_stream = Arc::clone(&latest);
     let events_for_stream = events.clone();
@@ -41,7 +36,7 @@ pub fn spawn(events: Sender<AppEvent>, mut commands: mpsc::Receiver<NiriCommand>
 
     tokio::spawn(async move {
         while let Some(command) = commands.recv().await {
-            handle_command(command, &latest, &orig_workspaces, &events).await;
+            handle_command(command, &events).await;
         }
     });
 }
@@ -148,11 +143,6 @@ impl Mirror {
                     .clone()
                     .filter(|title| !title.trim().is_empty())
                     .unwrap_or(fallback);
-                let is_minimized = window
-                    .workspace_id
-                    .and_then(|id| self.workspaces.get(&id))
-                    .and_then(|workspace| workspace.name.as_deref())
-                    == Some(MINIMIZED_WORKSPACE);
                 let layout = self.layouts.get(&window.id).unwrap_or(&window.layout);
                 NiriWindow {
                     id: window.id,
@@ -160,7 +150,6 @@ impl Mirror {
                     app_id: window.app_id.clone().unwrap_or_default(),
                     workspace_id: window.workspace_id,
                     is_focused: window.is_focused,
-                    is_minimized,
                     pos_in_layout: layout.pos_in_scrolling_layout,
                 }
             })
@@ -213,12 +202,7 @@ fn run_event_stream(
     }
 }
 
-async fn handle_command(
-    command: NiriCommand,
-    latest: &Arc<Mutex<NiriState>>,
-    orig_workspaces: &Arc<Mutex<HashMap<u64, u64>>>,
-    events: &Sender<AppEvent>,
-) {
+async fn handle_command(command: NiriCommand, events: &Sender<AppEvent>) {
     match command {
         NiriCommand::FocusWindow { id } => {
             if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
@@ -228,57 +212,6 @@ async fn handle_command(
         NiriCommand::ToggleOverview => {
             if let Err(error) = niri::perform_action(Action::ToggleOverview {}).await {
                 failed(events, "ToggleOverview", error).await;
-            }
-        }
-        NiriCommand::MinimizeWindow { id } => {
-            let window = latest
-                .lock()
-                .ok()
-                .and_then(|state| state.windows.iter().find(|w| w.id == id).cloned());
-            let Some(window) = window else {
-                failed(events, "MinimizeWindow", "找不到要最小化的窗口".into()).await;
-                return;
-            };
-            if window.is_minimized {
-                return;
-            }
-            let Some(workspace_id) = window.workspace_id else {
-                failed(events, "MinimizeWindow", "窗口没有所在工作区".into()).await;
-                return;
-            };
-            if let Ok(mut original) = orig_workspaces.lock() {
-                original.insert(id, workspace_id);
-            }
-            let action = Action::MoveWindowToWorkspace {
-                window_id: Some(id),
-                reference: WorkspaceReferenceArg::Name(MINIMIZED_WORKSPACE.into()),
-                focus: false,
-            };
-            if let Err(error) = niri::perform_action(action).await {
-                failed(events, "MinimizeWindow", error).await;
-            }
-        }
-        NiriCommand::RestoreWindow { id } => {
-            let original = orig_workspaces
-                .lock()
-                .ok()
-                .and_then(|mut map| map.remove(&id));
-            let Some(original_workspace) = original else {
-                failed(
-                    events,
-                    "RestoreWindow",
-                    "没有找到该窗口的最小化前工作区（可能重启过 niri）".into(),
-                )
-                .await;
-                return;
-            };
-            let action = Action::MoveWindowToWorkspace {
-                window_id: Some(id),
-                reference: WorkspaceReferenceArg::Id(original_workspace),
-                focus: true,
-            };
-            if let Err(error) = niri::perform_action(action).await {
-                failed(events, "RestoreWindow", error).await;
             }
         }
     }
@@ -294,8 +227,6 @@ pub fn to_niri_command(command: &AppCommand) -> Option<NiriCommand> {
     match command {
         AppCommand::FocusWindow { id } => Some(NiriCommand::FocusWindow { id: *id }),
         AppCommand::ToggleOverview => Some(NiriCommand::ToggleOverview),
-        AppCommand::MinimizeWindow { id } => Some(NiriCommand::MinimizeWindow { id: *id }),
-        AppCommand::RestoreWindow { id } => Some(NiriCommand::RestoreWindow { id: *id }),
         _ => None,
     }
 }

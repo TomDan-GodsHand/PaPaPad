@@ -87,11 +87,6 @@ window.papapad-surface {
   padding: 0;
 }
 
-.control-trigger,
-.clock-trigger {
-  padding: 0 2px;
-}
-
 .status-item {
   font-size: 12px;
   font-weight: bold;

@@ -239,31 +239,20 @@ pub fn present(
 
     let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     right_box.add_css_class("status-cluster");
+    right_box.set_valign(gtk::Align::Center);
     right_box.append(&wifi_icon);
     right_box.append(&bluetooth_icon);
     right_box.append(&battery_area);
 
-    let control_button = gtk::Button::new();
-    control_button.add_css_class("topbar-button");
-    control_button.add_css_class("control-trigger");
-    control_button.set_child(Some(&right_box));
-    control_button.set_valign(gtk::Align::Center);
-    control_button.set_tooltip_text(Some("触屏从顶部右侧下滑；鼠标点击状态簇打开控制中心"));
-
     let clock_format = Rc::new(RefCell::new(config.topbar.clock_format.clone()));
     let clock_label = gtk::Label::new(Some(&clock_text(&clock_format.borrow())));
     clock_label.add_css_class("clock-label");
-    let clock_button = gtk::Button::new();
-    clock_button.add_css_class("topbar-button");
-    clock_button.add_css_class("clock-trigger");
-    clock_button.set_child(Some(&clock_label));
-    clock_button.set_valign(gtk::Align::Center);
-    clock_button.set_tooltip_text(Some("触屏从顶部左侧下滑；鼠标点击时钟打开通知中心"));
+    clock_label.set_valign(gtk::Align::Center);
 
-    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     end_box.set_valign(gtk::Align::Center);
-    end_box.append(&control_button);
-    end_box.append(&clock_button);
+    end_box.append(&right_box);
+    end_box.append(&clock_label);
 
     // ── 顶栏骨架 ──────────────────────────────────────────────────────
     let center_box = gtk::CenterBox::new();
@@ -421,39 +410,8 @@ pub fn present(
         ui.root.add_controller(drag);
     }
 
-    // 桌面模式鼠标/触控板便利入口：轻点时钟（左）或右侧状态簇 → 对应面板。
-    // 触屏仍保持“只下拉、不点击”的 iPad/Android 形式。
-    for (button, page) in [
-        (&clock_button, CenterPage::Notifications),
-        (&control_button, CenterPage::Control),
-    ] {
-        let click = gtk::GestureClick::new();
-        click.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let weak = Rc::downgrade(&ui);
-        click.connect_released(move |gesture, _, _, _| {
-            let is_pointer = gesture
-                .device()
-                .map(|device| {
-                    matches!(
-                        device.source(),
-                        gtk::gdk::InputSource::Mouse
-                            | gtk::gdk::InputSource::Touchpad
-                            | gtk::gdk::InputSource::Pen
-                    )
-                })
-                .unwrap_or(false);
-            if !is_pointer {
-                return;
-            }
-            if let Some(ui) = weak.upgrade() {
-                ui.toggle_center(page);
-            }
-        });
-        button.add_controller(click);
-    }
-
-    // 面板入口改为纯手势：evdev 手势引擎从屏幕顶边左半/右半向下滑 → TopEdgeSwipe。
-    // 顶栏按钮不再响应点击（iPadOS/Android 的形式：顶部边缘下拉，而不是点状态栏）。
+    // 面板入口改为纯手势：evdev 手势引擎从屏幕顶边左半/右半向下滑 → TopEdgeSwipe；
+    // 桌面模式也可从顶栏向下拖拽。状态栏与时间栏不响应点击。
 
     // 时钟：每秒更新一次（只改文本；下一次刷新在整秒后）。
     {

@@ -18,6 +18,7 @@ use tracing::{info, warn};
 use crate::core::config::StartMenuLayout;
 use crate::core::state::{AppEntry, FormFactor};
 use crate::protocol::AppCommand;
+use crate::ui::dock::papapad_builtin_icon;
 
 pub struct StartMenuUi {
     window: gtk::ApplicationWindow,
@@ -272,6 +273,10 @@ impl StartMenuUi {
         self.window.add_css_class(class);
     }
 
+    pub fn queue_draw(&self) {
+        self.window.queue_draw();
+    }
+
     pub fn update_apps(self: &Rc<Self>, apps: &[AppEntry]) {
         *self.apps.borrow_mut() = apps.to_vec();
         self.rebuild();
@@ -392,8 +397,9 @@ impl StartMenuUi {
             row.set_valign(gtk::Align::Center);
             row.set_hexpand(true);
 
-            let icon =
-                app_icon_widget(app.icon.as_deref(), &app.name, 36, "start-app-fallback-sm");
+            let icon = papapad_builtin_icon(&app.desktop_id, 36).unwrap_or_else(|| {
+                app_icon_widget(app.icon.as_deref(), &app.name, 36, "start-app-fallback-sm")
+            });
             let name = gtk::Label::new(Some(&app.name));
             name.add_css_class("start-row-name");
             name.set_halign(gtk::Align::Start);
@@ -444,12 +450,11 @@ impl StartMenuUi {
 
             let icon_overlay = gtk::Overlay::new();
             icon_overlay.set_halign(gtk::Align::Center);
-            icon_overlay.set_child(Some(&app_icon_widget(
-                app.icon.as_deref(),
-                &app.name,
-                52,
-                "start-app-fallback",
-            )));
+            icon_overlay.set_child(Some(
+                &papapad_builtin_icon(&app.desktop_id, 52).unwrap_or_else(|| {
+                    app_icon_widget(app.icon.as_deref(), &app.name, 52, "start-app-fallback")
+                }),
+            ));
             if is_pinned {
                 let badge = gtk::Box::new(gtk::Orientation::Horizontal, 0);
                 badge.add_css_class("start-pin-badge");

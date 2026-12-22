@@ -822,6 +822,8 @@ impl TopBarUi {
             }
             AppEvent::AccentColorChanged(accent) => {
                 self.accent_provider.load_from_string(&build_accent_css(&accent));
+                self.dock.queue_draw();
+                self.start_menu.queue_draw();
                 info!(accent = %accent, "主题强调色已切换");
             }
             AppEvent::ShowBatteryPercentageChanged(show) => {

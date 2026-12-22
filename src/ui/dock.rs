@@ -392,6 +392,10 @@ impl DockUi {
         self.battery_area.queue_draw();
     }
 
+    pub fn queue_draw(&self) {
+        self.window.queue_draw();
+    }
+
     pub fn refresh_clock(&self, pattern: &str) {
         let now = Local::now();
         let text = if self.vertical {
@@ -579,7 +583,9 @@ impl DockUi {
             button.add_css_class("dock-app");
             button.add_css_class("dock-pinned-app");
             button.set_tooltip_text(Some(&format!("{}（固定）", app.name)));
-            button.set_child(Some(&icon_widget(app.icon.as_deref(), &app.name)));
+            let icon = papapad_builtin_icon(desktop_id, 26)
+                .unwrap_or_else(|| icon_widget(app.icon.as_deref(), &app.name));
+            button.set_child(Some(&icon));
             let commands = self.commands.clone();
             let id = desktop_id.clone();
             button.connect_clicked(move |_| {
@@ -687,7 +693,8 @@ impl DockUi {
             format!("{label}（点击跳转窗口）")
         }));
 
-        let icon = icon_widget(app.and_then(|app| app.icon.as_deref()), &label);
+        let icon = papapad_builtin_icon(&first.app_id, 26)
+            .unwrap_or_else(|| icon_widget(app.and_then(|app| app.icon.as_deref()), &label));
         if count > 1 {
             let overlay = gtk::Overlay::new();
             overlay.set_child(Some(&icon));
@@ -1046,6 +1053,135 @@ fn app_matches_window(app: &AppEntry, window: &NiriWindow, app_key: &str) -> boo
         }
     }
     false
+}
+
+pub(crate) fn papapad_builtin_icon(id: &str, size: i32) -> Option<gtk::Widget> {
+    match id {
+        "io.github.tomdan.papapad.settings" | "papapad-settings.desktop" => {
+            Some(build_settings_icon(size).upcast())
+        }
+        "io.github.tomdan.papapad.calendar" | "papapad-calendar.desktop" => {
+            Some(build_calendar_icon(size).upcast())
+        }
+        _ => None,
+    }
+}
+
+/// 方案 S1（歪扭小齿轮）手绘风格设置图标，颜色随 `.dock-papapad-icon` CSS 实时变化。
+fn build_settings_icon(size: i32) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(size);
+    area.set_content_height(size);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
+    area.add_css_class("dock-papapad-icon");
+    area.set_draw_func(|area, cr, width, height| {
+        let color = area.color();
+        let size = width.min(height) as f64;
+        if size <= 0.0 {
+            return;
+        }
+        let scale = size / 24.0;
+        let ox = (width as f64 - size) * 0.5;
+        let oy = (height as f64 - size) * 0.5;
+        let r = color.red() as f64;
+        let g = color.green() as f64;
+        let b = color.blue() as f64;
+        let a = color.alpha() as f64;
+
+        let _ = cr.save();
+        cr.translate(ox, oy);
+        cr.scale(scale, scale);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+
+        cr.set_source_rgba(r, g, b, a);
+        cr.set_line_width(2.2);
+        let pts: &[(f64, f64)] = &[
+            (10.2, 3.2), (13.8, 2.8), (14.4, 5.6), (17.0, 6.8),
+            (19.4, 5.2), (21.0, 8.4), (18.6, 10.6), (19.0, 13.4),
+            (21.4, 15.2), (19.4, 18.4), (16.8, 17.0), (14.2, 18.6),
+            (13.6, 21.4), (9.8, 21.0), (9.4, 18.2), (6.8, 16.8),
+            (4.4, 18.4), (2.8, 15.0), (5.4, 13.0), (5.0, 10.0),
+            (2.6, 8.2), (4.8, 5.0), (7.2, 6.6), (9.6, 5.2),
+        ];
+        cr.move_to(pts[0].0, pts[0].1);
+        for &(x, y) in &pts[1..] {
+            cr.line_to(x, y);
+        }
+        cr.close_path();
+        let _ = cr.stroke();
+
+        cr.set_line_width(2.4);
+        cr.new_sub_path();
+        cr.arc(11.6, 12.2, 3.0, 0.0, std::f64::consts::TAU);
+        let _ = cr.stroke();
+
+        cr.set_source_rgba(r, g, b, a * 0.65);
+        cr.new_sub_path();
+        cr.arc(12.4, 11.6, 0.9, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        let _ = cr.restore();
+    });
+    area
+}
+
+/// 方案 C4（涂鸦点阵历）手绘风格日历图标，颜色随 `.dock-papapad-icon` CSS 实时变化。
+fn build_calendar_icon(size: i32) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(size);
+    area.set_content_height(size);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
+    area.add_css_class("dock-papapad-icon");
+    area.set_draw_func(|area, cr, width, height| {
+        let color = area.color();
+        let size = width.min(height) as f64;
+        if size <= 0.0 {
+            return;
+        }
+        let scale = size / 24.0;
+        let ox = (width as f64 - size) * 0.5;
+        let oy = (height as f64 - size) * 0.5;
+        let r = color.red() as f64;
+        let g = color.green() as f64;
+        let b = color.blue() as f64;
+        let a = color.alpha() as f64;
+
+        let _ = cr.save();
+        cr.translate(ox, oy);
+        cr.scale(scale, scale);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+
+        cr.set_source_rgba(r, g, b, a);
+        cr.set_line_width(2.5);
+        cr.move_to(3.8, 6.4);
+        cr.line_to(20.2, 4.6);
+        cr.line_to(19.0, 20.0);
+        cr.line_to(3.4, 19.2);
+        cr.close_path();
+        let _ = cr.stroke();
+
+        cr.set_line_width(2.6);
+        cr.move_to(3.8, 9.8);
+        cr.line_to(19.8, 8.2);
+        let _ = cr.stroke();
+
+        cr.set_source_rgba(r, g, b, a * 0.58);
+        for &(cx, cy) in &[(7.8, 13.2), (12.2, 12.8), (16.0, 12.2), (8.2, 16.6)] {
+            cr.new_sub_path();
+            cr.arc(cx, cy, 1.2, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
+        }
+
+        cr.set_source_rgba(r, g, b, a);
+        cr.new_sub_path();
+        cr.arc(13.2, 16.0, 2.1, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        let _ = cr.restore();
+    });
+    area
 }
 
 fn icon_widget(icon: Option<&str>, fallback_text: &str) -> gtk::Widget {

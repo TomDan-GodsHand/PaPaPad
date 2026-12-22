@@ -408,12 +408,14 @@ window.papapad-surface {
 }
 
 .dock-start,
-.dock-overview {
+.dock-overview,
+.dock-papapad-icon {
   color: @papapad_accent_light;
 }
 
 .theme-dark .dock-start,
-.theme-dark .dock-overview {
+.theme-dark .dock-overview,
+.theme-dark .dock-papapad-icon {
   color: @papapad_accent_dark;
 }
 

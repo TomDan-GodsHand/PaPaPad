@@ -1,0 +1,207 @@
+diff --git a/src/cursor.rs b/src/cursor.rs
+index a856de9..cb16f26 100644
+--- a/src/cursor.rs
++++ b/src/cursor.rs
+@@ -25,6 +25,7 @@ pub struct CursorManager {
+     size: u8,
+     current_cursor: CursorImageStatus,
+     named_cursor_cache: RefCell<XCursorCache>,
++    tablet_dot_cache: RefCell<HashMap<i32, Rc<XCursor>>>,
+ }
+ 
+ impl CursorManager {
+@@ -38,6 +39,7 @@ impl CursorManager {
+             size,
+             current_cursor: CursorImageStatus::default_named(),
+             named_cursor_cache: Default::default(),
++            tablet_dot_cache: Default::default(),
+         }
+     }
+ 
+@@ -47,6 +49,7 @@ impl CursorManager {
+         self.theme = CursorTheme::load(theme);
+         self.size = size;
+         self.named_cursor_cache.get_mut().clear();
++        self.tablet_dot_cache.get_mut().clear();
+     }
+ 
+     /// Checks if the cursor WlSurface is alive, and if not, cleans it up.
+@@ -192,6 +195,62 @@ impl CursorManager {
+         env::set_var("XCURSOR_SIZE", size.to_string());
+     }
+ 
++    /// Get a Surface-style dot cursor for tablet/stylus hover when the client has not set one.
++    pub fn get_tablet_dot_cursor(&self, scale: i32) -> RenderCursor {
++        let scale = scale.max(1);
++        let cursor = self
++            .tablet_dot_cache
++            .borrow_mut()
++            .entry(scale)
++            .or_insert_with(|| Rc::new(Self::build_tablet_dot_cursor(scale)))
++            .clone();
++        RenderCursor::TabletDot { scale, cursor }
++    }
++
++    fn build_tablet_dot_cursor(scale: i32) -> XCursor {
++        let dim = 16 * scale;
++        let center = (dim as f32) / 2.0 - 0.5;
++        let outer_r = 4.2 * scale as f32;
++        let inner_r = 2.8 * scale as f32;
++        let mut pixels = vec![0u8; (dim * dim * 4) as usize];
++
++        for y in 0..dim {
++            for x in 0..dim {
++                let dx = x as f32 - center;
++                let dy = y as f32 - center;
++                let d = (dx * dx + dy * dy).sqrt();
++
++                let outer_a = (outer_r + 0.5 - d).clamp(0.0, 1.0) * 0.58;
++                let inner_a = (inner_r + 0.5 - d).clamp(0.0, 1.0) * 0.96;
++
++                // Source-over: bright white core over dark outer ring, premultiplied RGBA.
++                let out_a = inner_a + outer_a * (1.0 - inner_a);
++                let out_rgb = inner_a * 1.0; // dark ring rgb is 0.0
++                let idx = ((y * dim + x) * 4) as usize;
++                let c = (out_rgb.clamp(0.0, 1.0) * 255.0).round() as u8;
++                let a = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
++                pixels[idx] = c;
++                pixels[idx + 1] = c;
++                pixels[idx + 2] = c;
++                pixels[idx + 3] = a;
++            }
++        }
++
++        XCursor {
++            images: vec![Image {
++                size: dim as u32,
++                width: dim as u32,
++                height: dim as u32,
++                xhot: (dim / 2) as u32,
++                yhot: (dim / 2) as u32,
++                delay: 0,
++                pixels_rgba: pixels,
++                pixels_argb: vec![],
++            }],
++            animation_duration: 0,
++        }
++    }
++
+     fn fallback_cursor() -> XCursor {
+         let images = vec![Image {
+             size: 32,
+@@ -223,6 +282,10 @@ pub enum RenderCursor {
+         scale: i32,
+         cursor: Rc<XCursor>,
+     },
++    TabletDot {
++        scale: i32,
++        cursor: Rc<XCursor>,
++    },
+ }
+ 
+ type TextureCache = HashMap<(CursorIcon, i32), Vec<MemoryRenderBuffer>>;
+@@ -230,11 +293,31 @@ type TextureCache = HashMap<(CursorIcon, i32), Vec<MemoryRenderBuffer>>;
+ #[derive(Default)]
+ pub struct CursorTextureCache {
+     cache: RefCell<TextureCache>,
++    tablet_dot: RefCell<HashMap<i32, MemoryRenderBuffer>>,
+ }
+ 
+ impl CursorTextureCache {
+     pub fn clear(&mut self) {
+         self.cache.get_mut().clear();
++        self.tablet_dot.get_mut().clear();
++    }
++
++    pub fn get_tablet_dot(&self, scale: i32, cursor: &XCursor) -> MemoryRenderBuffer {
++        self.tablet_dot
++            .borrow_mut()
++            .entry(scale)
++            .or_insert_with(|| {
++                let frame = &cursor.frames()[0];
++                MemoryRenderBuffer::from_slice(
++                    &frame.pixels_rgba,
++                    Fourcc::Argb8888,
++                    (frame.width as i32, frame.height as i32),
++                    scale,
++                    Transform::Normal,
++                    None,
++                )
++            })
++            .clone()
+     }
+ 
+     pub fn get(
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index f1ad493..0dfd435 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -3715,7 +3715,7 @@ impl State {
+                         self.move_cursor(pos);
+                     }
+ 
+-                    self.niri.pointer_visibility = PointerVisibility::Visible;
++                    self.niri.pointer_visibility = PointerVisibility::Hidden;
+                     self.niri.tablet_cursor_location = None;
+                 }
+             }
+diff --git a/src/niri.rs b/src/niri.rs
+index ec40e01..3035294 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -3701,7 +3701,14 @@ impl Niri {
+ 
+         // Get the render cursor to draw.
+         let cursor_scale = output_scale.integer_scale();
+-        let render_cursor = self.cursor_manager.get_render_cursor(cursor_scale);
++        let render_cursor = if self.tablet_cursor_location.is_some() {
++            match self.cursor_manager.get_render_cursor(cursor_scale) {
++                RenderCursor::Named { .. } => self.cursor_manager.get_tablet_dot_cursor(cursor_scale),
++                other => other,
++            }
++        } else {
++            self.cursor_manager.get_render_cursor(cursor_scale)
++        };
+ 
+         let output_scale = Scale::from(output.current_scale().fractional_scale());
+ 
+@@ -3747,6 +3754,28 @@ impl Niri {
+                     }
+                 }
+             }
++            RenderCursor::TabletDot { scale, cursor } => {
++                let (_, frame) = cursor.frame(0);
++                let hotspot = XCursor::hotspot(frame).to_logical(scale);
++                let pointer_pos =
++                    (pointer_pos - hotspot.to_f64()).to_physical_precise_round(output_scale);
++
++                let texture = self.cursor_texture_cache.get_tablet_dot(scale, &cursor);
++                match MemoryRenderBufferRenderElement::from_buffer(
++                    renderer,
++                    pointer_pos,
++                    &texture,
++                    None,
++                    None,
++                    None,
++                    Kind::Cursor,
++                ) {
++                    Ok(elem) => push(elem.into()),
++                    Err(err) => {
++                        warn!("error creating tablet dot cursor element: {err:?}");
++                    }
++                }
++            }
+         }
+ 
+         if let Some(dnd_icon) = self.dnd_icon.as_ref() {
+@@ -4209,7 +4238,9 @@ impl Niri {
+         };
+ 
+         // The pointer goes on the top.
+-        if include_pointer && self.pointer_visibility.is_visible() {
++        if include_pointer
++            && (self.pointer_visibility.is_visible() || self.tablet_cursor_location.is_some())
++        {
+             self.render_pointer(ctx.renderer, output, &mut |elem| push(elem.into()));
+         }
+ 

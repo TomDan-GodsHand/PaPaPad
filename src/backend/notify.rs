@@ -46,7 +46,7 @@ impl Notifications {
         hints: HashMap<String, OwnedVariant>,
         expire_timeout: i32,
     ) -> u32 {
-        let _ = (app_icon, actions, hints);
+        let _ = (actions, hints);
         // freedesktop 规范：replaces_id 必须指向仍活跃的通知，否则分配新 id。
         let id = if replaces_id != 0 && active().lock().unwrap().contains_key(&replaces_id) {
             replaces_id
@@ -59,6 +59,7 @@ impl Notifications {
         let entry = NotificationEntry {
             id,
             app_name,
+            app_icon,
             summary,
             body,
             time: chrono::Local::now().format("%H:%M").to_string(),

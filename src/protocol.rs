@@ -2,9 +2,11 @@
 //!
 //! 完整词表见 docs/component-architecture.md §三；这里是 Phase 0 / Phase 1 使用的子集。
 
+use crate::core::config::{StartMenuLayout, SurfaceMaterial};
 use crate::core::state::{
     AppEntry, BatteryState, BluetoothState, FormFactor, ModePolicy, MprisAction, MprisTrackState,
-    NiriState, NotificationEntry, ScreenOrientation, ThemeScheme, WifiState,
+    NiriState, NotificationEntry, ScreenOrientation, ThemeScheme, TrayItem, TrayMenuEntry,
+    WifiState,
 };
 
 /// 后台发往 GTK 主线程的事件。
@@ -53,6 +55,8 @@ pub enum AppEvent {
     NiriStateChanged(NiriState),
     /// `.desktop` 扫描后的应用列表。
     AppsUpdated(Vec<AppEntry>),
+    PinnedAppsChanged(Vec<String>),
+    StartMenuLayoutChanged(StartMenuLayout),
     /// fcitx5 焦点桥转发的输入框焦点状态（Spike V2 / Phase 3 VKBD 来源）。
     TextInputFocusChanged {
         focused: bool,
@@ -65,6 +69,13 @@ pub enum AppEvent {
     DndChanged {
         enabled: bool,
     },
+    TrayItemsChanged(Vec<TrayItem>),
+    TrayMenuLoaded {
+        key: String,
+        bus_name: String,
+        menu_path: String,
+        items: Vec<TrayMenuEntry>,
+    },
     FiveFingerPinch,
     DockEdgeSwipe,
     TopEdgeDrag {
@@ -76,12 +87,17 @@ pub enum AppEvent {
         left: bool,
     },
     PowerMenuRequested,
+    ToggleStartMenu,
     ShutdownSplash {
         action: &'static str,
     },
     ThemeChanged {
         scheme: ThemeScheme,
     },
+    SurfaceMaterialChanged(SurfaceMaterial),
+    AccentColorChanged(String),
+    ShowBatteryPercentageChanged(bool),
+    TrayHiddenIdsChanged(Vec<String>),
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {
@@ -118,6 +134,8 @@ pub enum AppCommand {
     MinimizeWindow { id: u64 },
     RestoreWindow { id: u64 },
     LaunchApp { desktop_id: String },
+    TogglePinApp { desktop_id: String },
+    SetStartMenuLayout(StartMenuLayout),
     CloseNotification { id: u32 },
     ClearNotifications,
     SetDnd { enabled: bool },
@@ -132,4 +150,30 @@ pub enum AppCommand {
     Reboot,
     PowerOff,
     SetThemeScheme(ThemeScheme),
+    SetSurfaceMaterial(SurfaceMaterial),
+    SetAccentColor(String),
+    SetShowBatteryPercentage(bool),
+    SetTrayHiddenIds(Vec<String>),
+    TrayActivate {
+        bus_name: String,
+        object_path: String,
+        x: i32,
+        y: i32,
+    },
+    TrayContextMenu {
+        bus_name: String,
+        object_path: String,
+        x: i32,
+        y: i32,
+    },
+    RequestTrayMenu {
+        key: String,
+        bus_name: String,
+        menu_path: String,
+    },
+    TrayMenuClick {
+        bus_name: String,
+        menu_path: String,
+        item_id: i32,
+    },
 }

@@ -1,0 +1,523 @@
+/* PaPaPad 统一认证界面（开机登录 Greeter + 锁屏 Lock Screen 共用，编译时嵌入）。
+ * 支持两段式（信息展示幕布 ↔ 密码认证态）与亮/暗双色主题（.theme-light / .theme-dark）。
+ */
+
+@define-color papapad_accent #EB762A;
+@define-color papapad_accent_hover rgba(235, 118, 42, 0.72);
+@define-color papapad_accent_soft rgba(235, 118, 42, 0.20);
+@define-color papapad_accent_tint rgba(235, 118, 42, 0.10);
+@define-color papapad_accent_glow rgba(235, 118, 42, 0.38);
+
+@define-color auth_dark_bg #090a0e;
+@define-color auth_dark_card rgba(24, 26, 33, 0.78);
+@define-color auth_dark_border rgba(255, 255, 255, 0.14);
+@define-color auth_dark_field rgba(255, 255, 255, 0.10);
+@define-color auth_dark_field_border rgba(255, 255, 255, 0.20);
+@define-color auth_dark_text #ffffff;
+@define-color auth_dark_muted rgba(255, 255, 255, 0.68);
+@define-color auth_dark_error #ff9b9b;
+
+@define-color auth_light_bg #f5f4f2;
+@define-color auth_light_card rgba(255, 255, 255, 0.82);
+@define-color auth_light_border rgba(15, 23, 42, 0.11);
+@define-color auth_light_field rgba(255, 255, 255, 0.88);
+@define-color auth_light_field_border rgba(15, 23, 42, 0.14);
+@define-color auth_light_text #18181b;
+@define-color auth_light_muted rgba(24, 24, 27, 0.62);
+@define-color auth_light_error #dc2626;
+
+/* ── 窗口背景 ─────────────────────────────────────────────────────────────── */
+.auth-window.theme-dark {
+  background-color: @auth_dark_bg;
+  background-image: linear-gradient(155deg, #090a0e 0%, #191418 52%, #090a0e 100%);
+}
+
+.auth-window.theme-light {
+  background-color: @auth_light_bg;
+  background-image: linear-gradient(155deg, #f9f8f6 0%, #efe9e3 52%, #f5f4f2 100%);
+}
+
+.auth-wallpaper {
+  opacity: 0.92;
+}
+
+.auth-scrim {
+  background-color: transparent;
+  transition: background-color 240ms ease;
+}
+
+.theme-dark .auth-scrim.auth-scrim-active {
+  background-color: rgba(8, 10, 15, 0.56);
+}
+
+.theme-light .auth-scrim.auth-scrim-active {
+  background-color: rgba(245, 244, 242, 0.52);
+}
+
+/* ── 通用布局与顶栏 ──────────────────────────────────────────────────────── */
+.auth-shell {
+  padding: 22px 30px;
+}
+
+.auth-topbar {
+  min-height: 38px;
+}
+
+.auth-logo {
+  opacity: 0.94;
+}
+
+.auth-back-btn {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  background-image: none;
+  box-shadow: none;
+}
+
+.theme-dark .auth-back-btn {
+  background-color: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: @auth_dark_text;
+}
+
+.theme-dark .auth-back-btn:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.theme-light .auth-back-btn {
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid @auth_light_border;
+  color: @auth_light_text;
+}
+
+.theme-light .auth-back-btn:hover {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+
+.auth-status-pill {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.theme-dark .auth-status-pill {
+  background-color: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: @auth_dark_text;
+}
+
+.theme-light .auth-status-pill {
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid @auth_light_border;
+  color: @auth_light_text;
+}
+
+/* ── 第一段：信息展示幕布 ────────────────────────────────────────────────── */
+.auth-curtain-clock {
+  font-size: 112px;
+  font-weight: 200;
+}
+
+.theme-dark .auth-curtain-clock {
+  color: @auth_dark_text;
+}
+
+.theme-light .auth-curtain-clock {
+  color: @auth_light_text;
+}
+
+.auth-curtain-date {
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.theme-dark .auth-curtain-date {
+  color: @auth_dark_muted;
+}
+
+.theme-light .auth-curtain-date {
+  color: @auth_light_muted;
+}
+
+.auth-curtain-hint {
+  padding: 7px 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 18px;
+}
+
+.theme-dark .auth-curtain-hint {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: @auth_dark_muted;
+}
+
+.theme-light .auth-curtain-hint {
+  background-color: rgba(255, 255, 255, 0.65);
+  border: 1px solid @auth_light_border;
+  color: @auth_light_muted;
+}
+
+/* ── 第二段：密码认证态 ──────────────────────────────────────────────────── */
+.auth-compact-clock {
+  font-size: 48px;
+  font-weight: 200;
+}
+
+.theme-dark .auth-compact-clock {
+  color: @auth_dark_text;
+}
+
+.theme-light .auth-compact-clock {
+  color: @auth_light_text;
+}
+
+.auth-compact-date {
+  font-size: 15px;
+  font-weight: 400;
+  margin-bottom: 10px;
+}
+
+.theme-dark .auth-compact-date {
+  color: @auth_dark_muted;
+}
+
+.theme-light .auth-compact-date {
+  color: @auth_light_muted;
+}
+
+.auth-card {
+  min-width: 344px;
+  padding: 24px 28px 20px 28px;
+  border-radius: 28px;
+}
+
+.material-glass.theme-dark .auth-card {
+  background-color: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+.material-glass.theme-light .auth-card {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.material-mica.theme-dark .auth-card {
+  background-image: linear-gradient(155deg, rgba(28, 30, 38, 0.90), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.44);
+}
+
+.material-mica.theme-light .auth-card {
+  background-image: linear-gradient(155deg, rgba(252, 251, 249, 0.93), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.10);
+}
+
+.material-glass.theme-dark .auth-status-pill,
+.material-glass.theme-dark .auth-back-btn,
+.material-glass.theme-dark .auth-power-btn {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.material-glass.theme-light .auth-status-pill,
+.material-glass.theme-light .auth-back-btn,
+.material-glass.theme-light .auth-power-btn {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.material-mica.theme-dark .auth-status-pill,
+.material-mica.theme-dark .auth-back-btn,
+.material-mica.theme-dark .auth-power-btn {
+  background-image: linear-gradient(145deg, rgba(30, 32, 40, 0.90), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.material-mica.theme-light .auth-status-pill,
+.material-mica.theme-light .auth-back-btn,
+.material-mica.theme-light .auth-power-btn {
+  background-image: linear-gradient(145deg, rgba(250, 249, 246, 0.92), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.theme-dark .auth-card {
+  background-color: @auth_dark_card;
+  border: 1px solid @auth_dark_border;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
+}
+
+.theme-light .auth-card {
+  background-color: @auth_light_card;
+  border: 1px solid @auth_light_border;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.10);
+}
+
+.auth-avatar {
+  min-width: 66px;
+  min-height: 66px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  background-image: linear-gradient(135deg, @papapad_accent, @papapad_accent_hover);
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 700;
+  box-shadow: 0 8px 22px @papapad_accent_glow;
+}
+
+.auth-username {
+  font-size: 19px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.theme-dark .auth-username {
+  color: @auth_dark_text;
+}
+
+.theme-light .auth-username {
+  color: @auth_light_text;
+}
+
+.auth-user-pill {
+  padding: 6px 15px;
+  border-radius: 999px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.theme-dark .auth-user-pill {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.08);
+  color: @auth_dark_muted;
+}
+
+.theme-light .auth-user-pill {
+  border: 1px solid @auth_light_border;
+  background-color: rgba(15, 23, 42, 0.05);
+  color: @auth_light_muted;
+}
+
+.auth-user-pill-selected,
+.theme-dark .auth-user-pill-selected,
+.theme-light .auth-user-pill-selected {
+  background-color: @papapad_accent;
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+.auth-entry {
+  min-width: 240px;
+  min-height: 42px;
+  padding: 4px 14px;
+  border-radius: 14px;
+  font-size: 16px;
+  caret-color: @papapad_accent;
+}
+
+.theme-dark .auth-entry {
+  background-color: @auth_dark_field;
+  border: 1px solid @auth_dark_field_border;
+  color: @auth_dark_text;
+}
+
+.theme-dark .auth-entry:focus-within {
+  border-color: @papapad_accent;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.theme-light .auth-entry {
+  background-color: @auth_light_field;
+  border: 1px solid @auth_light_field_border;
+  color: @auth_light_text;
+}
+
+.theme-light .auth-entry:focus-within {
+  border-color: @papapad_accent;
+  background-color: #ffffff;
+}
+
+.auth-entry-shake-left {
+  margin-left: -10px;
+  margin-right: 10px;
+}
+
+.auth-entry-shake-right {
+  margin-left: 10px;
+  margin-right: -10px;
+}
+
+.theme-dark .auth-entry-shake-left,
+.theme-dark .auth-entry-shake-right {
+  border-color: @auth_dark_error;
+}
+
+.theme-light .auth-entry-shake-left,
+.theme-light .auth-entry-shake-right {
+  border-color: @auth_light_error;
+}
+
+.auth-submit {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: none;
+  background-color: @papapad_accent;
+  background-image: none;
+  box-shadow: 0 6px 18px @papapad_accent_glow;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.auth-submit:hover {
+  background-color: @papapad_accent_hover;
+}
+
+.auth-submit:disabled {
+  opacity: 0.55;
+}
+
+.auth-error {
+  font-size: 13px;
+  min-height: 18px;
+}
+
+.theme-dark .auth-error {
+  color: @auth_dark_error;
+}
+
+.theme-light .auth-error {
+  color: @auth_light_error;
+}
+
+/* ── 折叠式平板数字键盘 ──────────────────────────────────────────────────── */
+.auth-keypad-toggle {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 13px;
+}
+
+.theme-dark .auth-keypad-toggle {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: @auth_dark_muted;
+}
+
+.theme-dark .auth-keypad-toggle:hover {
+  background-color: rgba(255, 255, 255, 0.13);
+  color: @auth_dark_text;
+}
+
+.theme-light .auth-keypad-toggle {
+  border: 1px solid @auth_light_border;
+  background-color: rgba(15, 23, 42, 0.04);
+  color: @auth_light_muted;
+}
+
+.theme-light .auth-keypad-toggle:hover {
+  background-color: rgba(15, 23, 42, 0.09);
+  color: @auth_light_text;
+}
+
+.auth-keypad {
+  margin-top: 6px;
+}
+
+.auth-key {
+  min-width: 64px;
+  min-height: 46px;
+  border-radius: 14px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.theme-dark .auth-key {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.09);
+  color: @auth_dark_text;
+}
+
+.theme-dark .auth-key:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.theme-light .auth-key {
+  border: 1px solid @auth_light_border;
+  background-color: rgba(255, 255, 255, 0.85);
+  color: @auth_light_text;
+}
+
+.theme-light .auth-key:hover {
+  background-color: #ffffff;
+}
+
+.auth-key:active {
+  background-color: @papapad_accent_soft;
+}
+
+.auth-key-confirm,
+.theme-dark .auth-key-confirm,
+.theme-light .auth-key-confirm {
+  background-color: @papapad_accent;
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 6px 18px @papapad_accent_glow;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.auth-key-confirm:hover,
+.theme-dark .auth-key-confirm:hover,
+.theme-light .auth-key-confirm:hover {
+  background-color: @papapad_accent_hover;
+}
+
+/* ── 底部电源快捷操作 ────────────────────────────────────────────────────── */
+.auth-power-btn {
+  min-width: 42px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.theme-dark .auth-power-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(24, 26, 33, 0.65);
+  color: @auth_dark_muted;
+}
+
+.theme-dark .auth-power-btn:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: @auth_dark_text;
+}
+
+.theme-light .auth-power-btn {
+  border: 1px solid @auth_light_border;
+  background-color: rgba(255, 255, 255, 0.72);
+  color: @auth_light_muted;
+}
+
+.theme-light .auth-power-btn:hover {
+  background-color: rgba(255, 255, 255, 0.96);
+  color: @auth_light_text;
+}

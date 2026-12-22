@@ -58,6 +58,7 @@ fn run_idle(
     // 接管电源键：否则 logind 默认 HandlePowerKey=poweroff 会把“按电源键唤醒”变成关机，
     // 表现为屏幕亮一下又黑。抑制后由本进程 evdev idle 把电源键当普通活动唤醒显示器。
     let mut power_inhibitor = spawn_power_key_inhibitor();
+    let mut last_inhibitor_attempt = Instant::now();
     let mut devices = collect_devices();
     info!(
         count = devices.len(),
@@ -80,16 +81,23 @@ fn run_idle(
     let mut combo_started: Option<Instant> = None;
     let mut combo_triggered = false;
     let mut suppress_power_release = false;
+    let mut meta_tap_started: Option<Instant> = None;
     loop {
         if let Some(child) = power_inhibitor.as_mut() {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    warn!(%status, "handle-power-key 抑制进程退出，重新建立");
-                    power_inhibitor = spawn_power_key_inhibitor();
+                    if last_inhibitor_attempt.elapsed() >= Duration::from_secs(10) {
+                        warn!(%status, "handle-power-key 抑制进程退出，重新建立");
+                        power_inhibitor = spawn_power_key_inhibitor();
+                        last_inhibitor_attempt = Instant::now();
+                    }
                 }
                 Ok(None) => {}
                 Err(_) => {
-                    power_inhibitor = spawn_power_key_inhibitor();
+                    if last_inhibitor_attempt.elapsed() >= Duration::from_secs(10) {
+                        power_inhibitor = spawn_power_key_inhibitor();
+                        last_inhibitor_attempt = Instant::now();
+                    }
                 }
             }
         }
@@ -100,6 +108,7 @@ fn run_idle(
         let mut activity = false;
         let mut power_pressed = false;
         let mut power_released = false;
+        let mut toggle_start_menu = false;
         if devices.is_empty() {
             std::thread::sleep(Duration::from_millis(250));
         } else {
@@ -159,8 +168,33 @@ fn run_idle(
                                                 volume_down_down = false;
                                             }
                                         }
-                                        _ => {}
+                                        KeyCode::KEY_LEFTMETA | KeyCode::KEY_RIGHTMETA => {
+                                            if value == 1 {
+                                                meta_tap_started = Some(Instant::now());
+                                            } else if value == 0 {
+                                                if let Some(started) = meta_tap_started.take() {
+                                                    if started.elapsed()
+                                                        < Duration::from_millis(450)
+                                                        && !monitors_off
+                                                        && !lock_triggered
+                                                    {
+                                                        info!("Super 键轻按 → ToggleStartMenu");
+                                                        toggle_start_menu = true;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        _ => {
+                                            if value == 1 {
+                                                meta_tap_started = None;
+                                            }
+                                        }
                                     }
+                                } else if matches!(
+                                    event.destructure(),
+                                    EventSummary::RelativeAxis(..)
+                                ) {
+                                    meta_tap_started = None;
                                 }
                                 if is_activity(&event) {
                                     activity = true;
@@ -174,6 +208,10 @@ fn run_idle(
                     }
                 }
             }
+        }
+
+        if toggle_start_menu {
+            let _ = events.try_send(AppEvent::ToggleStartMenu);
         }
 
         let combo_held = power_down && (volume_up_down || volume_down_down);

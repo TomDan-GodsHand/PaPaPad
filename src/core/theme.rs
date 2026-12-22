@@ -113,6 +113,36 @@ pub fn watch_style(path: &Path, events: Sender<AppEvent>) -> Result<RecommendedW
     Ok(watcher)
 }
 
+/// 解析 `#RRGGBB` 主题强调色并生成 5 级 GTK4 `@define-color` 动态覆盖样式。
+/// 无效色值时自动回退 PaPaPad 暖橙 `#EB762A`。
+pub fn build_accent_css(hex: &str) -> String {
+    let (r, g, b) = parse_hex_rgb(hex).unwrap_or((0xEB, 0x76, 0x2A));
+    format!(
+        "@define-color papapad_accent #{r:02X}{g:02X}{b:02X};\n\
+         @define-color papapad_accent_light #{r:02X}{g:02X}{b:02X};\n\
+         @define-color papapad_accent_dark #{r:02X}{g:02X}{b:02X};\n\
+         @define-color papapad_accent_hover rgba({r}, {g}, {b}, 0.72);\n\
+         @define-color papapad_accent_soft rgba({r}, {g}, {b}, 0.20);\n\
+         @define-color papapad_accent_tint rgba({r}, {g}, {b}, 0.10);\n\
+         @define-color papapad_accent_glow rgba({r}, {g}, {b}, 0.38);\n\
+         @define-color papapad_button_light rgba({r}, {g}, {b}, 0.12);\n\
+         @define-color papapad_button_dark rgba({r}, {g}, {b}, 0.18);\n\
+         @define-color papapad_button_hover_light rgba({r}, {g}, {b}, 0.22);\n\
+         @define-color papapad_button_hover_dark rgba({r}, {g}, {b}, 0.30);\n"
+    )
+}
+
+fn parse_hex_rgb(input: &str) -> Option<(u8, u8, u8)> {
+    let s = input.trim().trim_start_matches('#');
+    if s.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
 /// 按配置选择主题类；`Auto` 读取 GTK 的暗色偏好。
 pub fn resolve_theme_class(scheme: ThemeScheme) -> &'static str {
     let dark = match scheme {

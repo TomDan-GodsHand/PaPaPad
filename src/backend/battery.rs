@@ -81,6 +81,24 @@ fn battery_dir() -> Result<PathBuf, String> {
     Err("未找到 BAT* 电池节点".into())
 }
 
+fn external_power_online_in(root: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        if entry.file_name().to_string_lossy().starts_with("BAT") {
+            return false;
+        }
+        std::fs::read_to_string(entry.path().join("online"))
+            .map(|value| value.trim() == "1")
+            .unwrap_or(false)
+    })
+}
+
+fn external_power_online() -> bool {
+    external_power_online_in(std::path::Path::new("/sys/class/power_supply"))
+}
+
 async fn read_battery() -> Result<BatteryState, String> {
     let dir = battery_dir()?;
     let pct_text = tokio::fs::read_to_string(dir.join("capacity"))
@@ -95,7 +113,9 @@ async fn read_battery() -> Result<BatteryState, String> {
         .map_err(|error| format!("读取 status 失败：{error}"))?
         .trim()
         .to_string();
-    let charging = status == "Charging";
+    // 满电或达到充电上限后，内核 status 常为 Full / Not charging；只要外接电源
+    // 仍在线，就继续显示充电标识（不能只认 Charging）。
+    let charging = status == "Charging" || external_power_online();
 
     let power_profile = match Command::new("powerprofilesctl").arg("get").output().await {
         Ok(output) if output.status.success() => {
@@ -110,4 +130,28 @@ async fn read_battery() -> Result<BatteryState, String> {
         status,
         power_profile,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_power_online_detects_non_battery_online_node() {
+        let root = std::env::temp_dir().join(format!(
+            "papapad-battery-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("BAT1")).unwrap();
+        std::fs::create_dir_all(root.join("ADP1")).unwrap();
+        std::fs::write(root.join("BAT1/online"), "1").unwrap();
+        std::fs::write(root.join("ADP1/online"), "0").unwrap();
+        assert!(!external_power_online_in(&root));
+
+        std::fs::write(root.join("ADP1/online"), "1").unwrap();
+        assert!(external_power_online_in(&root));
+        assert!(!external_power_online_in(&root.join("missing")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

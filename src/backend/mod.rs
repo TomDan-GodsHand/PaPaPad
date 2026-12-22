@@ -18,6 +18,7 @@ pub mod niri;
 pub mod niri_state;
 pub mod notify;
 pub mod sensor;
+pub mod tray;
 pub mod vkbd;
 pub mod wallpaper;
 
@@ -89,6 +90,8 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
 
     let (niri_tx, niri_rx) = mpsc::channel(32);
     niri_state::spawn(events.clone(), niri_rx);
+    let (tray_tx, tray_rx) = mpsc::channel(32);
+    tray::spawn(events.clone(), tray_rx);
     apps::spawn(events.clone());
     focus::spawn(events.clone(), focus_tx);
     notify::spawn(events.clone());
@@ -106,6 +109,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     bluetooth::spawn(events.clone());
     wallpaper::spawn(events.clone());
 
+    let mut pinned_apps = config.dock.pinned_apps.clone();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     ticker.tick().await; // 第一次 tick 立即完成，先消费掉
@@ -189,6 +193,36 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         send_failure(&events, "LaunchApp", &error).await;
                     }
                 }
+                Some(AppCommand::TogglePinApp { desktop_id }) => {
+                    if pinned_apps.iter().any(|id| id == &desktop_id) {
+                        pinned_apps.retain(|id| id != &desktop_id);
+                        info!(desktop_id = %desktop_id, "已从 Dock 取消固定");
+                    } else {
+                        pinned_apps.push(desktop_id.clone());
+                        info!(desktop_id = %desktop_id, "已固定到 Dock");
+                    }
+                    let path = crate::core::config::config_path();
+                    let mut cfg = if path.is_file() {
+                        Config::load_from(&path).unwrap_or_else(|_| config.clone())
+                    } else {
+                        config.clone()
+                    };
+                    cfg.dock.pinned_apps = pinned_apps.clone();
+                    match toml::to_string_pretty(&cfg) {
+                        Ok(text) => {
+                            if let Some(parent) = path.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            if let Err(error) = std::fs::write(&path, text) {
+                                warn!(path = %path.display(), %error, "写入 pinned_apps 配置失败");
+                            }
+                        }
+                        Err(error) => warn!(%error, "序列化 config.toml 失败"),
+                    }
+                    let _ = events
+                        .send(AppEvent::PinnedAppsChanged(pinned_apps.clone()))
+                        .await;
+                }
                 Some(AppCommand::CloseNotification { id }) => {
                     let _ = events.send(AppEvent::NotificationClosed { id }).await;
                     notify::notify_closed(id, 2).await;
@@ -230,16 +264,23 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     }
                 }
                 Some(AppCommand::Suspend) => {
-                    if let Err(error) = run_system_command("systemctl", &["suspend"]).await {
+                    info!("收到 Suspend，执行 systemctl suspend");
+                    if let Err(error) =
+                        run_system_command("systemctl", &["--no-ask-password", "suspend"]).await
+                    {
                         send_failure(&events, "Suspend", &error).await;
                     }
                 }
                 Some(AppCommand::Hibernate) => {
-                    if let Err(error) = run_system_command("systemctl", &["hibernate"]).await {
+                    info!("收到 Hibernate，执行 systemctl hibernate");
+                    if let Err(error) =
+                        run_system_command("systemctl", &["--no-ask-password", "hibernate"]).await
+                    {
                         send_failure(&events, "Hibernate", &error).await;
                     }
                 }
                 Some(AppCommand::Logout) => {
+                    info!("收到 Logout，退出 niri 会话");
                     let result = run_system_command(
                         "niri",
                         &["msg", "action", "quit", "--skip-confirmation"],
@@ -250,20 +291,26 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     }
                 }
                 Some(AppCommand::Reboot) => {
+                    info!("收到 Reboot，播放过渡画面并执行 systemctl reboot");
                     let _ = events
                         .send(AppEvent::ShutdownSplash { action: "reboot" })
                         .await;
                     tokio::time::sleep(Duration::from_millis(1100)).await;
-                    if let Err(error) = run_system_command("systemctl", &["reboot"]).await {
+                    if let Err(error) =
+                        run_system_command("systemctl", &["--no-ask-password", "reboot"]).await
+                    {
                         send_failure(&events, "Reboot", &error).await;
                     }
                 }
                 Some(AppCommand::PowerOff) => {
+                    info!("收到 PowerOff，播放过渡画面并执行 systemctl poweroff");
                     let _ = events
                         .send(AppEvent::ShutdownSplash { action: "poweroff" })
                         .await;
                     tokio::time::sleep(Duration::from_millis(1100)).await;
-                    if let Err(error) = run_system_command("systemctl", &["poweroff"]).await {
+                    if let Err(error) =
+                        run_system_command("systemctl", &["--no-ask-password", "poweroff"]).await
+                    {
                         send_failure(&events, "PowerOff", &error).await;
                     }
                 }
@@ -271,6 +318,119 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     let scheme: ThemeScheme = scheme;
                     if events.send(AppEvent::ThemeChanged { scheme }).await.is_err() {
                         break;
+                    }
+                }
+                Some(AppCommand::SetStartMenuLayout(layout)) => {
+                    if events
+                        .send(AppEvent::StartMenuLayoutChanged(layout))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Some(AppCommand::SetSurfaceMaterial(material)) => {
+                    if events
+                        .send(AppEvent::SurfaceMaterialChanged(material))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Some(AppCommand::SetAccentColor(accent)) => {
+                    if events
+                        .send(AppEvent::AccentColorChanged(accent))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Some(AppCommand::SetShowBatteryPercentage(show)) => {
+                    if events
+                        .send(AppEvent::ShowBatteryPercentageChanged(show))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Some(AppCommand::SetTrayHiddenIds(ids)) => {
+                    if events
+                        .send(AppEvent::TrayHiddenIdsChanged(ids))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Some(AppCommand::TrayActivate {
+                    bus_name,
+                    object_path,
+                    x,
+                    y,
+                }) => {
+                    if let Err(error) = tray_tx
+                        .send(tray::TrayCommand::Activate {
+                            bus_name,
+                            object_path,
+                            x,
+                            y,
+                        })
+                        .await
+                    {
+                        send_failure(&events, "TrayActivate", &error).await;
+                    }
+                }
+                Some(AppCommand::TrayContextMenu {
+                    bus_name,
+                    object_path,
+                    x,
+                    y,
+                }) => {
+                    if let Err(error) = tray_tx
+                        .send(tray::TrayCommand::ContextMenu {
+                            bus_name,
+                            object_path,
+                            x,
+                            y,
+                        })
+                        .await
+                    {
+                        send_failure(&events, "TrayContextMenu", &error).await;
+                    }
+                }
+                Some(AppCommand::RequestTrayMenu {
+                    key,
+                    bus_name,
+                    menu_path,
+                }) => {
+                    if let Err(error) = tray_tx
+                        .send(tray::TrayCommand::FetchMenu {
+                            key,
+                            bus_name,
+                            menu_path,
+                        })
+                        .await
+                    {
+                        send_failure(&events, "RequestTrayMenu", &error).await;
+                    }
+                }
+                Some(AppCommand::TrayMenuClick {
+                    bus_name,
+                    menu_path,
+                    item_id,
+                }) => {
+                    if let Err(error) = tray_tx
+                        .send(tray::TrayCommand::MenuClick {
+                            bus_name,
+                            menu_path,
+                            item_id,
+                        })
+                        .await
+                    {
+                        send_failure(&events, "TrayMenuClick", &error).await;
                     }
                 }
                 None => {

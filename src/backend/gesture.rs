@@ -10,7 +10,7 @@ use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
-use evdev::{AbsoluteAxisCode as Abs, Device, EventSummary, SynchronizationCode};
+use evdev::{AbsoluteAxisCode as Abs, Device, EventSummary, KeyCode, SynchronizationCode};
 use tracing::{info, warn};
 
 use crate::protocol::AppEvent;
@@ -102,6 +102,7 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
 
     let mut slots: HashMap<i32, (i32, i32)> = HashMap::new();
     let mut current_slot = 0i32;
+    let mut last_touch_event = Instant::now();
     let mut pinch = Pinch::default();
     let mut edge = EdgeSwipe {
         origin: None,
@@ -124,14 +125,38 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
             return Err(format!("poll 触屏失败：{error}"));
         }
         if ready == 0 {
+            if let Some(drag) = edge.top_drag.as_ref() {
+                if last_touch_event.elapsed() >= Duration::from_millis(450) {
+                    let open = !drag.reversed && drag.last_progress >= TOP_DRAG_OPEN_THRESHOLD;
+                    let left = drag.left;
+                    edge.top_drag = None;
+                    edge.origin = None;
+                    edge.top_origin = None;
+                    slots.clear();
+                    warn!(open, left, "顶边拖拽超时自动收尾（疑似漏收抬手事件）");
+                    let _ = events.try_send(AppEvent::TopEdgeDragEnd { open, left });
+                }
+            } else if !slots.is_empty() && last_touch_event.elapsed() >= Duration::from_millis(2000)
+            {
+                warn!(stale_slots = slots.len(), "触屏空闲超时，清理残留触点槽位");
+                slots.clear();
+                pinch = Pinch::default();
+                edge.origin = None;
+                edge.top_origin = None;
+            }
             continue;
         }
 
         let fetched = device
             .fetch_events()
             .map_err(|error| format!("读取触屏事件失败：{error}"))?;
+        let mut saw_event = false;
         for input_event in fetched {
+            saw_event = true;
             match input_event.destructure() {
+                EventSummary::Key(_, KeyCode::BTN_TOUCH, 0) => {
+                    slots.clear();
+                }
                 EventSummary::AbsoluteAxis(_, axis, value) => match axis {
                     Abs::ABS_MT_SLOT => current_slot = value,
                     Abs::ABS_MT_TRACKING_ID => {
@@ -149,6 +174,19 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
                     }
                     _ => {}
                 },
+                EventSummary::Synchronization(_, SynchronizationCode::SYN_DROPPED, _) => {
+                    warn!("触屏收到 SYN_DROPPED，重置所有触点与手势状态");
+                    slots.clear();
+                    pinch = Pinch::default();
+                    edge.origin = None;
+                    edge.top_origin = None;
+                    if let Some(drag) = edge.top_drag.take() {
+                        let _ = events.try_send(AppEvent::TopEdgeDragEnd {
+                            open: false,
+                            left: drag.left,
+                        });
+                    }
+                }
                 EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
                     evaluate(
                         &slots, y_min, y_max, y_range, x_mid, events, &mut pinch, &mut edge,
@@ -156,6 +194,9 @@ fn run(events: &Sender<AppEvent>) -> Result<(), String> {
                 }
                 _ => {}
             }
+        }
+        if saw_event {
+            last_touch_event = Instant::now();
         }
     }
 }

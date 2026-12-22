@@ -1,21 +1,17 @@
-//! 自研锁屏组件：GTK4 + ext-session-lock（gtk4-layer-shell 的 GtkSessionLockInstance）
-//! + PAM 密码认证。由主进程/快捷方式/niri 自启的 `papapad --lock` 独立进程运行。
-//!
-//! 运行期间 ext-session-lock 会隐藏所有普通表面并阻止合成器快捷键；解锁后进程退出。
+//! 自研锁屏组件：GTK4 + ext-session-lock（gtk4-session-lock）+ PAM 密码认证。
+//! 视觉与交互完全复用 `auth_screen`，与开机登录界面（Greeter）保持 100% 统一。
 
 use std::cell::Cell;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_void};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::time::Duration;
 
-use chrono::{Datelike, Local};
 use gtk4 as gtk;
-use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4_session_lock::{Instance, is_supported};
 use tracing::{info, warn};
+
+use crate::ui::auth_screen::{self, AuthConfig, AuthUser};
 
 pub fn run() {
     let app = gtk::Application::builder()
@@ -34,6 +30,8 @@ fn build_lock_ui(app: &gtk::Application) {
         app.quit();
         return;
     }
+
+    auth_screen::install_css();
 
     let instance = Instance::new();
     let failed = Rc::new(Cell::new(false));
@@ -60,6 +58,7 @@ fn build_lock_ui(app: &gtk::Application) {
         return;
     }
 
+    let username = current_username();
     let mut any = false;
     if let Some(display) = gtk::gdk::Display::default() {
         let monitors = display.monitors();
@@ -67,7 +66,27 @@ fn build_lock_ui(app: &gtk::Application) {
             let Some(monitor) = monitors.item(i).and_downcast::<gtk::gdk::Monitor>() else {
                 continue;
             };
-            let window = build_lock_window(app, instance.clone());
+            let inst_for_unlock = instance.clone();
+            let window = auth_screen::build_window(
+                app,
+                AuthConfig {
+                    title: "PaPaPad 锁屏",
+                    users: vec![AuthUser {
+                        username: username.clone(),
+                        display: username.clone(),
+                    }],
+                    curtain_hint: "轻触、上滑或按任意键以解锁",
+                    authenticating_label: "正在解锁…",
+                    error_label: "密码错误，请重试",
+                    show_logout_action: true,
+                    show_power_actions: true,
+                },
+                |user, password| authenticate(&user, &password),
+                move || {
+                    info!("PAM 验证成功，解锁");
+                    inst_for_unlock.unlock();
+                },
+            );
             instance.assign_window_to_monitor(&window, &monitor);
             any = true;
         }
@@ -79,138 +98,6 @@ fn build_lock_ui(app: &gtk::Application) {
         return;
     }
     info!("自研锁屏已请求锁定，等待 PAM 解锁");
-}
-
-fn build_lock_window(app: &gtk::Application, instance: Instance) -> gtk::ApplicationWindow {
-    let window = gtk::ApplicationWindow::new(app);
-    window.set_title(Some("PaPaPad 锁屏"));
-    window.set_decorated(false);
-    window.set_resizable(true);
-    window.add_css_class("lock-window");
-
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    root.add_css_class("lock-root");
-    root.set_halign(gtk::Align::Center);
-    root.set_valign(gtk::Align::Center);
-
-    let brand = gtk::Label::new(Some("PaPaPad"));
-    brand.add_css_class("lock-brand");
-    let clock = gtk::Label::new(Some("--:--"));
-    clock.add_css_class("lock-clock");
-    let date = gtk::Label::new(Some(""));
-    date.add_css_class("lock-date");
-    let hint = gtk::Label::new(Some("输入密码以解锁"));
-    hint.add_css_class("lock-hint");
-
-    let entry = gtk::PasswordEntry::new();
-    entry.add_css_class("lock-entry");
-    entry.set_placeholder_text(Some("密码"));
-    entry.set_show_peek_icon(true);
-    entry.set_size_request(340, -1);
-
-    let unlock = gtk::Button::with_label("解锁");
-    unlock.add_css_class("lock-unlock");
-    unlock.set_halign(gtk::Align::Center);
-    unlock.set_size_request(140, -1);
-
-    let error = gtk::Label::new(Some(""));
-    error.add_css_class("lock-error");
-
-    root.append(&brand);
-    root.append(&clock);
-    root.append(&date);
-    root.append(&hint);
-    root.append(&entry);
-    root.append(&unlock);
-    root.append(&error);
-    window.set_child(Some(&root));
-
-    update_lock_time(&clock, &date);
-    {
-        let clock = clock.clone();
-        let date = date.clone();
-        glib::timeout_add_seconds_local(1, move || {
-            update_lock_time(&clock, &date);
-            glib::ControlFlow::Continue
-        });
-    }
-
-    let (tx, rx) = async_channel::unbounded::<Result<(), String>>();
-    let entry_for_submit = entry.clone();
-    let unlock_for_submit = unlock.clone();
-    let error_for_submit = error.clone();
-    let tx_for_submit = tx.clone();
-    let submit = Arc::new(move || {
-        if !entry_for_submit.is_sensitive() {
-            return;
-        }
-        let password = entry_for_submit.text().to_string();
-        if password.is_empty() {
-            error_for_submit.set_text("请输入密码");
-            return;
-        }
-        entry_for_submit.set_sensitive(false);
-        unlock_for_submit.set_sensitive(false);
-        error_for_submit.set_text("验证中…");
-        let username = current_username();
-        let tx = tx_for_submit.clone();
-        std::thread::spawn(move || {
-            let result = authenticate(&username, &password);
-            let _ = tx.send_blocking(result);
-        });
-    });
-    {
-        let submit = Arc::clone(&submit);
-        unlock.connect_clicked(move |_| submit());
-    }
-    {
-        let submit = Arc::clone(&submit);
-        entry.connect_activate(move |_| submit());
-    }
-
-    {
-        let instance = instance.clone();
-        let entry = entry.clone();
-        let unlock = unlock.clone();
-        let error = error.clone();
-        let _ = glib::timeout_add_local(Duration::from_millis(80), move || {
-            while let Ok(result) = rx.try_recv() {
-                match result {
-                    Ok(()) => {
-                        info!("PAM 验证成功，解锁");
-                        instance.unlock();
-                        return glib::ControlFlow::Break;
-                    }
-                    Err(detail) => {
-                        warn!(%detail, "PAM 验证失败");
-                        error.set_text("密码错误，请重试");
-                        entry.set_text("");
-                        entry.set_sensitive(true);
-                        unlock.set_sensitive(true);
-                        entry.grab_focus();
-                    }
-                }
-            }
-            glib::ControlFlow::Continue
-        });
-    }
-
-    {
-        let entry = entry.clone();
-        glib::timeout_add_local_once(Duration::from_millis(150), move || {
-            entry.grab_focus();
-        });
-    }
-
-    window
-}
-
-fn update_lock_time(clock: &gtk::Label, date: &gtk::Label) {
-    let now = Local::now();
-    let weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-        [now.weekday().num_days_from_monday() as usize];
-    clock.set_text(&now.format("%H:%M").to_string());
-    date.set_text(&format!("{}月{}日 {weekday}", now.month(), now.day()));
 }
 
 fn current_username() -> String {

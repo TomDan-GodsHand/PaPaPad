@@ -7,6 +7,8 @@ desktop_restore_landscape = true
 
 [theme]
 scheme = "auto"                # "auto" | "light" | "dark"
+material = "liquid_glass"      # "liquid_glass" | "mica"
+accent = "#EB762A"
 css_hot_reload = true
 
 [topbar]
@@ -14,6 +16,9 @@ desktop_height = 30
 tablet_height = 34
 dynamic_island = true
 island_idle_hidden = false
+show_battery_percentage = true
+# 按 StatusNotifierItem 的 Id 隐藏托盘图标（默认隐藏网络与蓝牙的重复入口）
+tray_hidden_ids = ["nm-applet", "blueman"]
 
 [dock]
 position = "bottom"            # "bottom" | "left" | "right" | "top"
@@ -25,6 +30,7 @@ pinned_apps = [
   "com.github.flxzt.rnote.desktop",
 ]
 tablet_edge_threshold_px = 16
+start_menu_layout = "column"
 
 [gestures]
 enable_five_finger_overview = true

@@ -194,6 +194,12 @@ impl IslandCardUi {
         self.window.add_css_class(class);
     }
 
+    pub fn set_material_class(&self, class: &str) {
+        self.window.remove_css_class("material-glass");
+        self.window.remove_css_class("material-mica");
+        self.window.add_css_class(class);
+    }
+
     pub fn set_form(&self, form: FormFactor) {
         self.window.remove_css_class("mode-desktop");
         self.window.remove_css_class("mode-tablet");

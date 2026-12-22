@@ -56,6 +56,8 @@ impl Default for ModeConfig {
 #[serde(default)]
 pub struct ThemeConfig {
     pub scheme: ThemeScheme,
+    pub material: SurfaceMaterial,
+    pub accent: String,
     pub css_hot_reload: bool,
 }
 
@@ -63,7 +65,26 @@ impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
             scheme: ThemeScheme::Auto,
+            material: SurfaceMaterial::LiquidGlass,
+            accent: "#EB762A".into(),
             css_hot_reload: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceMaterial {
+    #[default]
+    LiquidGlass,
+    Mica,
+}
+
+impl SurfaceMaterial {
+    pub fn css_class(self) -> &'static str {
+        match self {
+            Self::LiquidGlass => "material-glass",
+            Self::Mica => "material-mica",
         }
     }
 }
@@ -75,6 +96,8 @@ pub struct TopbarConfig {
     pub tablet_height: u32,
     pub dynamic_island: bool,
     pub island_idle_hidden: bool,
+    pub show_battery_percentage: bool,
+    pub tray_hidden_ids: Vec<String>,
 }
 
 impl Default for TopbarConfig {
@@ -84,6 +107,8 @@ impl Default for TopbarConfig {
             tablet_height: 34,
             dynamic_island: true,
             island_idle_hidden: false,
+            show_battery_percentage: true,
+            tray_hidden_ids: vec!["nm-applet".into(), "blueman".into()],
         }
     }
 }
@@ -93,6 +118,7 @@ impl Default for TopbarConfig {
 pub struct DockConfig {
     pub position: DockPosition,
     pub window_scope: WindowScope,
+    pub start_menu_layout: StartMenuLayout,
     pub pinned_apps: Vec<String>,
     pub tablet_edge_threshold_px: u32,
 }
@@ -102,6 +128,7 @@ impl Default for DockConfig {
         Self {
             position: DockPosition::Bottom,
             window_scope: WindowScope::CurrentWorkspace,
+            start_menu_layout: StartMenuLayout::Column,
             pinned_apps: vec![
                 "firefox.desktop".into(),
                 "com.mitchellh.ghostty.desktop".into(),
@@ -111,6 +138,14 @@ impl Default for DockConfig {
             tablet_edge_threshold_px: 16,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartMenuLayout {
+    #[default]
+    Column,
+    Fullscreen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

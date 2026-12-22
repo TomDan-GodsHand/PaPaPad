@@ -12,8 +12,11 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use tracing::warn;
 
-use crate::core::config::{Config, DockPosition, WindowScope, config_path};
+use crate::core::config::{
+    Config, DockPosition, StartMenuLayout, SurfaceMaterial, WindowScope, config_path, style_path,
+};
 use crate::core::state::{ModePolicy, ThemeScheme};
+use crate::core::theme::{build_accent_css, resolve_theme_class};
 
 pub fn run() {
     let app = gtk::Application::builder()
@@ -26,14 +29,18 @@ pub fn run() {
 
 struct Form {
     theme: gtk::DropDown,
+    material: gtk::DropDown,
+    accent: gtk::Entry,
     mode: gtk::DropDown,
     topbar_desktop: gtk::SpinButton,
     topbar_tablet: gtk::SpinButton,
     dynamic_island: gtk::Switch,
     island_idle_hidden: gtk::Switch,
+    show_battery_percentage: gtk::Switch,
     restore_landscape: gtk::Switch,
     dock_position: gtk::DropDown,
     dock_scope: gtk::DropDown,
+    start_menu_layout: gtk::DropDown,
     tablet_edge_threshold: gtk::SpinButton,
     pinned_apps: gtk::Entry,
     vkbd_auto: gtk::Switch,
@@ -53,14 +60,18 @@ impl Form {
     fn new() -> Self {
         Self {
             theme: gtk::DropDown::from_strings(&["跟随系统", "亮色", "暗色"]),
+            material: gtk::DropDown::from_strings(&["液态玻璃 (Liquid Glass)", "云母 (Mica)"]),
+            accent: gtk::Entry::new(),
             mode: gtk::DropDown::from_strings(&["自动", "锁定桌面", "锁定平板"]),
             topbar_desktop: spin(20.0, 80.0),
             topbar_tablet: spin(20.0, 80.0),
             dynamic_island: gtk::Switch::new(),
             island_idle_hidden: gtk::Switch::new(),
+            show_battery_percentage: gtk::Switch::new(),
             restore_landscape: gtk::Switch::new(),
             dock_position: gtk::DropDown::from_strings(&["底部", "左侧", "右侧", "顶部"]),
             dock_scope: gtk::DropDown::from_strings(&["当前工作区", "全部工作区"]),
+            start_menu_layout: gtk::DropDown::from_strings(&["无框居中单列 (A–Z)", "全屏铺满 (A–Z)"]),
             tablet_edge_threshold: spin(4.0, 120.0),
             pinned_apps: gtk::Entry::new(),
             vkbd_auto: gtk::Switch::new(),
@@ -83,6 +94,11 @@ impl Form {
             ThemeScheme::Light => 1,
             ThemeScheme::Dark => 2,
         });
+        self.material.set_selected(match config.theme.material {
+            SurfaceMaterial::LiquidGlass => 0,
+            SurfaceMaterial::Mica => 1,
+        });
+        self.accent.set_text(&config.theme.accent);
         self.mode.set_selected(match config.mode.policy {
             ModePolicy::Auto => 0,
             ModePolicy::ForceDesktop => 1,
@@ -97,6 +113,8 @@ impl Form {
         self.dynamic_island.set_active(config.topbar.dynamic_island);
         self.island_idle_hidden
             .set_active(config.topbar.island_idle_hidden);
+        self.show_battery_percentage
+            .set_active(config.topbar.show_battery_percentage);
         self.dock_position.set_selected(match config.dock.position {
             DockPosition::Bottom => 0,
             DockPosition::Left => 1,
@@ -107,6 +125,11 @@ impl Form {
             .set_selected(match config.dock.window_scope {
                 WindowScope::CurrentWorkspace => 0,
                 WindowScope::AllWorkspaces => 1,
+            });
+        self.start_menu_layout
+            .set_selected(match config.dock.start_menu_layout {
+                StartMenuLayout::Column => 0,
+                StartMenuLayout::Fullscreen => 1,
             });
         self.tablet_edge_threshold
             .set_value(f64::from(config.dock.tablet_edge_threshold_px));
@@ -149,6 +172,16 @@ impl Form {
             2 => ThemeScheme::Dark,
             _ => ThemeScheme::Auto,
         };
+        config.theme.material = match self.material.selected() {
+            1 => SurfaceMaterial::Mica,
+            _ => SurfaceMaterial::LiquidGlass,
+        };
+        let accent_text = self.accent.text().trim().to_string();
+        config.theme.accent = if accent_text.is_empty() {
+            "#EB762A".into()
+        } else {
+            accent_text
+        };
         config.mode.policy = match self.mode.selected() {
             1 => ModePolicy::ForceDesktop,
             2 => ModePolicy::ForceTablet,
@@ -159,6 +192,7 @@ impl Form {
         config.topbar.tablet_height = self.topbar_tablet.value().round() as u32;
         config.topbar.dynamic_island = self.dynamic_island.is_active();
         config.topbar.island_idle_hidden = self.island_idle_hidden.is_active();
+        config.topbar.show_battery_percentage = self.show_battery_percentage.is_active();
         config.dock.position = match self.dock_position.selected() {
             1 => DockPosition::Left,
             2 => DockPosition::Right,
@@ -168,6 +202,10 @@ impl Form {
         config.dock.window_scope = match self.dock_scope.selected() {
             1 => WindowScope::AllWorkspaces,
             _ => WindowScope::CurrentWorkspace,
+        };
+        config.dock.start_menu_layout = match self.start_menu_layout.selected() {
+            1 => StartMenuLayout::Fullscreen,
+            _ => StartMenuLayout::Column,
         };
         config.dock.tablet_edge_threshold_px = self.tablet_edge_threshold.value().round() as u32;
         config.dock.pinned_apps = self
@@ -202,7 +240,9 @@ fn spin(min: f64, max: f64) -> gtk::SpinButton {
 
 fn row(label: &str, widget: &impl IsA<gtk::Widget>) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.add_css_class("settings-row");
     let name = gtk::Label::new(Some(label));
+    name.add_css_class("settings-row-label");
     name.set_xalign(0.0);
     name.set_hexpand(true);
     row.append(&name);
@@ -211,14 +251,15 @@ fn row(label: &str, widget: &impl IsA<gtk::Widget>) -> gtk::Box {
 }
 
 fn section(parent: &gtk::Box, title: &str) -> gtk::Box {
-    let frame = gtk::Frame::new(Some(title));
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    card.add_css_class("settings-card");
+    let heading = gtk::Label::new(Some(title));
+    heading.add_css_class("settings-section-title");
+    heading.set_xalign(0.0);
+    card.append(&heading);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    body.set_margin_top(12);
-    body.set_margin_bottom(12);
-    body.set_margin_start(14);
-    body.set_margin_end(14);
-    frame.set_child(Some(&body));
-    parent.append(&frame);
+    card.append(&body);
+    parent.append(&card);
     body
 }
 
@@ -227,9 +268,33 @@ fn build_ui(app: &gtk::Application) {
         warn!(%error, "读取配置失败，使用默认配置");
         Config::default()
     });
+    let accent_provider = gtk::CssProvider::new();
+    if let Some(display) = gtk::gdk::Display::default() {
+        let style_provider = gtk::CssProvider::new();
+        let path = style_path();
+        if path.exists() {
+            style_provider.load_from_path(&path);
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &style_provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            );
+        }
+        accent_provider.load_from_string(&build_accent_css(&config.theme.accent));
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &accent_provider,
+            gtk::STYLE_PROVIDER_PRIORITY_USER,
+        );
+    }
+
     let window = gtk::ApplicationWindow::new(app);
     window.set_title(Some("PaPaPad 设置"));
     window.set_default_size(720, 820);
+    window.add_css_class("papapad-surface");
+    window.add_css_class("settings-window");
+    window.add_css_class(resolve_theme_class(config.theme.scheme));
+    window.add_css_class(config.theme.material.css_class());
 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -237,23 +302,23 @@ fn build_ui(app: &gtk::Application) {
     scroll.set_vexpand(true);
     window.set_child(Some(&scroll));
 
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    root.set_margin_top(20);
-    root.set_margin_bottom(20);
-    root.set_margin_start(22);
-    root.set_margin_end(22);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    root.set_margin_top(22);
+    root.set_margin_bottom(22);
+    root.set_margin_start(24);
+    root.set_margin_end(24);
     scroll.set_child(Some(&root));
 
     let title = gtk::Label::new(Some("PaPaPad 设置"));
+    title.add_css_class("settings-title");
     title.set_xalign(0.0);
-    title.set_markup("<span size='x-large' weight='bold'>PaPaPad 设置</span>");
     root.append(&title);
     let hint = gtk::Label::new(Some(
-        "修改会写入 ~/.config/papapad/config.toml。保存后主题/模式立即生效；Dock、顶栏、VKBD、空闲/息屏/Modern Standby/休眠、壁纸在重启 PaPaPad 后生效。休眠延迟改变后还需重新运行 sudo bash scripts/install-hibernate.sh 同步 HibernateDelaySec。",
+        "修改会写入 ~/.config/papapad/config.toml。保存后主题/材质/强调色/模式立即生效；Dock、顶栏、VKBD、空闲/息屏/Modern Standby/休眠、壁纸在重启 PaPaPad 后生效。休眠延迟改变后还需重新运行 sudo bash scripts/install-hibernate.sh 同步 HibernateDelaySec。",
     ));
+    hint.add_css_class("settings-hint");
     hint.set_xalign(0.0);
     hint.set_wrap(true);
-    hint.set_opacity(0.7);
     root.append(&hint);
 
     let form = Rc::new(Form::new());
@@ -261,6 +326,31 @@ fn build_ui(app: &gtk::Application) {
 
     let appearance = section(&root, "外观与模式");
     appearance.append(&row("主题", &form.theme));
+    appearance.append(&row("表面材质", &form.material));
+    let accent_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    accent_row.set_hexpand(true);
+    form.accent.set_hexpand(true);
+    form.accent.set_placeholder_text(Some("#EB762A"));
+    accent_row.append(&form.accent);
+    for (name, swatch_class, hex) in [
+        ("暖橙", "swatch-orange", "#EB762A"),
+        ("晴空蓝", "swatch-blue", "#3B82F6"),
+        ("翡翠绿", "swatch-green", "#10B981"),
+        ("暮光紫", "swatch-purple", "#8B5CF6"),
+        ("玫瑰粉", "swatch-rose", "#F43F5E"),
+    ] {
+        let preset_btn = gtk::Button::new();
+        preset_btn.add_css_class("settings-accent-swatch");
+        preset_btn.add_css_class(swatch_class);
+        preset_btn.set_valign(gtk::Align::Center);
+        preset_btn.set_tooltip_text(Some(&format!("{name} {hex}")));
+        let entry_ref = form.accent.clone();
+        preset_btn.connect_clicked(move |_| {
+            entry_ref.set_text(hex);
+        });
+        accent_row.append(&preset_btn);
+    }
+    appearance.append(&row("主题强调色", &accent_row));
     appearance.append(&row("模式策略", &form.mode));
 
     let topbar = section(&root, "顶栏");
@@ -268,11 +358,13 @@ fn build_ui(app: &gtk::Application) {
     topbar.append(&row("平板高度 (px)", &form.topbar_tablet));
     topbar.append(&row("动态岛", &form.dynamic_island));
     topbar.append(&row("空闲时隐藏灵动岛", &form.island_idle_hidden));
+    topbar.append(&row("电量图标内显示数字", &form.show_battery_percentage));
     topbar.append(&row("桌面恢复横屏", &form.restore_landscape));
 
     let dock = section(&root, "Dock");
     dock.append(&row("位置", &form.dock_position));
     dock.append(&row("窗口范围", &form.dock_scope));
+    dock.append(&row("开始菜单布局", &form.start_menu_layout));
     dock.append(&row("平板边缘阈值 (px)", &form.tablet_edge_threshold));
     dock.append(&row("固定应用 (逗号分隔 .desktop)", &form.pinned_apps));
 
@@ -292,20 +384,23 @@ fn build_ui(app: &gtk::Application) {
     wallpaper.append(&row("亮色路径", &form.wallpaper_light));
     wallpaper.append(&row("暗色路径", &form.wallpaper_dark));
 
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     buttons.set_halign(gtk::Align::End);
     let reload = gtk::Button::with_label("重新载入");
+    reload.add_css_class("btn-secondary");
     let save = gtk::Button::with_label("保存并应用");
+    save.add_css_class("btn-primary");
     let close = gtk::Button::with_label("关闭");
+    close.add_css_class("btn-ghost");
     buttons.append(&reload);
     buttons.append(&save);
     buttons.append(&close);
     root.append(&buttons);
 
     let status = form.status.clone();
+    status.add_css_class("settings-status");
     status.set_xalign(0.0);
     status.set_wrap(true);
-    status.set_opacity(0.8);
     root.append(&status);
 
     {
@@ -322,6 +417,8 @@ fn build_ui(app: &gtk::Application) {
     }
     {
         let form = Rc::clone(&form);
+        let window_preview = window.clone();
+        let accent_preview = accent_provider.clone();
         save.connect_clicked(move |_| {
             let config = match form.collect() {
                 Ok(config) => config,
@@ -348,10 +445,17 @@ fn build_ui(app: &gtk::Application) {
                 form.status.set_text(&format!("写入配置失败：{error}"));
                 return;
             }
+            window_preview.remove_css_class("theme-light");
+            window_preview.remove_css_class("theme-dark");
+            window_preview.add_css_class(resolve_theme_class(config.theme.scheme));
+            window_preview.remove_css_class("material-glass");
+            window_preview.remove_css_class("material-mica");
+            window_preview.add_css_class(config.theme.material.css_class());
+            accent_preview.load_from_string(&build_accent_css(&config.theme.accent));
             match notify_reload() {
                 Ok(reply) if reply.starts_with("ok") => {
                     form.status.set_text(
-                        "已保存。PaPaPad 已收到通知：主题/模式即时生效；其余设置重启 PaPaPad 后生效。",
+                        "已保存。PaPaPad 已收到通知：主题/材质/强调色/模式即时生效；其余设置重启 PaPaPad 后生效。",
                     );
                 }
                 _ => {

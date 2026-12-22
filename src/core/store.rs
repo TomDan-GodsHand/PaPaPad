@@ -120,12 +120,24 @@ impl AppStore {
                 self.state.dnd = *enabled;
                 DirtyFlags::NOTIFICATIONS
             }
+            AppEvent::TrayItemsChanged(items) => {
+                self.state.tray_items = items.clone();
+                DirtyFlags::TRAY
+            }
+            AppEvent::TrayMenuLoaded { .. } => DirtyFlags::empty(),
             AppEvent::FiveFingerPinch
             | AppEvent::DockEdgeSwipe
             | AppEvent::TopEdgeDrag { .. }
             | AppEvent::TopEdgeDragEnd { .. }
             | AppEvent::PowerMenuRequested
-            | AppEvent::ShutdownSplash { .. } => DirtyFlags::empty(),
+            | AppEvent::ToggleStartMenu
+            | AppEvent::ShutdownSplash { .. }
+            | AppEvent::PinnedAppsChanged(_)
+            | AppEvent::StartMenuLayoutChanged(_)
+            | AppEvent::SurfaceMaterialChanged(_)
+            | AppEvent::AccentColorChanged(_)
+            | AppEvent::ShowBatteryPercentageChanged(_)
+            | AppEvent::TrayHiddenIdsChanged(_) => DirtyFlags::empty(),
             AppEvent::ThemeChanged { scheme } => {
                 self.state.theme_scheme = *scheme;
                 DirtyFlags::THEME

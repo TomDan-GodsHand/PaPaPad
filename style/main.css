@@ -13,16 +13,21 @@
 @define-color papapad_text_dark #F8FAFC;
 @define-color papapad_text_secondary_light #475569;
 @define-color papapad_text_secondary_dark #94A3B8;
-@define-color papapad_accent_light #3B82F6;
-@define-color papapad_accent_dark #60A5FA;
+@define-color papapad_accent #EB762A;
+@define-color papapad_accent_light #EB762A;
+@define-color papapad_accent_dark #EB762A;
+@define-color papapad_accent_hover rgba(235, 118, 42, 0.72);
+@define-color papapad_accent_soft rgba(235, 118, 42, 0.20);
+@define-color papapad_accent_tint rgba(235, 118, 42, 0.10);
+@define-color papapad_accent_glow rgba(235, 118, 42, 0.38);
 @define-color papapad_success_light #10B981;
 @define-color papapad_success_dark #34D399;
 @define-color papapad_danger_light #E11D48;
 @define-color papapad_danger_dark #FB7185;
-@define-color papapad_button_light rgba(59, 130, 246, 0.12);
-@define-color papapad_button_dark rgba(96, 165, 250, 0.18);
-@define-color papapad_button_hover_light rgba(59, 130, 246, 0.22);
-@define-color papapad_button_hover_dark rgba(96, 165, 250, 0.30);
+@define-color papapad_button_light rgba(235, 118, 42, 0.12);
+@define-color papapad_button_dark rgba(235, 118, 42, 0.18);
+@define-color papapad_button_hover_light rgba(235, 118, 42, 0.22);
+@define-color papapad_button_hover_dark rgba(235, 118, 42, 0.30);
 @define-color papapad_shadow_light rgba(15, 23, 42, 0.18);
 @define-color papapad_shadow_dark rgba(0, 0, 0, 0.45);
 
@@ -87,6 +92,129 @@ window.papapad-surface {
   font-weight: bold;
 }
 
+/* ── System Tray (StatusNotifierItem，无背景极简图标簇) ─────────────── */
+.tray-cluster,
+.theme-dark .tray-cluster,
+.material-glass.theme-light .tray-cluster,
+.material-glass.theme-dark .tray-cluster,
+.material-mica.theme-light .tray-cluster,
+.material-mica.theme-dark .tray-cluster {
+  padding: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+
+.notif-cluster {
+  padding: 0;
+  background-color: transparent;
+}
+
+/* 托盘与消息簇之间的极细竖向分隔线（两簇都有内容时才显示） */
+.topbar-cluster-separator {
+  min-width: 1px;
+  min-height: 12px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 999px;
+  background-color: @papapad_text_light;
+  opacity: 0.18;
+}
+
+.text-on-dark .topbar-cluster-separator {
+  background-color: @papapad_text_dark;
+}
+
+.text-on-light .topbar-cluster-separator {
+  background-color: @papapad_text_light;
+}
+
+.notif-icon-button {
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0 4px;
+  border-radius: 999px;
+}
+
+.notif-overflow-badge {
+  min-height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.text-on-dark .notif-icon-button,
+.text-on-dark .status-icon {
+  color: @papapad_text_dark;
+}
+
+.text-on-light .notif-icon-button,
+.text-on-light .status-icon {
+  color: @papapad_text_light;
+}
+
+.status-icon-dim {
+  opacity: 0.48;
+}
+
+.status-icon-accent {
+  color: @papapad_accent;
+}
+
+.tray-button {
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0 4px;
+  border-radius: 999px;
+}
+
+.tray-overflow-button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tray-overflow-pill {
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.text-on-dark .tray-button,
+.text-on-dark .tray-overflow-button,
+.text-on-dark .tray-overflow-pill {
+  color: @papapad_text_dark;
+}
+
+.text-on-light .tray-button,
+.text-on-light .tray-overflow-button,
+.text-on-light .tray-overflow-pill {
+  color: @papapad_text_light;
+}
+
+.tray-fallback-label {
+  min-width: 16px;
+  min-height: 16px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.tray-popover-row {
+  padding: 6px 10px;
+}
+
 /* ── Dynamic Island ─────────────────────────────────────────────────── */
 .dynamic-island {
   min-height: 22px;
@@ -107,6 +235,34 @@ window.papapad-surface {
   background-color: @papapad_surface_strong_dark;
   border-color: @papapad_border_dark;
   color: @papapad_text_dark;
+}
+
+.material-glass.theme-light .dynamic-island,
+.material-glass.theme-light .dynamic-island:hover {
+  background-color: rgba(255, 255, 255, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+.material-glass.theme-dark .dynamic-island,
+.material-glass.theme-dark .dynamic-island:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+.material-mica.theme-light .dynamic-island,
+.material-mica.theme-light .dynamic-island:hover {
+  background-image: linear-gradient(145deg, rgba(250, 249, 246, 0.94), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.10);
+}
+
+.material-mica.theme-dark .dynamic-island,
+.material-mica.theme-dark .dynamic-island:hover {
+  background-image: linear-gradient(145deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
 }
 
 .island-idle-bar {
@@ -159,13 +315,17 @@ window.papapad-surface {
 }
 
 .dock-frame {
-  padding: 4px 12px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  border: none;
   background-color: transparent;
+  background-image: none;
+  box-shadow: none;
 }
 
 .dock-button {
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: 14px;
   border: 1px solid transparent;
   background-color: transparent;
   background-image: none;
@@ -182,8 +342,12 @@ window.papapad-surface {
   background-color: @papapad_button_hover_dark;
 }
 
+/* 开始按钮图标颜色直接跟随这里的 color，修改即可实时热重载换色。 */
 .dock-start {
   background-color: transparent;
+  padding: 5px;
+  min-width: 38px;
+  min-height: 38px;
 }
 
 .dock-app {
@@ -196,6 +360,7 @@ window.papapad-surface {
   padding: 8px 4px;
 }
 
+.dock-vertical .dock-start,
 .dock-vertical .dock-app {
   min-width: 30px;
   min-height: 30px;
@@ -246,68 +411,301 @@ window.papapad-surface {
 }
 
 .start-menu-backdrop {
-  background-color: rgba(0, 0, 0, 0.58);
+  background-color: rgba(246, 245, 242, 0.88);
 }
 
-.start-menu-panel {
-  padding: 22px;
-  border-radius: 22px;
-  background-color: @papapad_surface_strong_light;
-  border: 1px solid @papapad_border_light;
-  box-shadow: 0 16px 48px @papapad_shadow_light;
+.theme-dark .start-menu-backdrop {
+  background-color: rgba(10, 12, 18, 0.84);
+}
+
+.start-menu-container {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
   color: @papapad_text_light;
 }
 
-.theme-dark .start-menu-panel {
-  background-color: @papapad_surface_strong_dark;
-  border-color: @papapad_border_dark;
+.theme-dark .start-menu-container {
   color: @papapad_text_dark;
+}
+
+.start-alpha-header {
+  font-size: 12px;
+  font-weight: 700;
+  color: @papapad_accent;
+  padding: 10px 12px 2px 12px;
+}
+
+.start-row-button {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  border: 1px solid transparent;
+  color: @papapad_text_light;
+}
+
+.start-row-button:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+}
+
+.theme-dark .start-row-button {
+  color: @papapad_text_dark;
+}
+
+.theme-dark .start-row-button:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.start-row-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.start-pin-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+}
+
+.start-app-fallback-sm {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .start-search {
   min-height: 42px;
-  padding: 0 14px;
-  border-radius: 12px;
-  background-color: #FFFFFF;
+  padding: 0 16px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.88);
+  border: 1px solid @papapad_border_light;
   color: @papapad_text_light;
-  font-size: 17px;
+  font-size: 15px;
 }
 
 .theme-dark .start-search {
-  background-color: #0F172A;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: @papapad_border_dark;
   color: @papapad_text_dark;
 }
 
+.material-glass.theme-light .start-search {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+.material-glass.theme-dark .start-search {
+  background-color: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.material-mica.theme-light .start-search {
+  background-image: linear-gradient(145deg, rgba(250, 249, 246, 0.94), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.material-mica.theme-dark .start-search {
+  background-image: linear-gradient(145deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
 .start-close {
-  padding: 8px 14px;
-  border-radius: 10px;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 999px;
   background-color: @papapad_button_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_light;
+  font-size: 14px;
 }
 
 .theme-dark .start-close {
   background-color: @papapad_button_dark;
-}
-
-.start-app-button {
-  min-height: 34px;
-  border-radius: 14px;
-  background-color: @papapad_button_light;
-  color: @papapad_text_light;
-}
-
-.theme-dark .start-app-button {
-  background-color: @papapad_button_dark;
   color: @papapad_text_dark;
 }
 
-.mode-desktop .start-app-button {
-  padding: 10px 8px;
+.start-settings-fab {
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: @papapad_button_light;
+  background-image: none;
+  box-shadow: 0 8px 24px @papapad_shadow_light;
+  border: 1px solid @papapad_border_light;
+  color: @papapad_text_light;
+}
+
+.start-settings-fab:hover {
+  background-color: @papapad_button_hover_light;
+}
+
+.theme-dark .start-settings-fab {
+  background-color: rgba(255, 255, 255, 0.10);
+  border-color: @papapad_border_dark;
+  color: @papapad_text_dark;
+}
+
+.theme-dark .start-settings-fab:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.material-glass.theme-light .start-settings-fab {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.material-glass.theme-dark .start-settings-fab {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.material-mica.theme-light .start-settings-fab {
+  background-image: linear-gradient(145deg, rgba(250, 249, 246, 0.94), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.material-mica.theme-dark .start-settings-fab {
+  background-image: linear-gradient(145deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.start-app-button {
+  min-height: 92px;
+  border-radius: 14px;
+  padding: 12px 6px;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  border: 1px solid transparent;
+  color: @papapad_text_light;
+}
+
+.start-app-button:hover {
+  background-color: @papapad_button_light;
+  border-color: @papapad_border_light;
+}
+
+.theme-dark .start-app-button {
+  color: @papapad_text_dark;
+}
+
+.theme-dark .start-app-button:hover {
+  background-color: @papapad_button_dark;
+  border-color: @papapad_border_dark;
+}
+
+.start-app-fallback {
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 14px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.start-pin-badge {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  border: 1.5px solid #FFFFFF;
+}
+
+.start-app-name {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mode-tablet .start-app-name {
   font-size: 13px;
 }
 
-.mode-tablet .start-app-button {
-  padding: 18px 12px;
-  font-size: 16px;
+
+
+/* ── 右键 / 长按上下文弹出菜单（开始菜单 & Dock 共用） ────────────────── */
+.papapad-context-menu > contents {
+  padding: 4px;
+  border-radius: 14px;
+  background-color: @papapad_surface_strong_light;
+  border: 1px solid @papapad_border_light;
+  box-shadow: 0 12px 32px @papapad_shadow_light;
+}
+
+.theme-dark .papapad-context-menu > contents {
+  background-color: @papapad_surface_strong_dark;
+  border-color: @papapad_border_dark;
+}
+
+.context-menu-item {
+  min-width: 148px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_light;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.context-menu-item:hover {
+  background-color: @papapad_button_hover_light;
+}
+
+.theme-dark .context-menu-item {
+  color: @papapad_text_dark;
+}
+
+.theme-dark .context-menu-item:hover {
+  background-color: @papapad_button_hover_dark;
+}
+
+.context-menu-item:disabled {
+  opacity: 0.45;
+}
+
+.context-menu-separator {
+  min-height: 1px;
+  margin: 4px 10px;
+  background-color: @papapad_border_light;
+}
+
+.theme-dark .context-menu-separator {
+  background-color: @papapad_border_dark;
+}
+
+.context-menu-submenu {
+  margin-left: 12px;
+  padding-left: 6px;
+  border-left: 2px solid @papapad_border_light;
+}
+
+.theme-dark .context-menu-submenu {
+  border-left-color: @papapad_border_dark;
+}
+
+window.desktop-window {
+  background-color: transparent;
+}
+
+.desktop-canvas {
+  background-color: rgba(0, 0, 0, 0.01);
 }
 
 /* ── Phase 3 双页面板：通知中心 ←→ 控制中心 ───────────────────────── */
@@ -330,7 +728,7 @@ window.papapad-surface {
 
 .center-panel {
   padding: 24px;
-  border-radius: 22px;
+  border-radius: 28px;
   background-color: @papapad_surface_strong_light;
   border: 1px solid @papapad_border_light;
   box-shadow: 0 16px 48px @papapad_shadow_light;
@@ -394,33 +792,56 @@ window.papapad-surface {
   background-color: rgba(255, 255, 255, 0.34);
 }
 
-/* 滑杆：iPadOS 风格细长胶囊 + 白色圆钮。 */
+.center-panel.center-panel-control .center-tile.center-tile-active {
+  background-color: @papapad_accent;
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow: 0 6px 20px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  color: #FFFFFF;
+}
+
+.center-panel.center-panel-control .center-tile.center-tile-active:hover {
+  background-color: @papapad_accent_hover;
+}
+
+/* 滑杆：定稿 4 · 液态玻璃水滴滑块（扁宽透明高光胶囊滑块 + 动态主题色填充） */
 .center-slider trough {
-  min-height: 10px;
+  min-height: 8px;
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.22);
+  background-color: rgba(15, 23, 42, 0.12);
   border: none;
+}
+
+.theme-dark .center-slider trough,
+.center-panel.center-panel-control .center-slider trough {
+  background-color: rgba(255, 255, 255, 0.16);
 }
 
 .center-slider trough highlight {
-  min-height: 10px;
+  min-height: 8px;
   border-radius: 999px;
-  background-color: #0a84ff;
+  background-color: @papapad_accent;
 }
 
 .center-slider slider {
-  min-width: 24px;
-  min-height: 24px;
-  margin: -7px;
+  min-width: 28px;
+  min-height: 18px;
+  margin: -5px -2px;
   border-radius: 999px;
-  background-color: #ffffff;
-  border: none;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  background-color: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow: 0 3px 10px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.theme-dark .center-slider slider,
+.center-panel.center-panel-control .center-slider slider {
+  background-color: rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 3px 10px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .center-title {
   font-size: 20px;
-  font-weight: bold;
+  font-weight: 600;
   color: @papapad_text_light;
 }
 
@@ -430,7 +851,7 @@ window.papapad-surface {
 
 .center-clock {
   font-size: 40px;
-  font-weight: 300;
+  font-weight: 200;
   color: #ffffff;
 }
 
@@ -485,13 +906,13 @@ window.papapad-surface {
 .center-tile,
 .center-close {
   padding: 14px 12px;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid transparent;
   background-color: @papapad_button_light;
   background-image: none;
   box-shadow: none;
   color: @papapad_text_light;
-  font-weight: bold;
+  font-weight: 600;
 }
 
 .theme-dark .center-tile,
@@ -500,9 +921,43 @@ window.papapad-surface {
   color: @papapad_text_dark;
 }
 
+.material-glass.theme-light .center-tile,
+.material-glass.theme-light .center-notification-row {
+  background-color: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+.material-glass.theme-dark .center-tile,
+.material-glass.theme-dark .center-notification-row {
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.material-mica.theme-light .center-tile,
+.material-mica.theme-light .center-notification-row {
+  background-image: linear-gradient(155deg, rgba(250, 249, 246, 0.90), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.material-mica.theme-dark .center-tile,
+.material-mica.theme-dark .center-notification-row {
+  background-image: linear-gradient(155deg, rgba(30, 32, 42, 0.88), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.center-tile.center-tile-active {
+  background-color: @papapad_accent;
+  background-image: none;
+  border-color: rgba(255, 255, 255, 0.30);
+  box-shadow: 0 6px 18px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
+}
+
 .center-close {
   padding: 9px 16px;
-  border-radius: 14px;
+  border-radius: 999px;
 }
 
 .center-notifications-list {
@@ -511,7 +966,7 @@ window.papapad-surface {
 
 .center-notification-row {
   padding: 12px 14px;
-  border-radius: 18px;
+  border-radius: 20px;
   background-color: @papapad_button_light;
 }
 
@@ -595,7 +1050,7 @@ window.papapad-surface {
 .lock-entry {
   min-width: 340px;
   padding: 12px 16px;
-  border-radius: 16px;
+  border-radius: 14px;
   background-color: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #ffffff;
@@ -604,16 +1059,16 @@ window.papapad-surface {
 
 .lock-unlock {
   padding: 12px 28px;
-  border-radius: 16px;
+  border-radius: 999px;
   border: none;
-  background-color: #0a84ff;
+  background-color: @papapad_accent;
   color: #ffffff;
   font-size: 16px;
-  font-weight: bold;
+  font-weight: 600;
 }
 
 .lock-unlock:hover {
-  background-color: #2a95ff;
+  background-color: @papapad_accent_hover;
 }
 
 .lock-error {
@@ -634,7 +1089,7 @@ window.papapad-surface {
 
 .power-menu-panel {
   padding: 28px;
-  border-radius: 26px;
+  border-radius: 28px;
   background-color: @papapad_surface_strong_light;
   border: 1px solid @papapad_border_light;
   box-shadow: 0 18px 56px @papapad_shadow_light;
@@ -647,9 +1102,41 @@ window.papapad-surface {
   color: @papapad_text_dark;
 }
 
+.material-glass.theme-light .power-menu-panel,
+.material-glass.theme-light .island-card-panel,
+.material-glass.theme-light .papapad-context-menu > contents {
+  background-color: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+.material-glass.theme-dark .power-menu-panel,
+.material-glass.theme-dark .island-card-panel,
+.material-glass.theme-dark .papapad-context-menu > contents {
+  background-color: rgba(20, 23, 32, 0.50);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+.material-mica.theme-light .power-menu-panel,
+.material-mica.theme-light .island-card-panel,
+.material-mica.theme-light .papapad-context-menu > contents {
+  background-image: linear-gradient(155deg, rgba(250, 249, 246, 0.94), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.10);
+}
+
+.material-mica.theme-dark .power-menu-panel,
+.material-mica.theme-dark .island-card-panel,
+.material-mica.theme-dark .papapad-context-menu > contents {
+  background-image: linear-gradient(155deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.44);
+}
+
 .power-menu-title {
   font-size: 26px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .power-menu-hint {
@@ -662,7 +1149,7 @@ window.papapad-surface {
   min-width: 200px;
   min-height: 76px;
   padding: 12px 20px;
-  border-radius: 18px;
+  border-radius: 20px;
   border: none;
   background-color: @papapad_button_light;
   background-image: none;
@@ -675,6 +1162,24 @@ window.papapad-surface {
 .theme-dark .power-menu-button {
   background-color: @papapad_button_dark;
   color: @papapad_text_dark;
+}
+
+.power-menu-button:hover {
+  background-color: @papapad_button_hover_light;
+}
+
+.power-menu-button:active {
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+}
+
+.theme-dark .power-menu-button:hover {
+  background-color: @papapad_button_hover_dark;
+}
+
+.theme-dark .power-menu-button:active {
+  background-color: @papapad_accent;
+  color: #FFFFFF;
 }
 
 /* ── 灵动岛展开媒体卡片 ─────────────────────────────────────────────── */
@@ -690,7 +1195,7 @@ window.papapad-surface {
 .island-card-panel {
   min-width: 420px;
   padding: 16px 18px;
-  border-radius: 22px;
+  border-radius: 20px;
   background-color: @papapad_surface_strong_light;
   border: 1px solid @papapad_border_light;
   box-shadow: 0 14px 40px @papapad_shadow_light;
@@ -706,8 +1211,8 @@ window.papapad-surface {
 .island-card-cover {
   min-width: 48px;
   min-height: 48px;
-  border-radius: 12px;
-  background-color: #0a84ff;
+  border-radius: 14px;
+  background-color: @papapad_accent;
   color: #ffffff;
   font-size: 24px;
 }
@@ -746,27 +1251,264 @@ window.papapad-surface {
 }
 
 .shutdown-splash-root {
-  background-color: #081224;
-  background-image: linear-gradient(135deg, #07101f 0%, #162844 50%, #07101f 100%);
+  background-color: #000000;
+  background-image: none;
 }
 
-.shutdown-splash-mark {
-  min-width: 220px;
-  min-height: 220px;
-  border-radius: 52px;
-  background-color: #0a84ff;
-  color: #ffffff;
-  font-size: 112px;
-  font-weight: 700;
+.shutdown-splash-picture {
+  background-color: transparent;
 }
 
-.shutdown-splash-brand {
-  font-size: 118px;
-  font-weight: 300;
-  color: #ffffff;
+/* ── Design Language v1.0 核心控件原语 ──────────────────────────────── */
+.btn-primary {
+  padding: 9px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background-color: @papapad_accent;
+  background-image: none;
+  box-shadow: 0 6px 18px @papapad_accent_glow, inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.shutdown-splash-subtitle {
-  font-size: 32px;
-  color: rgba(255, 255, 255, 0.68);
+.btn-primary:hover {
+  background-color: @papapad_accent_hover;
 }
+
+.btn-secondary {
+  padding: 9px 20px;
+  border-radius: 999px;
+  background-color: @papapad_button_light;
+  background-image: none;
+  border: 1px solid @papapad_border_light;
+  box-shadow: none;
+  color: @papapad_text_light;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.btn-secondary:hover {
+  background-color: @papapad_button_hover_light;
+}
+
+.theme-dark .btn-secondary {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: @papapad_text_dark;
+}
+
+.theme-dark .btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.20);
+}
+
+.btn-ghost {
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_secondary_light;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.btn-ghost:hover {
+  background-color: @papapad_accent_soft;
+  color: @papapad_text_light;
+}
+
+.theme-dark .btn-ghost {
+  color: @papapad_text_secondary_dark;
+}
+
+.theme-dark .btn-ghost:hover {
+  background-color: @papapad_accent_soft;
+  color: @papapad_text_dark;
+}
+
+.btn-icon {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: @papapad_button_light;
+  background-image: none;
+  border: 1px solid @papapad_border_light;
+  box-shadow: none;
+  color: @papapad_text_light;
+}
+
+.theme-dark .btn-icon {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: @papapad_text_dark;
+}
+
+/* ── 全局 Switch 开关（46×26px 胶囊 + 纯白圆钮） ────────────────────── */
+switch {
+  min-width: 46px;
+  min-height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background-color: rgba(15, 23, 42, 0.14);
+  background-image: none;
+  box-shadow: none;
+  color: transparent;
+}
+
+.theme-dark switch {
+  border-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+switch:checked {
+  border-color: rgba(255, 255, 255, 0.28);
+  background-color: @papapad_accent;
+  box-shadow: 0 4px 14px @papapad_accent_glow;
+}
+
+switch slider {
+  min-width: 20px;
+  min-height: 20px;
+  margin: 2px;
+  border-radius: 999px;
+  border: none;
+  background-color: #FFFFFF;
+  background-image: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+/* ── 设置应用（Design Language v1.0 卡片化） ─────────────────────────── */
+window.settings-window.theme-light {
+  background-color: #F4F3F0;
+  background-image: linear-gradient(155deg, #F8F7F4 0%, #EFECE6 100%);
+  color: @papapad_text_light;
+}
+
+window.settings-window.theme-dark {
+  background-color: #0E1117;
+  background-image: linear-gradient(155deg, #0E1117 0%, #151924 100%);
+  color: @papapad_text_dark;
+}
+
+.settings-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: @papapad_text_light;
+}
+
+.theme-dark .settings-title {
+  color: @papapad_text_dark;
+}
+
+.settings-hint,
+.settings-status {
+  font-size: 12px;
+  color: @papapad_text_secondary_light;
+}
+
+.theme-dark .settings-hint,
+.theme-dark .settings-status {
+  color: @papapad_text_secondary_dark;
+}
+
+.settings-card {
+  padding: 16px 18px;
+  border-radius: 20px;
+  background-color: @papapad_surface_strong_light;
+  border: 1px solid @papapad_border_light;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.theme-dark .settings-card {
+  background-color: @papapad_surface_strong_dark;
+  border-color: @papapad_border_dark;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+}
+
+.material-glass.theme-light .settings-card {
+  background-color: rgba(255, 255, 255, 0.60);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.material-glass.theme-dark .settings-card {
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+
+.material-mica.theme-light .settings-card {
+  background-image: linear-gradient(155deg, rgba(252, 251, 249, 0.94), @papapad_accent_tint);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+}
+
+.material-mica.theme-dark .settings-card {
+  background-image: linear-gradient(155deg, rgba(26, 28, 36, 0.92), @papapad_accent_tint);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+
+.settings-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @papapad_accent;
+}
+
+.settings-row {
+  min-height: 36px;
+}
+
+.settings-row-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: @papapad_text_light;
+}
+
+.theme-dark .settings-row-label {
+  color: @papapad_text_dark;
+}
+
+.settings-window entry,
+.settings-window spinbutton,
+.settings-window dropdown > button {
+  min-height: 34px;
+  border-radius: 14px;
+  border: 1px solid @papapad_border_light;
+  background-color: rgba(255, 255, 255, 0.80);
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_text_light;
+}
+
+.theme-dark .settings-window entry,
+.theme-dark .settings-window spinbutton,
+.theme-dark .settings-window dropdown > button {
+  border-color: @papapad_border_dark;
+  background-color: rgba(255, 255, 255, 0.09);
+  color: @papapad_text_dark;
+}
+
+.settings-window entry:focus-within,
+.settings-window spinbutton:focus-within {
+  border-color: @papapad_accent;
+}
+
+.settings-accent-swatch {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  background-image: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20);
+}
+
+.settings-accent-swatch.swatch-orange { background-color: #EB762A; }
+.settings-accent-swatch.swatch-blue { background-color: #3B82F6; }
+.settings-accent-swatch.swatch-green { background-color: #10B981; }
+.settings-accent-swatch.swatch-purple { background-color: #8B5CF6; }
+.settings-accent-swatch.swatch-rose { background-color: #F43F5E; }

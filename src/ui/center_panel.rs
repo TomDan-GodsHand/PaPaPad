@@ -135,6 +135,7 @@ impl CenterPanelUi {
         title_label.set_hexpand(true);
         let close_button = gtk::Button::with_label("关闭");
         close_button.add_css_class("center-close");
+        close_button.add_css_class("btn-secondary");
         header.append(&title_label);
         header.append(&close_button);
 
@@ -170,6 +171,7 @@ impl CenterPanelUi {
         notifications_list.add_css_class("center-notifications-list");
         let clear_notifications_button = gtk::Button::with_label("清空全部");
         clear_notifications_button.add_css_class("center-close");
+        clear_notifications_button.add_css_class("btn-secondary");
         clear_notifications_button.set_halign(gtk::Align::Start);
         notifications_page.append(&notifications_title);
         notifications_page.append(&notifications_hint);
@@ -507,9 +509,10 @@ impl CenterPanelUi {
 
     /// 顶边下拉过程中由 evdev 连续驱动：从顶部往下露出（surface 高度跟手）。
     pub fn begin_top_drag(self: &Rc<Self>, progress: f64, left: bool) {
+        let generation = self.reveal_generation.get() + 1;
         if !self.open.get() {
             self.top_dragging.set(true);
-            self.reveal_generation.set(self.reveal_generation.get() + 1);
+            self.reveal_generation.set(generation);
             self.open.set(true);
             self.resize_to_monitor();
             self.switch_page(if left {
@@ -521,9 +524,20 @@ impl CenterPanelUi {
             self.apply_reveal_fraction(progress.clamp(0.0, 1.0));
             self.window.present();
         } else if self.top_dragging.get() {
-            self.reveal_generation.set(self.reveal_generation.get() + 1);
+            self.reveal_generation.set(generation);
             self.apply_reveal_fraction(progress.clamp(0.0, 1.0));
+        } else {
+            return;
         }
+        let weak = Rc::downgrade(self);
+        let _ = gtk::glib::timeout_add_local_once(Duration::from_millis(650), move || {
+            if let Some(ui) = weak.upgrade() {
+                if ui.top_dragging.get() && ui.reveal_generation.get() == generation {
+                    warn!("顶边拖拽看门狗触发，自动结束拖拽态");
+                    ui.end_top_drag(ui.reveal_fraction.get() >= 0.15, left);
+                }
+            }
+        });
     }
 
     pub fn end_top_drag(self: &Rc<Self>, open: bool, _left: bool) {
@@ -644,6 +658,12 @@ impl CenterPanelUi {
         self.window.add_css_class(class);
     }
 
+    pub fn set_material_class(&self, class: &str) {
+        self.window.remove_css_class("material-glass");
+        self.window.remove_css_class("material-mica");
+        self.window.add_css_class(class);
+    }
+
     fn switch_page(&self, page: CenterPage) {
         self.stack
             .set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -720,6 +740,7 @@ impl CenterPanelUi {
                 "静音"
             },
         );
+        set_tile_active(&self.mute_button, state.audio.muted);
         self.rotation_locked.set(state.rotation_locked);
         set_tile_text(
             &self.rotation_button,
@@ -729,11 +750,13 @@ impl CenterPanelUi {
                 "旋转锁：关"
             },
         );
+        set_tile_active(&self.rotation_button, state.rotation_locked);
         self.mode_policy.set(state.mode_policy);
         set_tile_text(
             &self.mode_button,
             &format!("模式：{}", state.mode_policy.label()),
         );
+        set_tile_active(&self.mode_button, state.mode_policy != ModePolicy::Auto);
         self.dnd.set(state.dnd);
         set_tile_text(
             &self.dnd_button,
@@ -743,6 +766,7 @@ impl CenterPanelUi {
                 "勿扰：关"
             },
         );
+        set_tile_active(&self.dnd_button, state.dnd);
         self.theme_scheme.set(state.theme_scheme);
         set_tile_text(
             &self.theme_button,
@@ -761,6 +785,7 @@ impl CenterPanelUi {
                 "Wi‑Fi：关"
             },
         );
+        set_tile_active(&self.wifi_button, state.wifi.enabled);
         self.bluetooth_powered.set(state.bluetooth.powered);
         set_tile_text(
             &self.bluetooth_button,
@@ -770,6 +795,7 @@ impl CenterPanelUi {
                 "蓝牙：关"
             },
         );
+        set_tile_active(&self.bluetooth_button, state.bluetooth.powered);
         let profile = state.battery.power_profile.clone();
         let profile_label = match profile.as_str() {
             "power-saver" => "省电",
@@ -779,6 +805,7 @@ impl CenterPanelUi {
             other => other,
         };
         set_tile_text(&self.power_button, &format!("电源：{profile_label}"));
+        set_tile_active(&self.power_button, profile == "performance");
         *self.power_profile.borrow_mut() = profile;
 
         let wifi = if state.wifi.enabled {
@@ -910,6 +937,15 @@ fn icon_tile(icon_name: &str, text: &str) -> gtk::Button {
     content.append(&label);
     button.set_child(Some(&content));
     button
+}
+
+/// 切换控制中心磁贴的激活态视觉类名。
+fn set_tile_active(button: &gtk::Button, active: bool) {
+    if active {
+        button.add_css_class("center-tile-active");
+    } else {
+        button.remove_css_class("center-tile-active");
+    }
 }
 
 /// 动态更新 `icon_tile` 内的文字标签，保留左侧图标。

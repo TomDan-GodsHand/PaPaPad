@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=PaPaPad
+Description=PaPaPad hand-drawn quirky stop-motion boot and shutdown splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/papapad
+ScriptFile=/usr/share/plymouth/themes/papapad/papapad.script

@@ -1,0 +1,124 @@
+// PaPaPad Plymouth 主题脚本：手绘字母原地怪异跳动闪现（10fps 怪诞定格）
+// 纯黑背景无缝衔接 Surface UEFI 黑屏，原生 640x264 帧零缩放秒出首帧。
+
+Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+
+INTRO_COUNT = 10;
+LOOP_COUNT = 16;
+// Plymouth refresh_callback 默认 50Hz，每 5 tick = 100ms = 10fps
+TICKS_PER_FRAME = 5;
+
+fun pad2(n) {
+  if (n < 10) return "0" + n;
+  return "" + n;
+}
+
+sample = Image("frames/loop-00.png");
+base_w = sample.GetWidth();
+base_h = sample.GetHeight();
+
+// 仅在屏幕比例差距很大时才缩放；Surface（1368x912 逻辑屏）直接原图 0 开销渲染
+need_scale = 0;
+target_w = base_w;
+target_h = base_h;
+if (screen_w < base_w + 80 || screen_w > base_w * 3) {
+  need_scale = 1;
+  target_w = Math.Int(screen_w * 0.46);
+  if (target_w > screen_w - 80) target_w = screen_w - 80;
+  if (target_w < 320) target_w = 320;
+  target_h = Math.Int(base_h * target_w / base_w);
+}
+
+intro_frames = [];
+for (i = 0; i < INTRO_COUNT; i++) {
+  img = Image("frames/intro-" + pad2(i) + ".png");
+  if (need_scale) intro_frames[i] = img.Scale(target_w, target_h);
+  else intro_frames[i] = img;
+}
+
+loop_frames = [];
+for (i = 0; i < LOOP_COUNT; i++) {
+  img = Image("frames/loop-" + pad2(i) + ".png");
+  if (need_scale) loop_frames[i] = img.Scale(target_w, target_h);
+  else loop_frames[i] = img;
+}
+
+sprite = Sprite();
+sprite.SetX(Math.Int((screen_w - target_w) / 2));
+sprite.SetY(Math.Int((screen_h - target_h) / 2));
+sprite.SetZ(10);
+
+mode = Plymouth.GetMode();
+is_shutdown = (mode == "shutdown" || mode == "reboot");
+
+tick = 0;
+frame_idx = 0;
+in_intro = !is_shutdown;
+
+if (in_intro) {
+  sprite.SetImage(intro_frames[0]);
+} else {
+  sprite.SetImage(loop_frames[0]);
+}
+
+fun refresh_callback() {
+  tick++;
+  if (tick % TICKS_PER_FRAME != 0) return;
+
+  if (in_intro) {
+    frame_idx++;
+    if (frame_idx < INTRO_COUNT) {
+      sprite.SetImage(intro_frames[frame_idx]);
+    } else {
+      in_intro = 0;
+      frame_idx = 0;
+      sprite.SetImage(loop_frames[0]);
+    }
+  } else {
+    frame_idx = (frame_idx + 1) % LOOP_COUNT;
+    sprite.SetImage(loop_frames[frame_idx]);
+  }
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun message_callback(text) {}
+Plymouth.SetMessageFunction(message_callback);
+
+prompt_sprite = Sprite();
+prompt_sprite.SetZ(20);
+bullets_sprite = Sprite();
+bullets_sprite.SetZ(20);
+
+fun display_password_callback(prompt, bullets) {
+  prompt_img = Image.Text(prompt, 0.94, 0.56, 0.25, 1.0, "Sans 16");
+  prompt_sprite.SetImage(prompt_img);
+  prompt_sprite.SetX(Math.Int((screen_w - prompt_img.GetWidth()) / 2));
+  prompt_sprite.SetY(Math.Int((screen_h + target_h) / 2 + 28));
+  prompt_sprite.SetOpacity(1);
+
+  dot_str = "";
+  for (i = 0; i < bullets; i++) dot_str = dot_str + "• ";
+  b_img = Image.Text(dot_str, 1.0, 1.0, 1.0, 1.0, "Sans 18");
+  bullets_sprite.SetImage(b_img);
+  bullets_sprite.SetX(Math.Int((screen_w - b_img.GetWidth()) / 2));
+  bullets_sprite.SetY(Math.Int((screen_h + target_h) / 2 + 64));
+  bullets_sprite.SetOpacity(1);
+}
+
+fun display_normal_callback() {
+  prompt_sprite.SetOpacity(0);
+  bullets_sprite.SetOpacity(0);
+}
+
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+fun quit_callback() {
+  sprite.SetOpacity(0);
+}
+Plymouth.SetQuitFunction(quit_callback);

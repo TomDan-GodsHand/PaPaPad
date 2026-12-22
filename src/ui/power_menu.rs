@@ -15,7 +15,7 @@ use crate::protocol::AppCommand;
 
 pub struct PowerMenuUi {
     window: gtk::ApplicationWindow,
-    open: Cell<bool>,
+    open: Rc<Cell<bool>>,
     commands: Sender<AppCommand>,
 }
 
@@ -75,15 +75,26 @@ impl PowerMenuUi {
             ("power-menu-button-poweroff", "关机", AppCommand::PowerOff),
             ("power-menu-button-logout", "注销", AppCommand::Logout),
         ];
+        let window_for_buttons = window.clone();
+        let open_flag = Rc::new(Cell::new(false));
         for (index, (class, label, command)) in entries.into_iter().enumerate() {
             let button = gtk::Button::with_label(label);
             button.add_css_class("power-menu-button");
             button.add_css_class(class);
             button.set_hexpand(true);
             let commands = commands.clone();
+            let win_ref = window_for_buttons.clone();
+            let open_ref = Rc::clone(&open_flag);
             button.connect_clicked(move |_| {
+                info!(label, "电源菜单按钮被点击");
+                if matches!(command, AppCommand::Hibernate | AppCommand::Logout) {
+                    if open_ref.replace(false) {
+                        win_ref.set_visible(false);
+                        win_ref.set_keyboard_mode(KeyboardMode::None);
+                    }
+                }
                 if let Err(error) = commands.try_send(command.clone()) {
-                    warn!(%error, "电源菜单命令发送失败");
+                    warn!(%error, label, "电源菜单命令发送失败");
                 }
             });
             grid.attach(&button, (index % 2) as i32, (index / 2) as i32, 1, 1);
@@ -99,7 +110,7 @@ impl PowerMenuUi {
 
         let ui = Rc::new(Self {
             window,
-            open: Cell::new(false),
+            open: open_flag,
             commands,
         });
         let _ = &ui.commands;
@@ -151,6 +162,12 @@ impl PowerMenuUi {
     pub fn set_theme_class(&self, class: &str) {
         self.window.remove_css_class("theme-light");
         self.window.remove_css_class("theme-dark");
+        self.window.add_css_class(class);
+    }
+
+    pub fn set_material_class(&self, class: &str) {
+        self.window.remove_css_class("material-glass");
+        self.window.remove_css_class("material-mica");
         self.window.add_css_class(class);
     }
 

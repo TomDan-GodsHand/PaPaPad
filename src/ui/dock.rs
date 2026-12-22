@@ -8,7 +8,7 @@
 //! - 没有聚焦窗口 → 聚焦该应用的一个普通窗口；若全部已最小化 → 恢复第一个
 //! 最小化后的应用仍显示图标（带数量），再次点击可恢复。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -30,7 +30,7 @@ pub struct DockUi {
     windows_box: gtk::Box,
     start_menu: Rc<StartMenuUi>,
     commands: Sender<AppCommand>,
-    pinned: Vec<String>,
+    pinned: RefCell<Vec<String>>,
     all_workspaces: bool,
     exclusive_zone: i32,
     layer_shell: bool,
@@ -115,7 +115,8 @@ impl DockUi {
         content.set_halign(gtk::Align::Center);
         content.set_valign(gtk::Align::Center);
 
-        let start_button = gtk::Button::with_label("开始");
+        let start_button = gtk::Button::new();
+        start_button.set_child(Some(&build_start_icon()));
         start_button.add_css_class("dock-button");
         start_button.add_css_class("dock-start");
         start_button.set_tooltip_text(Some("开始菜单"));
@@ -139,7 +140,7 @@ impl DockUi {
             windows_box,
             start_menu,
             commands,
-            pinned: config.dock.pinned_apps.clone(),
+            pinned: RefCell::new(config.dock.pinned_apps.clone()),
             all_workspaces: config.dock.window_scope == WindowScope::AllWorkspaces,
             exclusive_zone,
             layer_shell,
@@ -186,6 +187,16 @@ impl DockUi {
         self.window.add_css_class(class);
     }
 
+    pub fn set_material_class(&self, class: &str) {
+        self.window.remove_css_class("material-glass");
+        self.window.remove_css_class("material-mica");
+        self.window.add_css_class(class);
+    }
+
+    pub fn set_pinned(&self, pinned: Vec<String>) {
+        *self.pinned.borrow_mut() = pinned;
+    }
+
     /// Tablet 下 Dock 默认隐藏；从底边向内滑时临时显示 4 秒（不占用 exclusive zone）。
     pub fn reveal_temporarily(self: &Rc<Self>) {
         if self.visible.get() {
@@ -206,7 +217,8 @@ impl DockUi {
 
     pub fn refresh(&self, state: &AppState) {
         clear_box(&self.pinned_box);
-        for desktop_id in &self.pinned {
+        let pinned_snapshot = self.pinned.borrow().clone();
+        for desktop_id in &pinned_snapshot {
             let Some(app) = state.apps.iter().find(|app| &app.desktop_id == desktop_id) else {
                 continue;
             };
@@ -225,6 +237,13 @@ impl DockUi {
                     warn!(%error, desktop_id = %id, "从 Dock 启动应用失败");
                 }
             });
+            attach_dock_context_menu(
+                &button,
+                self.commands.clone(),
+                Some(desktop_id.clone()),
+                true,
+                None,
+            );
             self.pinned_box.append(&button);
         }
 
@@ -337,8 +356,192 @@ impl DockUi {
                 }
             }
         });
+        let matched_desktop_id = app.map(|a| a.desktop_id.clone());
+        let is_pinned = matched_desktop_id
+            .as_deref()
+            .is_some_and(|id| self.pinned.borrow().iter().any(|p| p == id));
+        let toggle_win_cmd = if windows.iter().all(|w| w.is_minimized) {
+            Some(AppCommand::RestoreWindow { id: first.id })
+        } else {
+            Some(AppCommand::MinimizeWindow { id: first.id })
+        };
+        attach_dock_context_menu(
+            &button,
+            self.commands.clone(),
+            matched_desktop_id,
+            is_pinned,
+            toggle_win_cmd,
+        );
         button
     }
+}
+
+fn attach_dock_context_menu(
+    button: &gtk::Button,
+    commands: Sender<AppCommand>,
+    desktop_id: Option<String>,
+    is_pinned: bool,
+    window_action: Option<AppCommand>,
+) {
+    let rc = gtk::GestureClick::new();
+    rc.set_button(3);
+    let btn_rc = button.clone();
+    let cmds_rc = commands.clone();
+    let id_rc = desktop_id.clone();
+    let win_rc = window_action.clone();
+    rc.connect_pressed(move |_, _, _, _| {
+        show_dock_context_menu(&btn_rc, cmds_rc.clone(), id_rc.clone(), is_pinned, win_rc.clone());
+    });
+    button.add_controller(rc);
+
+    let lp = gtk::GestureLongPress::new();
+    let btn_lp = button.clone();
+    lp.connect_pressed(move |_, _, _| {
+        show_dock_context_menu(
+            &btn_lp,
+            commands.clone(),
+            desktop_id.clone(),
+            is_pinned,
+            window_action.clone(),
+        );
+    });
+    button.add_controller(lp);
+}
+
+fn show_dock_context_menu(
+    anchor: &gtk::Button,
+    commands: Sender<AppCommand>,
+    desktop_id: Option<String>,
+    is_pinned: bool,
+    window_action: Option<AppCommand>,
+) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("papapad-context-menu");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_parent(anchor);
+
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    list.set_margin_top(4);
+    list.set_margin_bottom(4);
+    list.set_margin_start(4);
+    list.set_margin_end(4);
+
+    if let Some(id) = desktop_id.clone() {
+        let open_label = if window_action.is_some() {
+            "打开新窗口"
+        } else {
+            "打开应用"
+        };
+        let open_btn = gtk::Button::with_label(open_label);
+        open_btn.add_css_class("context-menu-item");
+        let cmds = commands.clone();
+        let pop = popover.clone();
+        open_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::LaunchApp {
+                desktop_id: id.clone(),
+            });
+            pop.popdown();
+        });
+        list.append(&open_btn);
+
+        let pin_btn = gtk::Button::with_label(if is_pinned {
+            "从 Dock 取消固定"
+        } else {
+            "固定到 Dock"
+        });
+        pin_btn.add_css_class("context-menu-item");
+        let cmds = commands.clone();
+        let pin_id = desktop_id.clone().unwrap();
+        let pop = popover.clone();
+        pin_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::TogglePinApp {
+                desktop_id: pin_id.clone(),
+            });
+            pop.popdown();
+        });
+        list.append(&pin_btn);
+    }
+
+    if let Some(cmd) = window_action {
+        let label = match cmd {
+            AppCommand::RestoreWindow { .. } => "恢复窗口",
+            _ => "最小化窗口",
+        };
+        let win_btn = gtk::Button::with_label(label);
+        win_btn.add_css_class("context-menu-item");
+        let cmds = commands;
+        let pop = popover.clone();
+        win_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(cmd.clone());
+            pop.popdown();
+        });
+        list.append(&win_btn);
+    }
+
+    popover.set_child(Some(&list));
+    popover.connect_closed(|pop| {
+        pop.unparent();
+    });
+    popover.popup();
+}
+
+fn build_start_icon() -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(28);
+    area.set_content_height(28);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
+    area.add_css_class("dock-start-icon");
+    area.set_draw_func(|area, cr, width, height| {
+        let color = area.color();
+        let size = width.min(height) as f64;
+        if size <= 0.0 {
+            return;
+        }
+        let scale = size / 24.0;
+        let ox = (width as f64 - size) * 0.5;
+        let oy = (height as f64 - size) * 0.5;
+        let _ = cr.save();
+        cr.translate(ox, oy);
+        cr.scale(scale, scale);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+
+        // 主体颜色（随 CSS `.dock-start { color: ...; }` 实时变化）
+        cr.set_source_rgba(
+            color.red() as f64,
+            color.green() as f64,
+            color.blue() as f64,
+            color.alpha() as f64,
+        );
+        // D · 切角弹跳 P（外扩铺满画布，与 26px App 图标齐平）：左斜竖杠
+        cr.set_line_width(3.0);
+        cr.move_to(8.4, 2.4);
+        cr.line_to(5.2, 21.6);
+        let _ = cr.stroke();
+
+        // 切角弹跳大肚
+        cr.set_line_width(2.8);
+        cr.move_to(5.2, 5.0);
+        cr.line_to(19.2, 2.0);
+        cr.curve_to(20.4, 6.8, 18.8, 12.2, 14.0, 13.4);
+        cr.line_to(4.6, 13.2);
+        let _ = cr.stroke();
+
+        // 右下平衡小墨点
+        cr.set_source_rgba(
+            color.red() as f64,
+            color.green() as f64,
+            color.blue() as f64,
+            (color.alpha() as f64) * 0.72,
+        );
+        cr.new_sub_path();
+        cr.arc(17.4, 19.6, 1.7, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        let _ = cr.restore();
+    });
+    area
 }
 
 fn app_matches_window(app: &AppEntry, window: &NiriWindow, app_key: &str) -> bool {

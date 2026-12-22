@@ -6,6 +6,7 @@ mod backend;
 mod boot_splash;
 mod core;
 mod protocol;
+mod touch_watchdog;
 mod ui;
 
 use std::path::PathBuf;
@@ -42,6 +43,9 @@ fn main() {
     if std::env::args().skip(1).any(|arg| arg == "--greeter") {
         ui::greeter::run();
         return;
+    }
+    if std::env::args().skip(1).any(|arg| arg == "--touch-watchdog") {
+        std::process::exit(touch_watchdog::run());
     }
     let config_path = core::config::config_path();
     let config = load_config(&config_path);

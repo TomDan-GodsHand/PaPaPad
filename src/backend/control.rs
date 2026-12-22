@@ -58,6 +58,21 @@ pub fn spawn(command_tx: Sender<AppCommand>) {
                             let _ = command_tx.try_send(AppCommand::SetModePolicy(
                                 config.mode.policy,
                             ));
+                            let _ = command_tx.try_send(AppCommand::SetStartMenuLayout(
+                                config.dock.start_menu_layout,
+                            ));
+                            let _ = command_tx.try_send(AppCommand::SetSurfaceMaterial(
+                                config.theme.material,
+                            ));
+                            let _ = command_tx.try_send(AppCommand::SetAccentColor(
+                                config.theme.accent.clone(),
+                            ));
+                            let _ = command_tx.try_send(AppCommand::SetShowBatteryPercentage(
+                                config.topbar.show_battery_percentage,
+                            ));
+                            let _ = command_tx.try_send(AppCommand::SetTrayHiddenIds(
+                                config.topbar.tray_hidden_ids.clone(),
+                            ));
                             info!(
                                 "控制通道 reload-config：主题/模式即时应用，其余设置待 PaPaPad 重启生效"
                             );

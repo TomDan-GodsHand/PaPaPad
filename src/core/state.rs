@@ -200,9 +200,38 @@ pub struct AppEntry {
 pub struct NotificationEntry {
     pub id: u32,
     pub app_name: String,
+    pub app_icon: String,
     pub summary: String,
     pub body: String,
     pub time: String,
+}
+
+/// 一条系统托盘项（org.kde.StatusNotifierItem 镜像）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayItem {
+    pub key: String,
+    pub bus_name: String,
+    pub object_path: String,
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub icon_name: String,
+    pub icon_theme_path: String,
+    /// 已从网络字节序 ARGB32 转换为 RGBA8 的图标像素数据。
+    pub icon_pixmap: Option<(i32, i32, Vec<u8>)>,
+    pub menu_path: Option<String>,
+}
+
+/// 一条 `com.canonical.dbusmenu` 菜单项（支持递归子菜单）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayMenuEntry {
+    pub id: i32,
+    pub label: String,
+    pub enabled: bool,
+    pub is_separator: bool,
+    pub toggle_type: String,
+    pub toggle_state: i32,
+    pub children: Vec<TrayMenuEntry>,
 }
 
 bitflags! {
@@ -224,6 +253,7 @@ bitflags! {
         const APPS = 1 << 12;
         const OVERLAY = 1 << 13;
         const RUNTIME = 1 << 14;
+        const TRAY = 1 << 15;
     }
 }
 
@@ -251,6 +281,7 @@ pub struct AppState {
     pub apps: Vec<AppEntry>,
     pub notifications: Vec<NotificationEntry>,
     pub dnd: bool,
+    pub tray_items: Vec<TrayItem>,
 }
 
 impl AppState {
@@ -275,6 +306,7 @@ impl AppState {
             apps: Vec::new(),
             notifications: Vec::new(),
             dnd: false,
+            tray_items: Vec::new(),
         }
     }
 }

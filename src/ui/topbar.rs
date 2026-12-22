@@ -4,6 +4,7 @@
 //! `glib::spawn_future_local` 的异步循环。
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -15,12 +16,16 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
-use crate::core::config::Config;
-use crate::core::state::{AppState, FormFactor, MprisTrackState, ScreenOrientation, ThemeScheme};
+use crate::core::config::{Config, SurfaceMaterial};
+use crate::core::state::{
+    AppEntry, AppState, FormFactor, MprisTrackState, ScreenOrientation, ThemeScheme, TrayItem,
+    TrayMenuEntry,
+};
 use crate::core::store::AppStore;
-use crate::core::theme::{ThemeManager, resolve_theme_class};
+use crate::core::theme::{ThemeManager, build_accent_css, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
+use crate::ui::desktop_menu::DesktopMenuUi;
 use crate::ui::dock::DockUi;
 use crate::ui::island_card::IslandCardUi;
 use crate::ui::power_menu::PowerMenuUi;
@@ -78,11 +83,33 @@ pub fn present(
     }
 
     let theme = ThemeManager::new(&display, style_path.clone());
+    let accent_provider = gtk::CssProvider::new();
+    accent_provider.load_from_string(&build_accent_css(&config.theme.accent));
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &accent_provider,
+        gtk::STYLE_PROVIDER_PRIORITY_USER,
+    );
     let theme_class = resolve_theme_class(config.theme.scheme);
+    let material_class = config.theme.material.css_class();
     let center_panel = CenterPanelUi::new(app, commands.clone(), theme_class);
     let rotation_fade = RotationFade::new(app);
-    let start_menu = StartMenuUi::new(app, commands.clone(), theme_class);
+    let start_menu = StartMenuUi::new(
+        app,
+        commands.clone(),
+        config.dock.pinned_apps.clone(),
+        config.dock.start_menu_layout,
+        theme_class,
+    );
     let power_menu = PowerMenuUi::new(app, commands.clone(), theme_class);
+    let desktop_menu = DesktopMenuUi::new(
+        app,
+        commands.clone(),
+        Rc::clone(&start_menu),
+        Rc::clone(&power_menu),
+        theme_class,
+        config.theme.material,
+    );
     let island_card = IslandCardUi::new(app, commands.clone(), theme_class);
     let shutdown_splash = ShutdownSplashUi::new(app, theme_class);
     let dock = DockUi::new(
@@ -93,15 +120,29 @@ pub fn present(
         theme_class,
     );
 
-    // ── 左簇：时钟 ────────────────────────────────────────────────────
-    let clock_label = gtk::Label::new(Some(&clock_text()));
-    clock_label.add_css_class("clock-label");
-    let clock_button = gtk::Button::new();
-    clock_button.add_css_class("topbar-button");
-    clock_button.add_css_class("clock-trigger");
-    clock_button.set_child(Some(&clock_label));
-    clock_button.set_valign(gtk::Align::Center);
-    clock_button.set_tooltip_text(Some("触屏从顶部左侧下滑；鼠标点击时钟打开通知中心"));
+    // ── 左簇：无背景系统托盘 + 消息图标区 ─────────────────────────────
+    let tray_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    tray_box.add_css_class("tray-cluster");
+    tray_box.set_valign(gtk::Align::Center);
+    tray_box.set_visible(false);
+
+    let notif_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    notif_box.add_css_class("notif-cluster");
+    notif_box.set_valign(gtk::Align::Center);
+    notif_box.set_visible(false);
+
+    let cluster_separator = gtk::Separator::new(gtk::Orientation::Vertical);
+    cluster_separator.add_css_class("topbar-cluster-separator");
+    cluster_separator.set_valign(gtk::Align::Center);
+    cluster_separator.set_halign(gtk::Align::Center);
+    cluster_separator.set_size_request(1, 12);
+    cluster_separator.set_visible(false);
+
+    let start_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    start_box.set_valign(gtk::Align::Center);
+    start_box.append(&tray_box);
+    start_box.append(&cluster_separator);
+    start_box.append(&notif_box);
 
     // ── 中央：灵动岛 ──────────────────────────────────────────────────
     let island_stack = gtk::Stack::new();
@@ -161,21 +202,46 @@ pub fn present(
     island_button.set_valign(gtk::Align::Center);
     island_button.set_tooltip_text(Some("点击展开媒体卡片"));
 
-    // ── 右簇：Wi-Fi + 蓝牙 + 电量（不显示形态文字，降级改为灵动岛通知） ──
-    let wifi_label = gtk::Label::new(Some("Wi-Fi …"));
-    wifi_label.add_css_class("status-item");
-    wifi_label.add_css_class("wifi-indicator");
-    let bluetooth_label = gtk::Label::new(Some("蓝牙 …"));
-    bluetooth_label.add_css_class("status-item");
-    bluetooth_label.add_css_class("bt-indicator");
-    let battery_label = gtk::Label::new(Some("电量 …"));
-    battery_label.add_css_class("status-item");
-    battery_label.add_css_class("battery-indicator");
-    let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    // ── 右簇：图标化 Wi-Fi / 蓝牙 / 电量 + 时钟 ───────────────────────
+    let wifi_icon = gtk::Image::from_icon_name("network-wireless-signal-none-symbolic");
+    wifi_icon.set_pixel_size(16);
+    wifi_icon.add_css_class("status-icon");
+    wifi_icon.add_css_class("wifi-icon");
+
+    let bluetooth_icon = gtk::Image::from_icon_name("bluetooth-disabled-symbolic");
+    bluetooth_icon.set_pixel_size(16);
+    bluetooth_icon.add_css_class("status-icon");
+    bluetooth_icon.add_css_class("bt-icon");
+
+    let show_battery_pct = Rc::new(Cell::new(config.topbar.show_battery_percentage));
+    let battery_pct = Rc::new(Cell::new(0u8));
+    let battery_charging = Rc::new(Cell::new(false));
+    let battery_area = gtk::DrawingArea::new();
+    battery_area.add_css_class("status-icon");
+    battery_area.add_css_class("battery-icon");
+    battery_area.set_content_width(32);
+    battery_area.set_content_height(16);
+    battery_area.set_valign(gtk::Align::Center);
+    {
+        let show_pct = Rc::clone(&show_battery_pct);
+        let pct_cell = Rc::clone(&battery_pct);
+        let charging_cell = Rc::clone(&battery_charging);
+        battery_area.set_draw_func(move |area, cr, _width, _height| {
+            draw_battery_icon(
+                area,
+                cr,
+                pct_cell.get(),
+                charging_cell.get(),
+                show_pct.get(),
+            );
+        });
+    }
+
+    let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     right_box.add_css_class("status-cluster");
-    right_box.append(&wifi_label);
-    right_box.append(&bluetooth_label);
-    right_box.append(&battery_label);
+    right_box.append(&wifi_icon);
+    right_box.append(&bluetooth_icon);
+    right_box.append(&battery_area);
 
     let control_button = gtk::Button::new();
     control_button.add_css_class("topbar-button");
@@ -184,14 +250,28 @@ pub fn present(
     control_button.set_valign(gtk::Align::Center);
     control_button.set_tooltip_text(Some("触屏从顶部右侧下滑；鼠标点击状态簇打开控制中心"));
 
+    let clock_label = gtk::Label::new(Some(&clock_text()));
+    clock_label.add_css_class("clock-label");
+    let clock_button = gtk::Button::new();
+    clock_button.add_css_class("topbar-button");
+    clock_button.add_css_class("clock-trigger");
+    clock_button.set_child(Some(&clock_label));
+    clock_button.set_valign(gtk::Align::Center);
+    clock_button.set_tooltip_text(Some("触屏从顶部左侧下滑；鼠标点击时钟打开通知中心"));
+
+    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    end_box.set_valign(gtk::Align::Center);
+    end_box.append(&control_button);
+    end_box.append(&clock_button);
+
     // ── 顶栏骨架 ──────────────────────────────────────────────────────
     let center_box = gtk::CenterBox::new();
     center_box.add_css_class("topbar-frame");
     center_box.set_hexpand(true);
     center_box.set_size_request(-1, initial_height);
-    center_box.set_start_widget(Some(&clock_button));
+    center_box.set_start_widget(Some(&start_box));
     center_box.set_center_widget(Some(&island_button));
-    center_box.set_end_widget(Some(&control_button));
+    center_box.set_end_widget(Some(&end_box));
     window.set_child(Some(&center_box));
 
     let initial_orientation = state.orientation;
@@ -203,9 +283,17 @@ pub fn present(
         config: config.clone(),
         layer_shell,
         clock_label,
-        wifi_label,
-        bluetooth_label,
-        battery_label,
+        tray_box,
+        notif_box,
+        tray_anchors: RefCell::new(HashMap::new()),
+        tray_hidden_ids: RefCell::new(config.topbar.tray_hidden_ids.clone()),
+        cluster_separator,
+        wifi_icon,
+        bluetooth_icon,
+        battery_area,
+        battery_pct,
+        battery_charging,
+        show_battery_percentage: show_battery_pct,
         island_stack,
         island_button: island_button.clone(),
         osd_label,
@@ -218,9 +306,11 @@ pub fn present(
         alert_active: Cell::new(false),
         last_form: Cell::new(None),
         commands: commands.clone(),
+        accent_provider,
         dock,
         start_menu,
         power_menu,
+        desktop_menu,
         island_card,
         shutdown_splash,
         center_panel,
@@ -236,6 +326,8 @@ pub fn present(
     ui.island_card.set_form(initial_state.form_factor);
     ui.island_card.set_track(initial_state.mpris.as_ref());
     ui.dock.apply_contrast(initial_state.use_light_text);
+    ui.apply_material(config.theme.material);
+    let _ = material_class;
     ui.dock.refresh(&initial_state);
     ui.start_menu.update_apps(&initial_state.apps);
     ui.center_panel.refresh(&initial_state);
@@ -445,9 +537,17 @@ struct TopBarUi {
     config: Config,
     layer_shell: bool,
     clock_label: gtk::Label,
-    wifi_label: gtk::Label,
-    bluetooth_label: gtk::Label,
-    battery_label: gtk::Label,
+    tray_box: gtk::Box,
+    notif_box: gtk::Box,
+    tray_anchors: RefCell<HashMap<String, gtk::Button>>,
+    tray_hidden_ids: RefCell<Vec<String>>,
+    cluster_separator: gtk::Separator,
+    wifi_icon: gtk::Image,
+    bluetooth_icon: gtk::Image,
+    battery_area: gtk::DrawingArea,
+    battery_pct: Rc<Cell<u8>>,
+    battery_charging: Rc<Cell<bool>>,
+    show_battery_percentage: Rc<Cell<bool>>,
     island_stack: gtk::Stack,
     island_button: gtk::Button,
     osd_label: gtk::Label,
@@ -460,9 +560,11 @@ struct TopBarUi {
     alert_active: Cell<bool>,
     last_form: Cell<Option<FormFactor>>,
     commands: Sender<AppCommand>,
+    accent_provider: gtk::CssProvider,
     dock: Rc<DockUi>,
     start_menu: Rc<StartMenuUi>,
     power_menu: Rc<PowerMenuUi>,
+    desktop_menu: Rc<DesktopMenuUi>,
     island_card: Rc<IslandCardUi>,
     shutdown_splash: ShutdownSplashUi,
     center_panel: Rc<CenterPanelUi>,
@@ -571,6 +673,7 @@ impl TopBarUi {
             AppEvent::WallpaperContrastChanged { light_text } => {
                 self.apply_contrast(light_text);
                 self.dock.apply_contrast(light_text);
+                self.battery_area.queue_draw();
             }
             AppEvent::SubsystemDegraded { module, ref reason } => {
                 warn!(module, %reason, "子系统降级");
@@ -593,6 +696,16 @@ impl TopBarUi {
                 let state = self.store.borrow().state().clone();
                 self.start_menu.update_apps(&state.apps);
                 self.dock.refresh(&state);
+                self.refresh_notifications();
+            }
+            AppEvent::PinnedAppsChanged(pinned) => {
+                let state = self.store.borrow().state().clone();
+                self.dock.set_pinned(pinned.clone());
+                self.start_menu.set_pinned(pinned);
+                self.dock.refresh(&state);
+            }
+            AppEvent::StartMenuLayoutChanged(layout) => {
+                self.start_menu.set_layout(layout);
             }
             AppEvent::TextInputFocusChanged { focused } => {
                 info!(focused, "收到 fcitx 焦点状态");
@@ -600,6 +713,7 @@ impl TopBarUi {
             AppEvent::NotificationPosted(_) => {
                 let state = self.store.borrow().state().clone();
                 self.center_panel.refresh(&state);
+                self.refresh_notifications();
                 if !state.dnd {
                     if let Some(notification) = state.notifications.first() {
                         let body = notification
@@ -623,6 +737,18 @@ impl TopBarUi {
             | AppEvent::DndChanged { .. } => {
                 let state = self.store.borrow().state().clone();
                 self.center_panel.refresh(&state);
+                self.refresh_notifications();
+            }
+            AppEvent::TrayItemsChanged(_) => {
+                self.refresh_tray();
+            }
+            AppEvent::TrayMenuLoaded {
+                key,
+                bus_name,
+                menu_path,
+                items,
+            } => {
+                self.show_dbusmenu_popover(&key, &bus_name, &menu_path, &items);
             }
             AppEvent::FiveFingerPinch => {
                 if let Err(error) = self.commands.try_send(AppCommand::ToggleOverview) {
@@ -647,6 +773,12 @@ impl TopBarUi {
                 self.island_card.close();
                 self.power_menu.open();
             }
+            AppEvent::ToggleStartMenu => {
+                self.center_panel.close();
+                self.island_card.close();
+                self.power_menu.close();
+                self.start_menu.toggle();
+            }
             AppEvent::ShutdownSplash { action } => {
                 self.center_panel.close();
                 self.start_menu.close();
@@ -657,6 +789,23 @@ impl TopBarUi {
             AppEvent::ThemeChanged { scheme } => {
                 self.apply_theme(scheme);
             }
+            AppEvent::SurfaceMaterialChanged(material) => {
+                self.apply_material(material);
+            }
+            AppEvent::AccentColorChanged(accent) => {
+                self.accent_provider.load_from_string(&build_accent_css(&accent));
+                info!(accent = %accent, "主题强调色已切换");
+            }
+            AppEvent::ShowBatteryPercentageChanged(show) => {
+                self.show_battery_percentage.set(show);
+                self.battery_area.queue_draw();
+                info!(show, "顶栏电量百分比显示已更新");
+            }
+            AppEvent::TrayHiddenIdsChanged(ids) => {
+                *self.tray_hidden_ids.borrow_mut() = ids;
+                self.refresh_tray();
+                info!("顶栏托盘隐藏列表已更新");
+            }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
                 let short: String = message.chars().take(48).collect();
@@ -665,7 +814,7 @@ impl TopBarUi {
         }
     }
 
-    fn apply_form_factor(&self, form: FormFactor) {
+    fn apply_form_factor(self: &Rc<Self>, form: FormFactor) {
         self.window.remove_css_class("mode-desktop");
         self.window.remove_css_class("mode-tablet");
         self.window.add_css_class(form.css_class());
@@ -675,6 +824,8 @@ impl TopBarUi {
             self.window.set_exclusive_zone(height);
         }
         self.refresh_status();
+        self.refresh_tray();
+        self.refresh_notifications();
         self.refresh_island();
         let state = self.store.borrow().state().clone();
         self.dock.set_form(form);
@@ -709,10 +860,25 @@ impl TopBarUi {
         self.center_panel.set_theme_class(class);
         self.start_menu.set_theme_class(class);
         self.power_menu.set_theme_class(class);
+        self.desktop_menu.set_theme_class(class);
         self.island_card.set_theme_class(class);
         self.shutdown_splash.set_theme_class(class);
         self.dock.set_theme_class(class);
         info!(?scheme, class, "主题方案已切换");
+    }
+
+    fn apply_material(&self, material: SurfaceMaterial) {
+        let class = material.css_class();
+        self.window.remove_css_class("material-glass");
+        self.window.remove_css_class("material-mica");
+        self.window.add_css_class(class);
+        self.center_panel.set_material_class(class);
+        self.start_menu.set_material_class(class);
+        self.power_menu.set_material_class(class);
+        self.desktop_menu.set_material_class(material);
+        self.island_card.set_material_class(class);
+        self.dock.set_material_class(class);
+        info!(?material, class, "表面材质已切换");
     }
 
     fn refresh_status(&self) {
@@ -720,36 +886,281 @@ impl TopBarUi {
         self.island_button
             .set_tooltip_text(Some(&format!("形态策略：{}", state.mode_policy.label())));
 
-        let wifi_text = if !state.wifi.enabled {
-            "Wi-Fi 关".to_string()
+        self.wifi_icon.remove_css_class("status-icon-dim");
+        let (wifi_icon_name, wifi_dim, wifi_tip) = if !state.wifi.enabled {
+            (
+                "network-wireless-offline-symbolic",
+                true,
+                "Wi-Fi 已关闭".to_string(),
+            )
         } else if let Some(ssid) = &state.wifi.connected_ssid {
-            format!("Wi-Fi {ssid} {}%", state.wifi.signal_pct)
+            let icon = if state.wifi.signal_pct >= 75 {
+                "network-wireless-signal-excellent-symbolic"
+            } else if state.wifi.signal_pct >= 50 {
+                "network-wireless-signal-good-symbolic"
+            } else if state.wifi.signal_pct >= 25 {
+                "network-wireless-signal-ok-symbolic"
+            } else {
+                "network-wireless-signal-weak-symbolic"
+            };
+            (icon, false, format!("{ssid} · {}%", state.wifi.signal_pct))
         } else {
-            "Wi-Fi 未连接".to_string()
+            (
+                "network-wireless-signal-none-symbolic",
+                true,
+                "Wi-Fi 未连接".to_string(),
+            )
         };
-        self.wifi_label.set_text(&wifi_text);
+        self.wifi_icon.set_icon_name(Some(wifi_icon_name));
+        if wifi_dim {
+            self.wifi_icon.add_css_class("status-icon-dim");
+        }
+        self.wifi_icon.set_tooltip_text(Some(&wifi_tip));
 
-        let bluetooth_text = if !state.bluetooth.powered {
-            "蓝牙关".to_string()
+        self.bluetooth_icon.remove_css_class("status-icon-dim");
+        self.bluetooth_icon.remove_css_class("status-icon-accent");
+        if !state.bluetooth.powered {
+            self.bluetooth_icon
+                .set_icon_name(Some("bluetooth-disabled-symbolic"));
+            self.bluetooth_icon.add_css_class("status-icon-dim");
+            self.bluetooth_icon.set_tooltip_text(Some("蓝牙已关闭"));
         } else if state.bluetooth.connected_devices > 0 {
-            format!("蓝牙 {}", state.bluetooth.connected_devices)
+            self.bluetooth_icon
+                .set_icon_name(Some("bluetooth-active-symbolic"));
+            self.bluetooth_icon.add_css_class("status-icon-accent");
+            self.bluetooth_icon.set_tooltip_text(Some(&format!(
+                "蓝牙已开启 · 已连接 {} 台",
+                state.bluetooth.connected_devices
+            )));
         } else {
-            "蓝牙".to_string()
-        };
-        self.bluetooth_label.set_text(&bluetooth_text);
+            self.bluetooth_icon
+                .set_icon_name(Some("bluetooth-active-symbolic"));
+            self.bluetooth_icon.set_tooltip_text(Some("蓝牙已开启"));
+        }
 
-        let battery_text = if state.battery.pct == 0 {
-            "电量 …".to_string()
-        } else if state.battery.charging {
-            format!("充电 {}%", state.battery.pct)
-        } else {
-            format!("{}%", state.battery.pct)
-        };
-        self.battery_label.set_text(&battery_text);
-        self.battery_label.set_tooltip_text(Some(&format!(
-            "{} · {} · {}",
+        self.battery_pct.set(state.battery.pct);
+        self.battery_charging.set(state.battery.charging);
+        self.battery_area.queue_draw();
+        self.battery_area.set_tooltip_text(Some(&format!(
+            "{}% · {} · {}",
             state.battery.pct, state.battery.status, state.battery.power_profile
         )));
+    }
+
+    fn refresh_notifications(self: &Rc<Self>) {
+        while let Some(child) = self.notif_box.first_child() {
+            self.notif_box.remove(&child);
+        }
+
+        let (form, groups) = {
+            let store = self.store.borrow();
+            let state = store.state();
+            if state.notifications.is_empty() {
+                self.notif_box.set_visible(false);
+                self.update_cluster_separator();
+                return;
+            }
+            let mut order: Vec<String> = Vec::new();
+            let mut counts: HashMap<String, (usize, String, String)> = HashMap::new();
+            for entry in &state.notifications {
+                let key = if entry.app_name.trim().is_empty() {
+                    "PaPaPad".to_string()
+                } else {
+                    entry.app_name.clone()
+                };
+                if let Some(info) = counts.get_mut(&key) {
+                    info.0 += 1;
+                } else {
+                    order.push(key.clone());
+                    counts.insert(key, (1, entry.app_icon.clone(), entry.summary.clone()));
+                }
+            }
+            let mut resolved = Vec::new();
+            for name in order {
+                if let Some((count, app_icon, summary)) = counts.remove(&name) {
+                    let matched_icon = resolve_notification_icon(&name, &app_icon, &state.apps);
+                    resolved.push((name, count, summary, matched_icon));
+                }
+            }
+            (state.form_factor, resolved)
+        };
+
+        self.notif_box.set_visible(true);
+        let max_inline = match form {
+            FormFactor::Desktop => 3,
+            FormFactor::Tablet => 1,
+        };
+        let (inline, overflow) = if groups.len() > max_inline {
+            groups.split_at(max_inline)
+        } else {
+            (groups.as_slice(), &[][..])
+        };
+
+        for (name, count, summary, icon) in inline {
+            let btn = gtk::Button::new();
+            btn.add_css_class("topbar-button");
+            btn.add_css_class("notif-icon-button");
+            btn.set_valign(gtk::Align::Center);
+            btn.set_tooltip_text(Some(&format!("{name}（{count} 条）：{summary}")));
+            if let Some(icon_str) = icon {
+                let path = std::path::Path::new(icon_str);
+                let img = if path.is_file() {
+                    gtk::Image::from_file(path)
+                } else {
+                    gtk::Image::from_icon_name(icon_str)
+                };
+                img.set_pixel_size(16);
+                btn.set_child(Some(&img));
+            } else {
+                btn.set_child(Some(&build_mini_start_icon()));
+            }
+            let weak = Rc::downgrade(self);
+            btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.toggle_center(CenterPage::Notifications);
+                }
+            });
+            self.notif_box.append(&btn);
+        }
+
+        if !overflow.is_empty() {
+            let extra_count: usize = overflow.iter().map(|g| g.1).sum();
+            let badge = gtk::Button::with_label(&format!("+{extra_count}"));
+            badge.add_css_class("topbar-button");
+            badge.add_css_class("notif-overflow-badge");
+            badge.set_valign(gtk::Align::Center);
+            badge.set_tooltip_text(Some(&format!("还有 {extra_count} 条通知，点击查看")));
+            let weak = Rc::downgrade(self);
+            badge.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.toggle_center(CenterPage::Notifications);
+                }
+            });
+            self.notif_box.append(&badge);
+        }
+        self.update_cluster_separator();
+    }
+
+    fn refresh_tray(&self) {
+        while let Some(child) = self.tray_box.first_child() {
+            self.tray_box.remove(&child);
+        }
+        self.tray_anchors.borrow_mut().clear();
+
+        let (form, visible_items) = {
+            let store = self.store.borrow();
+            let state = store.state();
+            let hidden_ids = self.tray_hidden_ids.borrow();
+            let items: Vec<TrayItem> = state
+                .tray_items
+                .iter()
+                .filter(|item| {
+                    item.status != "Passive"
+                        && !tray_item_is_hidden(&item.id, hidden_ids.as_slice())
+                })
+                .cloned()
+                .collect();
+            (state.form_factor, items)
+        };
+
+        if visible_items.is_empty() {
+            self.tray_box.set_visible(false);
+            self.update_cluster_separator();
+            return;
+        }
+        self.tray_box.set_visible(true);
+
+        match form {
+            FormFactor::Desktop => {
+                const MAX_INLINE: usize = 4;
+                let (inline, overflow) = if visible_items.len() > MAX_INLINE {
+                    visible_items.split_at(MAX_INLINE)
+                } else {
+                    (visible_items.as_slice(), &[][..])
+                };
+                for item in inline {
+                    let btn = build_tray_button(item, self.commands.clone());
+                    self.tray_anchors
+                        .borrow_mut()
+                        .insert(item.key.clone(), btn.clone());
+                    self.tray_box.append(&btn);
+                }
+                if !overflow.is_empty() {
+                    let overflow_btn = gtk::Button::with_label("⌄");
+                    overflow_btn.add_css_class("topbar-button");
+                    overflow_btn.add_css_class("tray-overflow-button");
+                    overflow_btn.set_valign(gtk::Align::Center);
+                    overflow_btn.set_tooltip_text(Some(&format!("更多托盘项（{}）", overflow.len())));
+                    let items = overflow.to_vec();
+                    let commands = self.commands.clone();
+                    let anchor = overflow_btn.clone();
+                    overflow_btn.connect_clicked(move |_| {
+                        show_tray_popover(&anchor, &items, commands.clone());
+                    });
+                    self.tray_box.append(&overflow_btn);
+                }
+            }
+            FormFactor::Tablet => {
+                let pill = gtk::Button::with_label(&format!("• {}", visible_items.len()));
+                pill.add_css_class("topbar-button");
+                pill.add_css_class("tray-overflow-pill");
+                pill.set_valign(gtk::Align::Center);
+                pill.set_tooltip_text(Some("系统托盘"));
+                let commands = self.commands.clone();
+                let anchor = pill.clone();
+                pill.connect_clicked(move |_| {
+                    show_tray_popover(&anchor, &visible_items, commands.clone());
+                });
+                self.tray_box.append(&pill);
+            }
+        }
+        self.update_cluster_separator();
+    }
+
+    fn update_cluster_separator(&self) {
+        self.cluster_separator
+            .set_visible(self.tray_box.is_visible() && self.notif_box.is_visible());
+    }
+
+    fn show_dbusmenu_popover(
+        &self,
+        key: &str,
+        bus_name: &str,
+        menu_path: &str,
+        items: &[TrayMenuEntry],
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let popover = gtk::Popover::new();
+        popover.add_css_class("papapad-context-menu");
+        popover.set_has_arrow(false);
+        popover.set_autohide(true);
+
+        if let Some(btn) = self.tray_anchors.borrow().get(key) {
+            popover.set_parent(btn);
+        } else {
+            popover.set_parent(&self.tray_box);
+        }
+
+        let scroll = gtk::ScrolledWindow::new();
+        scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_max_content_height(460);
+
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        list.set_margin_top(4);
+        list.set_margin_bottom(4);
+        list.set_margin_start(4);
+        list.set_margin_end(4);
+        populate_dbusmenu_box(&list, items, bus_name, menu_path, &popover, &self.commands);
+
+        scroll.set_child(Some(&list));
+        popover.set_child(Some(&scroll));
+        popover.connect_closed(|p| {
+            p.unparent();
+        });
+        popover.popup();
     }
 
     fn update_alert(&self) {
@@ -832,6 +1243,472 @@ impl TopBarUi {
     }
 }
 
+fn build_tray_button(item: &TrayItem, commands: Sender<AppCommand>) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.add_css_class("topbar-button");
+    button.add_css_class("tray-button");
+    button.set_valign(gtk::Align::Center);
+    button.set_tooltip_text(Some(&item.title));
+    button.set_child(Some(&build_tray_icon(item, 16)));
+
+    let bus_left = item.bus_name.clone();
+    let path_left = item.object_path.clone();
+    let cmds_left = commands.clone();
+    button.connect_clicked(move |_| {
+        let _ = cmds_left.try_send(AppCommand::TrayActivate {
+            bus_name: bus_left.clone(),
+            object_path: path_left.clone(),
+            x: 0,
+            y: 0,
+        });
+    });
+
+    let right_click = gtk::GestureClick::new();
+    right_click.set_button(3);
+    let key_right = item.key.clone();
+    let bus_right = item.bus_name.clone();
+    let path_right = item.object_path.clone();
+    let menu_right = item.menu_path.clone();
+    right_click.connect_pressed(move |_, _, x, y| {
+        if let Some(ref menu_path) = menu_right {
+            let _ = commands.try_send(AppCommand::RequestTrayMenu {
+                key: key_right.clone(),
+                bus_name: bus_right.clone(),
+                menu_path: menu_path.clone(),
+            });
+        } else {
+            let _ = commands.try_send(AppCommand::TrayContextMenu {
+                bus_name: bus_right.clone(),
+                object_path: path_right.clone(),
+                x: x as i32,
+                y: y as i32,
+            });
+        }
+    });
+    button.add_controller(right_click);
+
+    button
+}
+
+fn tray_item_is_hidden(id: &str, hidden_ids: &[String]) -> bool {
+    let id = id.trim();
+    !id.is_empty()
+        && hidden_ids
+            .iter()
+            .any(|hidden| hidden.trim().eq_ignore_ascii_case(id))
+}
+
+fn populate_dbusmenu_box(
+    container: &gtk::Box,
+    items: &[TrayMenuEntry],
+    bus_name: &str,
+    menu_path: &str,
+    popover: &gtk::Popover,
+    commands: &Sender<AppCommand>,
+) {
+    for entry in items {
+        if entry.is_separator {
+            let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+            sep.add_css_class("context-menu-separator");
+            container.append(&sep);
+            continue;
+        }
+        let prefix = match (entry.toggle_type.as_str(), entry.toggle_state) {
+            ("checkmark", 1) => "✓ ",
+            ("radio", 1) => "● ",
+            ("radio", _) => "○ ",
+            _ => "",
+        };
+        if !entry.children.is_empty() {
+            let text = format!("{prefix}{} ▸", entry.label);
+            let btn = gtk::Button::with_label(&text);
+            btn.add_css_class("context-menu-item");
+            btn.set_sensitive(entry.enabled);
+            let revealer = gtk::Revealer::new();
+            revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+            revealer.set_reveal_child(false);
+            let sub = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            sub.add_css_class("context-menu-submenu");
+            populate_dbusmenu_box(&sub, &entry.children, bus_name, menu_path, popover, commands);
+            revealer.set_child(Some(&sub));
+            let rev_toggle = revealer.clone();
+            btn.connect_clicked(move |_| {
+                rev_toggle.set_reveal_child(!rev_toggle.reveals_child());
+            });
+            container.append(&btn);
+            container.append(&revealer);
+        } else {
+            let text = format!("{prefix}{}", entry.label);
+            let btn = gtk::Button::with_label(&text);
+            btn.add_css_class("context-menu-item");
+            btn.set_sensitive(entry.enabled);
+            let cmds = commands.clone();
+            let bus = bus_name.to_string();
+            let menu = menu_path.to_string();
+            let item_id = entry.id;
+            let pop = popover.clone();
+            btn.connect_clicked(move |_| {
+                let _ = cmds.try_send(AppCommand::TrayMenuClick {
+                    bus_name: bus.clone(),
+                    menu_path: menu.clone(),
+                    item_id,
+                });
+                pop.popdown();
+            });
+            container.append(&btn);
+        }
+    }
+}
+
+fn show_tray_popover(anchor: &gtk::Button, items: &[TrayItem], commands: Sender<AppCommand>) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("papapad-context-menu");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_parent(anchor);
+
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    list.set_margin_top(6);
+    list.set_margin_bottom(6);
+    list.set_margin_start(6);
+    list.set_margin_end(6);
+
+    for item in items {
+        let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row_box.append(&build_tray_icon(item, 18));
+        let label = gtk::Label::new(Some(&item.title));
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_max_width_chars(24);
+        row_box.append(&label);
+
+        let btn = gtk::Button::new();
+        btn.add_css_class("context-menu-item");
+        btn.add_css_class("tray-popover-row");
+        btn.set_child(Some(&row_box));
+
+        let bus_left = item.bus_name.clone();
+        let path_left = item.object_path.clone();
+        let cmds_left = commands.clone();
+        let pop = popover.clone();
+        btn.connect_clicked(move |_| {
+            let _ = cmds_left.try_send(AppCommand::TrayActivate {
+                bus_name: bus_left.clone(),
+                object_path: path_left.clone(),
+                x: 0,
+                y: 0,
+            });
+            pop.popdown();
+        });
+
+        let right_click = gtk::GestureClick::new();
+        right_click.set_button(3);
+        let key_right = item.key.clone();
+        let bus_right = item.bus_name.clone();
+        let path_right = item.object_path.clone();
+        let menu_right = item.menu_path.clone();
+        let cmds_right = commands.clone();
+        let pop_right = popover.clone();
+        right_click.connect_pressed(move |_, _, x, y| {
+            if let Some(ref menu_path) = menu_right {
+                let _ = cmds_right.try_send(AppCommand::RequestTrayMenu {
+                    key: key_right.clone(),
+                    bus_name: bus_right.clone(),
+                    menu_path: menu_path.clone(),
+                });
+            } else {
+                let _ = cmds_right.try_send(AppCommand::TrayContextMenu {
+                    bus_name: bus_right.clone(),
+                    object_path: path_right.clone(),
+                    x: x as i32,
+                    y: y as i32,
+                });
+            }
+            pop_right.popdown();
+        });
+        btn.add_controller(right_click);
+
+        let long_press = gtk::GestureLongPress::new();
+        let key_lp = item.key.clone();
+        let bus_lp = item.bus_name.clone();
+        let path_lp = item.object_path.clone();
+        let menu_lp = item.menu_path.clone();
+        let cmds_lp = commands.clone();
+        let pop_lp = popover.clone();
+        long_press.connect_pressed(move |_, x, y| {
+            if let Some(ref menu_path) = menu_lp {
+                let _ = cmds_lp.try_send(AppCommand::RequestTrayMenu {
+                    key: key_lp.clone(),
+                    bus_name: bus_lp.clone(),
+                    menu_path: menu_path.clone(),
+                });
+            } else {
+                let _ = cmds_lp.try_send(AppCommand::TrayContextMenu {
+                    bus_name: bus_lp.clone(),
+                    object_path: path_lp.clone(),
+                    x: x as i32,
+                    y: y as i32,
+                });
+            }
+            pop_lp.popdown();
+        });
+        btn.add_controller(long_press);
+
+        list.append(&btn);
+    }
+
+    popover.set_child(Some(&list));
+    popover.connect_closed(|popover| {
+        popover.unparent();
+    });
+    popover.popup();
+}
+
+fn build_tray_icon(item: &TrayItem, size: i32) -> gtk::Widget {
+    if let Some((width, height, ref rgba)) = item.icon_pixmap {
+        if width > 0 && height > 0 {
+            let stride = (width as usize).saturating_mul(4);
+            let bytes = gtk::glib::Bytes::from(rgba);
+            let texture = gtk::gdk::MemoryTexture::new(
+                width,
+                height,
+                gtk::gdk::MemoryFormat::R8g8b8a8,
+                &bytes,
+                stride,
+            );
+            let image = gtk::Image::from_paintable(Some(&texture));
+            image.set_pixel_size(size);
+            return image.upcast();
+        }
+    }
+
+    if !item.icon_name.is_empty() {
+        let icon_path = std::path::Path::new(&item.icon_name);
+        if icon_path.is_file() {
+            let image = gtk::Image::from_file(icon_path);
+            image.set_pixel_size(size);
+            return image.upcast();
+        }
+        if !item.icon_theme_path.is_empty() {
+            if let Some(display) = gtk::gdk::Display::default() {
+                let theme = gtk::IconTheme::for_display(&display);
+                let paths = theme.search_path();
+                let wanted = PathBuf::from(&item.icon_theme_path);
+                if !paths.iter().any(|p| p == &wanted) {
+                    theme.add_search_path(&wanted);
+                }
+            }
+        }
+        let image = gtk::Image::from_icon_name(&item.icon_name);
+        image.set_pixel_size(size);
+        return image.upcast();
+    }
+
+    let ch = item
+        .title
+        .chars()
+        .next()
+        .or_else(|| item.id.chars().next())
+        .unwrap_or('•')
+        .to_uppercase()
+        .to_string();
+    let label = gtk::Label::new(Some(&ch));
+    label.add_css_class("tray-fallback-label");
+    label.upcast()
+}
+
+fn resolve_notification_icon(app_name: &str, app_icon: &str, apps: &[AppEntry]) -> Option<String> {
+    let lower_name = app_name.trim().to_ascii_lowercase();
+    if lower_name.is_empty()
+        || lower_name == "papapad"
+        || lower_name == "system"
+        || lower_name == "notify-send"
+    {
+        return None;
+    }
+
+    let trimmed_icon = app_icon.trim();
+    if !trimmed_icon.is_empty() {
+        let icon_path = std::path::Path::new(trimmed_icon);
+        if icon_path.is_file() {
+            return Some(trimmed_icon.to_string());
+        }
+        if let Some(display) = gtk::gdk::Display::default() {
+            if gtk::IconTheme::for_display(&display).has_icon(trimmed_icon) {
+                return Some(trimmed_icon.to_string());
+            }
+        }
+    }
+
+    for app in apps {
+        let stem = app
+            .desktop_id
+            .strip_suffix(".desktop")
+            .unwrap_or(&app.desktop_id);
+        let wm = app.startup_wm_class.as_deref().unwrap_or("");
+        if app.name.eq_ignore_ascii_case(app_name)
+            || stem.eq_ignore_ascii_case(app_name)
+            || (!wm.is_empty() && wm.eq_ignore_ascii_case(app_name))
+        {
+            if let Some(icon) = app.icon.as_deref().filter(|s| !s.is_empty()) {
+                return Some(icon.to_string());
+            }
+        }
+    }
+
+    None
+}
+
+/// 16×16 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
+fn build_mini_start_icon() -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(16);
+    area.set_content_height(16);
+    area.set_draw_func(|area, cr, width, height| {
+        let color = area.color();
+        let scale = (width.min(height) as f64) / 24.0;
+        let _ = cr.save();
+        cr.translate(
+            (width as f64 - 24.0 * scale) / 2.0,
+            (height as f64 - 24.0 * scale) / 2.0,
+        );
+        cr.scale(scale, scale);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+        cr.set_source_rgba(
+            color.red() as f64,
+            color.green() as f64,
+            color.blue() as f64,
+            color.alpha() as f64,
+        );
+        cr.set_line_width(3.0);
+        cr.move_to(8.4, 2.4);
+        cr.line_to(5.2, 21.6);
+        let _ = cr.stroke();
+
+        cr.set_line_width(2.8);
+        cr.move_to(5.2, 5.0);
+        cr.line_to(19.2, 2.0);
+        cr.curve_to(20.4, 6.8, 18.8, 12.2, 14.0, 13.4);
+        cr.line_to(4.6, 13.2);
+        let _ = cr.stroke();
+
+        cr.set_source_rgba(
+            color.red() as f64,
+            color.green() as f64,
+            color.blue() as f64,
+            (color.alpha() as f64) * 0.72,
+        );
+        cr.new_sub_path();
+        cr.arc(17.4, 19.6, 1.7, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        let _ = cr.restore();
+    });
+    area
+}
+
+/// 绘制横向圆角电池图标（支持内部百分比数字开关 + 充电态着色 + 低电告警色）。
+fn draw_battery_icon(
+    area: &gtk::DrawingArea,
+    cr: &gtk::cairo::Context,
+    pct: u8,
+    charging: bool,
+    show_percentage: bool,
+) {
+    let fg = area.color();
+    let r = fg.red() as f64;
+    let g = fg.green() as f64;
+    let b = fg.blue() as f64;
+    let a = fg.alpha() as f64;
+
+    let bx = 1.0;
+    let by = 1.5;
+    let bw = 26.5;
+    let bh = 13.0;
+    let radius = 3.2;
+
+    let rounded_rect = |x: f64, y: f64, w: f64, h: f64, rad: f64| {
+        let rad = rad.min(w / 2.0).min(h / 2.0);
+        cr.new_sub_path();
+        cr.arc(x + w - rad, y + rad, rad, -std::f64::consts::FRAC_PI_2, 0.0);
+        cr.arc(x + w - rad, y + h - rad, rad, 0.0, std::f64::consts::FRAC_PI_2);
+        cr.arc(x + rad, y + h - rad, rad, std::f64::consts::FRAC_PI_2, std::f64::consts::PI);
+        cr.arc(x + rad, y + rad, rad, std::f64::consts::PI, 3.0 * std::f64::consts::FRAC_PI_2);
+        cr.close_path();
+    };
+
+    rounded_rect(bx, by, bw, bh, radius);
+    cr.set_line_width(1.2);
+    cr.set_source_rgba(r, g, b, a * 0.85);
+    let _ = cr.stroke();
+
+    rounded_rect(bx + bw + 1.2, by + 4.0, 2.0, 5.0, 1.0);
+    cr.set_source_rgba(r, g, b, a * 0.65);
+    let _ = cr.fill();
+
+    let clamped = pct.min(100) as f64;
+    let pad = 2.0;
+    let inner_max_w = bw - pad * 2.0;
+    let inner_h = bh - pad * 2.0;
+    let fill_w = (inner_max_w * (clamped / 100.0)).max(if pct > 0 { 2.0 } else { 0.0 });
+    if fill_w > 0.0 {
+        rounded_rect(bx + pad, by + pad, fill_w, inner_h, 1.6);
+        let fill_alpha = if show_percentage { 0.34 } else { 0.92 };
+        if charging {
+            cr.set_source_rgba(0.063, 0.725, 0.506, if show_percentage { 0.55 } else { 0.95 });
+        } else if pct <= 15 {
+            cr.set_source_rgba(0.882, 0.114, 0.282, if show_percentage { 0.55 } else { 0.95 });
+        } else {
+            cr.set_source_rgba(r, g, b, a * fill_alpha);
+        }
+        let _ = cr.fill();
+    }
+
+    let center_y = by + bh / 2.0;
+    let bolt_width = 4.2;
+    let bolt_gap = 1.2;
+
+    if show_percentage && pct > 0 {
+        let text = format!("{pct}");
+        cr.select_font_face(
+            "Sans",
+            gtk::cairo::FontSlant::Normal,
+            gtk::cairo::FontWeight::Bold,
+        );
+        cr.set_font_size(8.4);
+        if let Ok(ext) = cr.text_extents(&text) {
+            // 充电时把闪电放在百分比左侧，两者作为一组水平居中。
+            let leading = if charging { bolt_width + bolt_gap } else { 0.0 };
+            let content_left = bx + (bw - ext.width() - leading) / 2.0;
+            if charging {
+                draw_charging_bolt(cr, content_left + bolt_width / 2.0, center_y);
+            }
+            let tx = content_left + leading - ext.x_bearing();
+            let ty = by + (bh - ext.height()) / 2.0 - ext.y_bearing();
+            cr.set_source_rgba(r, g, b, a);
+            cr.move_to(tx, ty);
+            let _ = cr.show_text(&text);
+        } else if charging {
+            draw_charging_bolt(cr, bx + bw / 2.0, center_y);
+        }
+    } else if charging {
+        draw_charging_bolt(cr, bx + bw / 2.0, center_y);
+    }
+}
+
+fn draw_charging_bolt(cr: &gtk::cairo::Context, cx: f64, cy: f64) {
+    cr.new_path();
+    cr.move_to(cx + 1.4, cy - 3.6);
+    cr.line_to(cx - 2.1, cy + 0.4);
+    cr.line_to(cx + 0.3, cy + 0.4);
+    cr.line_to(cx - 1.4, cy + 3.6);
+    cr.line_to(cx + 2.1, cy - 0.4);
+    cr.line_to(cx - 0.3, cy - 0.4);
+    cr.close_path();
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+    let _ = cr.fill();
+}
+
 fn topbar_height(config: &Config, form: FormFactor) -> i32 {
     match form {
         FormFactor::Desktop => config.topbar.desktop_height as i32,
@@ -902,5 +1779,16 @@ mod tests {
             ..track
         };
         assert!(mpris_text(&paused).unwrap().ends_with("（暂停）"));
+    }
+
+    #[test]
+    fn tray_item_is_hidden_matches_trimmed_sni_ids_case_insensitively() {
+        let hidden = vec!["nm-applet".to_string(), " blueman ".to_string()];
+        assert!(tray_item_is_hidden("nm-applet", &hidden));
+        assert!(tray_item_is_hidden("BLUEMAN", &hidden));
+        assert!(!tray_item_is_hidden("Fcitx", &hidden));
+        assert!(!tray_item_is_hidden("", &hidden));
+        assert!(!tray_item_is_hidden("nm-applet", &[]));
+        assert!(!tray_item_is_hidden("nm-applet", &["".to_string()]));
     }
 }

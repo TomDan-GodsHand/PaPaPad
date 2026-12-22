@@ -98,6 +98,7 @@ pub enum AppEvent {
     AccentColorChanged(String),
     ShowBatteryPercentageChanged(bool),
     TrayHiddenIdsChanged(Vec<String>),
+    ClockFormatChanged(String),
 
     // ── 降级与命令失败 ─────────────────────────────────────────────────
     SubsystemDegraded {
@@ -152,6 +153,7 @@ pub enum AppCommand {
     SetAccentColor(String),
     SetShowBatteryPercentage(bool),
     SetTrayHiddenIds(Vec<String>),
+    SetClockFormat(String),
     TrayActivate {
         bus_name: String,
         object_path: String,

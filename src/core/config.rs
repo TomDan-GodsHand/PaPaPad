@@ -89,6 +89,88 @@ impl SurfaceMaterial {
     }
 }
 
+pub const DEFAULT_CLOCK_FORMAT: &str = "M月d日 EEE HH:mm";
+
+pub const CLOCK_FORMAT_PRESETS: &[(&str, &str)] = &[
+    ("默认（12月22日 周二 12:28）", "M月d日 EEE HH:mm"),
+    ("极简时间（12:28）", "HH:mm"),
+    ("带秒时间（12:28:36）", "HH:mm:ss"),
+    ("短日期 + 时间（12/22 12:28）", "MM/dd HH:mm"),
+    ("完整日期 + 时间（2026-12-22 12:28）", "yyyy-MM-dd HH:mm"),
+    ("紧凑年月日（261222 12:28）", "yyMMdd HH:mm"),
+];
+
+pub fn format_clock<Tz: chrono::TimeZone>(pattern: &str, now: &chrono::DateTime<Tz>) -> String {
+    use chrono::{Datelike, Timelike};
+    let effective = if pattern.trim().is_empty() {
+        DEFAULT_CLOCK_FORMAT
+    } else {
+        pattern
+    };
+    let weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        [now.weekday().num_days_from_monday() as usize];
+    let hour24 = now.hour();
+    let hour12 = match hour24 % 12 {
+        0 => 12,
+        h => h,
+    };
+    let ampm = if hour24 < 12 { "上午" } else { "下午" };
+    let mut out = String::with_capacity(effective.len() + 12);
+    let mut rest = effective;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("yyyy") {
+            out.push_str(&format!("{:04}", now.year()));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("yy") {
+            out.push_str(&format!("{:02}", now.year().rem_euclid(100)));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("MM") {
+            out.push_str(&format!("{:02}", now.month()));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('M') {
+            out.push_str(&now.month().to_string());
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("dd") {
+            out.push_str(&format!("{:02}", now.day()));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('d') {
+            out.push_str(&now.day().to_string());
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("EEE") {
+            out.push_str(weekday);
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('E') {
+            out.push_str(weekday);
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("HH") {
+            out.push_str(&format!("{hour24:02}"));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('H') {
+            out.push_str(&hour24.to_string());
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("hh") {
+            out.push_str(&format!("{hour12:02}"));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('h') {
+            out.push_str(&hour12.to_string());
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("mm") {
+            out.push_str(&format!("{:02}", now.minute()));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("ss") {
+            out.push_str(&format!("{:02}", now.second()));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('a') {
+            out.push_str(ampm);
+            rest = after;
+        } else if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TopbarConfig {
@@ -98,6 +180,7 @@ pub struct TopbarConfig {
     pub island_idle_hidden: bool,
     pub show_battery_percentage: bool,
     pub tray_hidden_ids: Vec<String>,
+    pub clock_format: String,
 }
 
 impl Default for TopbarConfig {
@@ -109,6 +192,7 @@ impl Default for TopbarConfig {
             island_idle_hidden: false,
             show_battery_percentage: true,
             tray_hidden_ids: vec!["nm-applet".into(), "blueman".into()],
+            clock_format: DEFAULT_CLOCK_FORMAT.into(),
         }
     }
 }
@@ -346,5 +430,20 @@ mod tests {
         assert!(parsed.wallpaper.enabled);
         assert_eq!(parsed.wallpaper.light, "/tmp/l.png");
         assert_eq!(parsed.wallpaper.dark, "");
+    }
+
+    #[test]
+    fn format_clock_supports_presets_and_custom_patterns() {
+        use chrono::TimeZone;
+        let dt = chrono::FixedOffset::east_opt(8 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 12, 22, 14, 5, 9)
+            .unwrap();
+        assert_eq!(format_clock("", &dt), "12月22日 周二 14:05");
+        assert_eq!(format_clock("HH:mm", &dt), "14:05");
+        assert_eq!(format_clock("HH:mm:ss", &dt), "14:05:09");
+        assert_eq!(format_clock("yyyy-MM-dd HH:mm", &dt), "2026-12-22 14:05");
+        assert_eq!(format_clock("yyMMdd HH:mm", &dt), "261222 14:05");
+        assert_eq!(format_clock("a hh:mm EEE", &dt), "下午 02:05 周二");
     }
 }

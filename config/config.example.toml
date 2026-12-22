@@ -19,6 +19,7 @@ island_idle_hidden = false
 show_battery_percentage = true
 # 按 StatusNotifierItem 的 Id 隐藏托盘图标（默认隐藏网络与蓝牙的重复入口）
 tray_hidden_ids = ["nm-applet", "blueman"]
+clock_format = "M月d日 EEE HH:mm"
 
 [dock]
 position = "bottom"            # "bottom" | "left" | "right" | "top"

@@ -73,6 +73,9 @@ pub fn spawn(command_tx: Sender<AppCommand>) {
                             let _ = command_tx.try_send(AppCommand::SetTrayHiddenIds(
                                 config.topbar.tray_hidden_ids.clone(),
                             ));
+                            let _ = command_tx.try_send(AppCommand::SetClockFormat(
+                                config.topbar.clock_format.clone(),
+                            ));
                             info!(
                                 "控制通道 reload-config：主题/模式即时应用，其余设置待 PaPaPad 重启生效"
                             );

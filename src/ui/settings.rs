@@ -3,6 +3,7 @@
 //! 读写 `~/.config/papapad/config.toml`，并在保存后通过本地控制 socket 通知运行中的
 //! PaPaPad：主题与模式策略即时应用；Dock/顶栏/VKBD/空闲/壁纸等结构项在重启 PaPaPad 后生效。
 
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
@@ -13,7 +14,8 @@ use gtk4::prelude::*;
 use tracing::warn;
 
 use crate::core::config::{
-    Config, DockPosition, StartMenuLayout, SurfaceMaterial, WindowScope, config_path, style_path,
+    CLOCK_FORMAT_PRESETS, Config, DEFAULT_CLOCK_FORMAT, DockPosition, StartMenuLayout,
+    SurfaceMaterial, WindowScope, config_path, format_clock, style_path,
 };
 use crate::core::state::{ModePolicy, ThemeScheme};
 use crate::core::theme::{build_accent_css, resolve_theme_class};
@@ -37,6 +39,9 @@ struct Form {
     dynamic_island: gtk::Switch,
     island_idle_hidden: gtk::Switch,
     show_battery_percentage: gtk::Switch,
+    clock_preset: gtk::DropDown,
+    clock_format: gtk::Entry,
+    clock_preview: gtk::Label,
     restore_landscape: gtk::Switch,
     dock_position: gtk::DropDown,
     dock_scope: gtk::DropDown,
@@ -68,6 +73,16 @@ impl Form {
             dynamic_island: gtk::Switch::new(),
             island_idle_hidden: gtk::Switch::new(),
             show_battery_percentage: gtk::Switch::new(),
+            clock_preset: {
+                let mut labels: Vec<&str> = CLOCK_FORMAT_PRESETS
+                    .iter()
+                    .map(|(label, _)| *label)
+                    .collect();
+                labels.push("自定义");
+                gtk::DropDown::from_strings(&labels)
+            },
+            clock_format: gtk::Entry::new(),
+            clock_preview: gtk::Label::new(Some("")),
             restore_landscape: gtk::Switch::new(),
             dock_position: gtk::DropDown::from_strings(&["底部", "左侧", "右侧", "顶部"]),
             dock_scope: gtk::DropDown::from_strings(&["当前工作区", "全部工作区"]),
@@ -115,6 +130,19 @@ impl Form {
             .set_active(config.topbar.island_idle_hidden);
         self.show_battery_percentage
             .set_active(config.topbar.show_battery_percentage);
+        let fmt = if config.topbar.clock_format.trim().is_empty() {
+            DEFAULT_CLOCK_FORMAT
+        } else {
+            config.topbar.clock_format.trim()
+        };
+        self.clock_format.set_text(fmt);
+        let preset_idx = CLOCK_FORMAT_PRESETS
+            .iter()
+            .position(|(_, pat)| *pat == fmt)
+            .unwrap_or(CLOCK_FORMAT_PRESETS.len()) as u32;
+        self.clock_preset.set_selected(preset_idx);
+        self.clock_preview
+            .set_text(&format!("预览：{}", format_clock(fmt, &chrono::Local::now())));
         self.dock_position.set_selected(match config.dock.position {
             DockPosition::Bottom => 0,
             DockPosition::Left => 1,
@@ -193,6 +221,12 @@ impl Form {
         config.topbar.dynamic_island = self.dynamic_island.is_active();
         config.topbar.island_idle_hidden = self.island_idle_hidden.is_active();
         config.topbar.show_battery_percentage = self.show_battery_percentage.is_active();
+        let clock_fmt = self.clock_format.text().trim().to_string();
+        config.topbar.clock_format = if clock_fmt.is_empty() {
+            DEFAULT_CLOCK_FORMAT.into()
+        } else {
+            clock_fmt
+        };
         config.dock.position = match self.dock_position.selected() {
             1 => DockPosition::Left,
             2 => DockPosition::Right,
@@ -359,6 +393,63 @@ fn build_ui(app: &gtk::Application) {
     topbar.append(&row("动态岛", &form.dynamic_island));
     topbar.append(&row("空闲时隐藏灵动岛", &form.island_idle_hidden));
     topbar.append(&row("电量图标内显示数字", &form.show_battery_percentage));
+    topbar.append(&row("时间格式预设", &form.clock_preset));
+    form.clock_format
+        .set_placeholder_text(Some("M月d日 EEE HH:mm / yyMMdd HH:mm"));
+    topbar.append(&row("自定义时间格式", &form.clock_format));
+    form.clock_preview.add_css_class("settings-hint");
+    form.clock_preview.set_xalign(0.0);
+    topbar.append(&form.clock_preview);
+    let clock_tokens = gtk::Label::new(Some(
+        "占位符：yyyy/yy 年 · MM/M 月 · dd/d 日 · EEE 周几 · HH/hh 时 · mm 分 · ss 秒 · a 上/下午（保存后立即生效）",
+    ));
+    clock_tokens.add_css_class("settings-hint");
+    clock_tokens.set_xalign(0.0);
+    clock_tokens.set_wrap(true);
+    topbar.append(&clock_tokens);
+    {
+        let syncing = Rc::new(Cell::new(false));
+        let entry = form.clock_format.clone();
+        let preview = form.clock_preview.clone();
+        let syncing_preset = Rc::clone(&syncing);
+        form.clock_preset.connect_selected_notify(move |dd| {
+            if syncing_preset.get() {
+                return;
+            }
+            let idx = dd.selected() as usize;
+            if let Some((_, pat)) = CLOCK_FORMAT_PRESETS.get(idx) {
+                syncing_preset.set(true);
+                entry.set_text(pat);
+                preview.set_text(&format!("预览：{}", format_clock(pat, &chrono::Local::now())));
+                syncing_preset.set(false);
+            }
+        });
+        let dd = form.clock_preset.clone();
+        let preview = form.clock_preview.clone();
+        let syncing_entry = Rc::clone(&syncing);
+        form.clock_format.connect_changed(move |entry| {
+            if syncing_entry.get() {
+                return;
+            }
+            let text = entry.text().trim().to_string();
+            let effective = if text.is_empty() {
+                DEFAULT_CLOCK_FORMAT
+            } else {
+                text.as_str()
+            };
+            preview.set_text(&format!(
+                "预览：{}",
+                format_clock(effective, &chrono::Local::now())
+            ));
+            let matched = CLOCK_FORMAT_PRESETS
+                .iter()
+                .position(|(_, pat)| *pat == effective)
+                .unwrap_or(CLOCK_FORMAT_PRESETS.len()) as u32;
+            syncing_entry.set(true);
+            dd.set_selected(matched);
+            syncing_entry.set(false);
+        });
+    }
     topbar.append(&row("桌面恢复横屏", &form.restore_landscape));
 
     let dock = section(&root, "Dock");

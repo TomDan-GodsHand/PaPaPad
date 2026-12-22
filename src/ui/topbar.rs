@@ -16,7 +16,7 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
-use crate::core::config::{Config, SurfaceMaterial};
+use crate::core::config::{Config, SurfaceMaterial, format_clock};
 use crate::core::state::{
     AppEntry, AppState, FormFactor, MprisTrackState, NotificationEntry, ScreenOrientation,
     ThemeScheme, TrayItem, TrayMenuEntry,
@@ -250,7 +250,8 @@ pub fn present(
     control_button.set_valign(gtk::Align::Center);
     control_button.set_tooltip_text(Some("触屏从顶部右侧下滑；鼠标点击状态簇打开控制中心"));
 
-    let clock_label = gtk::Label::new(Some(&clock_text()));
+    let clock_format = Rc::new(RefCell::new(config.topbar.clock_format.clone()));
+    let clock_label = gtk::Label::new(Some(&clock_text(&clock_format.borrow())));
     clock_label.add_css_class("clock-label");
     let clock_button = gtk::Button::new();
     clock_button.add_css_class("topbar-button");
@@ -259,7 +260,7 @@ pub fn present(
     clock_button.set_valign(gtk::Align::Center);
     clock_button.set_tooltip_text(Some("触屏从顶部左侧下滑；鼠标点击时钟打开通知中心"));
 
-    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     end_box.set_valign(gtk::Align::Center);
     end_box.append(&control_button);
     end_box.append(&clock_button);
@@ -283,6 +284,7 @@ pub fn present(
         config: config.clone(),
         layer_shell,
         clock_label,
+        clock_format,
         tray_box,
         notif_box,
         tray_anchors: RefCell::new(HashMap::new()),
@@ -458,7 +460,8 @@ pub fn present(
         let weak = Rc::downgrade(&ui);
         let _ = gtk::glib::timeout_add_seconds_local(1, move || {
             if let Some(ui) = weak.upgrade() {
-                ui.clock_label.set_text(&clock_text());
+                let fmt = ui.clock_format.borrow().clone();
+                ui.clock_label.set_text(&clock_text(&fmt));
                 gtk::glib::ControlFlow::Continue
             } else {
                 gtk::glib::ControlFlow::Break
@@ -537,6 +540,7 @@ struct TopBarUi {
     config: Config,
     layer_shell: bool,
     clock_label: gtk::Label,
+    clock_format: Rc<RefCell<String>>,
     tray_box: gtk::Box,
     notif_box: gtk::Box,
     tray_anchors: RefCell<HashMap<String, gtk::Button>>,
@@ -805,6 +809,11 @@ impl TopBarUi {
                 *self.tray_hidden_ids.borrow_mut() = ids;
                 self.refresh_tray();
                 info!("顶栏托盘隐藏列表已更新");
+            }
+            AppEvent::ClockFormatChanged(fmt) => {
+                *self.clock_format.borrow_mut() = fmt.clone();
+                self.clock_label.set_text(&clock_text(&fmt));
+                info!(format = %fmt, "顶栏时间格式已更新");
             }
             AppEvent::CommandFailed { command, message } => {
                 warn!(command, %message, "后台命令失败");
@@ -1820,19 +1829,8 @@ fn mpris_text(track: &MprisTrackState) -> Option<String> {
     Some(text)
 }
 
-fn clock_text() -> String {
-    use chrono::{Datelike, Local, Timelike};
-    let now = Local::now();
-    let weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-        [now.weekday().num_days_from_monday() as usize];
-    format!(
-        "{}月{}日 {} {:02}:{:02}",
-        now.month(),
-        now.day(),
-        weekday,
-        now.hour(),
-        now.minute()
-    )
+fn clock_text(pattern: &str) -> String {
+    format_clock(pattern, &chrono::Local::now())
 }
 
 fn monitor_height() -> f64 {

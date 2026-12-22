@@ -363,6 +363,11 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         break;
                     }
                 }
+                Some(AppCommand::SetClockFormat(fmt)) => {
+                    if events.send(AppEvent::ClockFormatChanged(fmt)).await.is_err() {
+                        break;
+                    }
+                }
                 Some(AppCommand::TrayActivate {
                     bus_name,
                     object_path,

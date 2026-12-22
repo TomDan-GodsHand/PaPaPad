@@ -84,12 +84,12 @@ window.papapad-surface {
 }
 
 .status-cluster {
-  padding: 0 2px;
+  padding: 0;
 }
 
 .control-trigger,
 .clock-trigger {
-  padding: 0 4px;
+  padding: 0 2px;
 }
 
 .status-item {

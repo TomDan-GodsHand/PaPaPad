@@ -137,7 +137,8 @@ impl AppStore {
             | AppEvent::SurfaceMaterialChanged(_)
             | AppEvent::AccentColorChanged(_)
             | AppEvent::ShowBatteryPercentageChanged(_)
-            | AppEvent::TrayHiddenIdsChanged(_) => DirtyFlags::empty(),
+            | AppEvent::TrayHiddenIdsChanged(_)
+            | AppEvent::ClockFormatChanged(_) => DirtyFlags::empty(),
             AppEvent::ThemeChanged { scheme } => {
                 self.state.theme_scheme = *scheme;
                 DirtyFlags::THEME

@@ -87,6 +87,11 @@ window.papapad-surface {
   padding: 0 2px;
 }
 
+.control-trigger,
+.clock-trigger {
+  padding: 0 4px;
+}
+
 .status-item {
   font-size: 12px;
   font-weight: bold;
@@ -183,9 +188,9 @@ window.papapad-surface {
 }
 
 .tray-button {
-  min-width: 24px;
-  min-height: 22px;
-  padding: 0 4px;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 2px;
   border-radius: 999px;
 }
 

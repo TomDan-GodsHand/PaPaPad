@@ -121,7 +121,7 @@ pub fn present(
     );
 
     // ── 左簇：无背景系统托盘 + 消息图标区 ─────────────────────────────
-    let tray_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let tray_box = gtk::Box::new(gtk::Orientation::Horizontal, 1);
     tray_box.add_css_class("tray-cluster");
     tray_box.set_valign(gtk::Align::Center);
     tray_box.set_visible(false);
@@ -138,7 +138,7 @@ pub fn present(
     cluster_separator.set_size_request(1, 12);
     cluster_separator.set_visible(false);
 
-    let start_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let start_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     start_box.set_valign(gtk::Align::Center);
     start_box.append(&tray_box);
     start_box.append(&cluster_separator);
@@ -237,7 +237,7 @@ pub fn present(
         });
     }
 
-    let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let right_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     right_box.add_css_class("status-cluster");
     right_box.append(&wifi_icon);
     right_box.append(&bluetooth_icon);
@@ -259,7 +259,7 @@ pub fn present(
     clock_button.set_valign(gtk::Align::Center);
     clock_button.set_tooltip_text(Some("触屏从顶部左侧下滑；鼠标点击时钟打开通知中心"));
 
-    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let end_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     end_box.set_valign(gtk::Align::Center);
     end_box.append(&control_button);
     end_box.append(&clock_button);

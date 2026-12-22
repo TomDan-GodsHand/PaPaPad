@@ -989,10 +989,10 @@ impl TopBarUi {
             let icon_widget: gtk::Widget = if let Some(icon_str) = group.icon.as_deref() {
                 let path = std::path::Path::new(icon_str);
                 if path.is_file() {
-                    build_scaled_file_icon(path, 14).upcast()
+                    build_scaled_file_icon(path, 16).upcast()
                 } else {
                     let img = gtk::Image::from_icon_name(icon_str);
-                    img.set_pixel_size(14);
+                    img.set_pixel_size(16);
                     img.set_halign(gtk::Align::Center);
                     img.set_valign(gtk::Align::Center);
                     img.upcast()
@@ -1002,7 +1002,7 @@ impl TopBarUi {
             };
             if group.count > 1 {
                 let overlay = gtk::Overlay::new();
-                overlay.set_size_request(18, 16);
+                overlay.set_size_request(20, 18);
                 overlay.set_halign(gtk::Align::Center);
                 overlay.set_valign(gtk::Align::Center);
                 icon_widget.set_halign(gtk::Align::Start);
@@ -1641,11 +1641,11 @@ fn resolve_notification_icon(app_name: &str, app_icon: &str, apps: &[AppEntry]) 
     None
 }
 
-/// 12×12 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
+/// 14×14 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
 fn build_mini_start_icon() -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
-    area.set_content_width(12);
-    area.set_content_height(12);
+    area.set_content_width(14);
+    area.set_content_height(14);
     area.set_halign(gtk::Align::Center);
     area.set_valign(gtk::Align::Center);
     area.set_draw_func(|area, cr, width, height| {

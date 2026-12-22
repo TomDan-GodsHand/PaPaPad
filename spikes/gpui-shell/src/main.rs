@@ -54,8 +54,8 @@ mod spike {
         }
     }
 
-    fn open_dock_window(cx: &mut App) -> Option<WindowHandle<DockView>> {
-        cx.open_window(
+    fn open_dock_window(cx: &mut App) {
+        let task = cx.open_window(
             WindowOptions {
                 titlebar: None,
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -76,8 +76,25 @@ mod spike {
                 ..Default::default()
             },
             |_, cx| cx.new(|_| DockView),
-        )
-        .ok()
+        );
+
+        cx.spawn(async move |cx| {
+            match task.await {
+                Ok(handle) => {
+                    let _ = cx.update(|cx| {
+                        let state = cx.global_mut::<SpikeState>();
+                        if state.dock_mode == DockMode::Desktop {
+                            state.dock_handle = Some(handle);
+                        } else {
+                            let _ = handle.update(cx, |_, window, _| window.remove_window());
+                        }
+                        cx.refresh_windows();
+                    });
+                }
+                Err(err) => eprintln!("打开 dock 窗口失败: {err:?}"),
+            }
+        })
+        .detach();
     }
 
     fn toggle_dock_mode(cx: &mut App) {
@@ -93,8 +110,7 @@ mod spike {
             }
             DockMode::TabletHidden => {
                 state.dock_mode = DockMode::Desktop;
-                let handle = open_dock_window(cx);
-                cx.global_mut::<SpikeState>().dock_handle = handle;
+                open_dock_window(cx);
             }
         }
         cx.refresh_windows();
@@ -337,8 +353,7 @@ mod spike {
             )
             .detach_and_log_err(cx);
 
-            let dock_handle = open_dock_window(cx);
-            cx.global_mut::<SpikeState>().dock_handle = dock_handle;
+            open_dock_window(cx);
         });
     }
 }

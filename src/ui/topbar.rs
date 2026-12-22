@@ -1009,6 +1009,8 @@ impl TopBarUi {
                 } else {
                     let img = gtk::Image::from_icon_name(icon_str);
                     img.set_pixel_size(14);
+                    img.set_halign(gtk::Align::Center);
+                    img.set_valign(gtk::Align::Center);
                     img
                 };
                 btn.set_child(Some(&img));
@@ -1472,6 +1474,8 @@ fn build_scaled_file_icon(path: &std::path::Path, size: i32) -> gtk::Image {
     };
     image.set_pixel_size(size);
     image.set_size_request(size, size);
+    image.set_halign(gtk::Align::Center);
+    image.set_valign(gtk::Align::Center);
     image
 }
 
@@ -1568,14 +1572,16 @@ fn resolve_notification_icon(app_name: &str, app_icon: &str, apps: &[AppEntry]) 
     None
 }
 
-/// 14×14 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
+/// 12×12 迷你开始菜单「P」图标（D · 切角弹跳 P），用于系统消息与未知来源通知。
 fn build_mini_start_icon() -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
-    area.set_content_width(14);
-    area.set_content_height(14);
+    area.set_content_width(12);
+    area.set_content_height(12);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
     area.set_draw_func(|area, cr, width, height| {
         let color = area.color();
-        let scale = (width.min(height) as f64) / 26.0;
+        let scale = (width.min(height) as f64) / 24.0;
         let _ = cr.save();
         cr.translate(
             (width as f64 - 24.0 * scale) / 2.0,

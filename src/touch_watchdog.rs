@@ -2,7 +2,7 @@
 //!
 //! 专为 Surface Pro 7+ 的 `ithc` + `iptsd` 设计：
 //! 1. 低开销监听 `IPTSD Virtual Touchscreen` 的 evdev 状态；
-//! 2. 若 `BTN_TOUCH` 持续卡在按下状态（`1`）且超过 2.5 秒无任何触屏事件，
+//! 2. 若 `BTN_TOUCH` 持续卡在按下状态（`1`）且超过 1.2 秒无任何触屏事件，
 //!    自动重启当前活跃的 `iptsd@*.service` 以释放幽灵触点；
 //! 3. 若触屏虚拟设备丢失超过 4 秒，自动触发 `udevadm trigger --action=add --subsystem-match=hidraw`。
 
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use evdev::{Device, KeyCode};
 use tracing::{info, warn};
 
-const STUCK_DURATION: Duration = Duration::from_millis(2500);
+const STUCK_DURATION: Duration = Duration::from_millis(1200);
 const MISSING_DURATION: Duration = Duration::from_secs(4);
 const RESTART_COOLDOWN: Duration = Duration::from_secs(8);
 const UDEV_COOLDOWN: Duration = Duration::from_secs(10);
@@ -105,7 +105,7 @@ pub fn run() -> i32 {
         }
 
         drop(device);
-        std::thread::sleep(Duration::from_millis(1800));
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 

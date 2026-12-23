@@ -1,0 +1,1460 @@
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 329b766..09c44f1 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -74,6 +74,7 @@ pub struct Config {
+     pub spawn_sh_at_startup: Vec<SpawnShAtStartup>,
+     pub layout: Layout,
+     pub prefer_no_csd: bool,
++    pub ssd_titlebar_dark: bool,
+     pub cursor: Cursor,
+     pub screenshot_path: ScreenshotPath,
+     pub clipboard: Clipboard,
+@@ -238,6 +239,10 @@ where
+                     config.borrow_mut().prefer_no_csd = Flag::decode_node(node, ctx)?.0
+                 }
+ 
++                "ssd-titlebar-dark" => {
++                    config.borrow_mut().ssd_titlebar_dark = Flag::decode_node(node, ctx)?.0
++                }
++
+                 "screenshot-path" => {
+                     let part = knuffel::Decode::decode_node(node, ctx)?;
+                     config.borrow_mut().screenshot_path = part;
+@@ -1473,6 +1478,7 @@ mod tests {
+                 },
+             },
+             prefer_no_csd: true,
++            ssd_titlebar_dark: false,
+             cursor: Cursor {
+                 xcursor_theme: "breeze_cursors",
+                 xcursor_size: 16,
+diff --git a/src/cursor.rs b/src/cursor.rs
+index a856de9..21538d5 100644
+--- a/src/cursor.rs
++++ b/src/cursor.rs
+@@ -25,6 +25,7 @@ pub struct CursorManager {
+     size: u8,
+     current_cursor: CursorImageStatus,
+     named_cursor_cache: RefCell<XCursorCache>,
++    tablet_dot_cache: RefCell<HashMap<i32, Rc<XCursor>>>,
+ }
+ 
+ impl CursorManager {
+@@ -38,6 +39,7 @@ impl CursorManager {
+             size,
+             current_cursor: CursorImageStatus::default_named(),
+             named_cursor_cache: Default::default(),
++            tablet_dot_cache: Default::default(),
+         }
+     }
+ 
+@@ -47,6 +49,7 @@ impl CursorManager {
+         self.theme = CursorTheme::load(theme);
+         self.size = size;
+         self.named_cursor_cache.get_mut().clear();
++        self.tablet_dot_cache.get_mut().clear();
+     }
+ 
+     /// Checks if the cursor WlSurface is alive, and if not, cleans it up.
+@@ -192,6 +195,62 @@ impl CursorManager {
+         env::set_var("XCURSOR_SIZE", size.to_string());
+     }
+ 
++    /// Get a Surface-style dot cursor for tablet/stylus hover when the client has not set one.
++    pub fn get_tablet_dot_cursor(&self, scale: i32) -> RenderCursor {
++        let scale = scale.max(1);
++        let cursor = self
++            .tablet_dot_cache
++            .borrow_mut()
++            .entry(scale)
++            .or_insert_with(|| Rc::new(Self::build_tablet_dot_cursor(scale)))
++            .clone();
++        RenderCursor::TabletDot { scale, cursor }
++    }
++
++    fn build_tablet_dot_cursor(scale: i32) -> XCursor {
++        let dim = 16 * scale;
++        let center = (dim as f32) / 2.0 - 0.5;
++        let outer_r = 2.4 * scale as f32;
++        let inner_r = 1.5 * scale as f32;
++        let mut pixels = vec![0u8; (dim * dim * 4) as usize];
++
++        for y in 0..dim {
++            for x in 0..dim {
++                let dx = x as f32 - center;
++                let dy = y as f32 - center;
++                let d = (dx * dx + dy * dy).sqrt();
++
++                let outer_a = (outer_r + 0.5 - d).clamp(0.0, 1.0) * 0.68;
++                let inner_a = (inner_r + 0.5 - d).clamp(0.0, 1.0) * 0.96;
++
++                // Source-over: bright white core over dark outer ring, premultiplied RGBA.
++                let out_a = inner_a + outer_a * (1.0 - inner_a);
++                let out_rgb = inner_a * 1.0; // dark ring rgb is 0.0
++                let idx = ((y * dim + x) * 4) as usize;
++                let c = (out_rgb.clamp(0.0, 1.0) * 255.0).round() as u8;
++                let a = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
++                pixels[idx] = c;
++                pixels[idx + 1] = c;
++                pixels[idx + 2] = c;
++                pixels[idx + 3] = a;
++            }
++        }
++
++        XCursor {
++            images: vec![Image {
++                size: dim as u32,
++                width: dim as u32,
++                height: dim as u32,
++                xhot: (dim / 2) as u32,
++                yhot: (dim / 2) as u32,
++                delay: 0,
++                pixels_rgba: pixels,
++                pixels_argb: vec![],
++            }],
++            animation_duration: 0,
++        }
++    }
++
+     fn fallback_cursor() -> XCursor {
+         let images = vec![Image {
+             size: 32,
+@@ -223,6 +282,10 @@ pub enum RenderCursor {
+         scale: i32,
+         cursor: Rc<XCursor>,
+     },
++    TabletDot {
++        scale: i32,
++        cursor: Rc<XCursor>,
++    },
+ }
+ 
+ type TextureCache = HashMap<(CursorIcon, i32), Vec<MemoryRenderBuffer>>;
+@@ -230,11 +293,31 @@ type TextureCache = HashMap<(CursorIcon, i32), Vec<MemoryRenderBuffer>>;
+ #[derive(Default)]
+ pub struct CursorTextureCache {
+     cache: RefCell<TextureCache>,
++    tablet_dot: RefCell<HashMap<i32, MemoryRenderBuffer>>,
+ }
+ 
+ impl CursorTextureCache {
+     pub fn clear(&mut self) {
+         self.cache.get_mut().clear();
++        self.tablet_dot.get_mut().clear();
++    }
++
++    pub fn get_tablet_dot(&self, scale: i32, cursor: &XCursor) -> MemoryRenderBuffer {
++        self.tablet_dot
++            .borrow_mut()
++            .entry(scale)
++            .or_insert_with(|| {
++                let frame = &cursor.frames()[0];
++                MemoryRenderBuffer::from_slice(
++                    &frame.pixels_rgba,
++                    Fourcc::Argb8888,
++                    (frame.width as i32, frame.height as i32),
++                    scale,
++                    Transform::Normal,
++                    None,
++                )
++            })
++            .clone()
+     }
+ 
+     pub fn get(
+diff --git a/src/handlers/xdg_shell.rs b/src/handlers/xdg_shell.rs
+index 38440c9..e439831 100644
+--- a/src/handlers/xdg_shell.rs
++++ b/src/handlers/xdg_shell.rs
+@@ -417,7 +417,7 @@ impl XdgShellHandler for State {
+             mapped.set_needs_configure();
+ 
+             let window = mapped.window.clone();
+-            self.niri.layout.set_maximized(&window, true);
++            self.niri.layout.cycle_maximize_request(&window);
+         } else if let Some(unmapped) = self.niri.unmapped_windows.get_mut(toplevel.wl_surface()) {
+             match &mut unmapped.state {
+                 InitialConfigureState::NotConfigured {
+@@ -499,7 +499,7 @@ impl XdgShellHandler for State {
+             mapped.set_needs_configure();
+ 
+             let window = mapped.window.clone();
+-            self.niri.layout.set_maximized(&window, false);
++            self.niri.layout.unmaximize_and_restore(&window);
+         } else if let Some(unmapped) = self.niri.unmapped_windows.get_mut(toplevel.wl_surface()) {
+             match &mut unmapped.state {
+                 InitialConfigureState::NotConfigured {
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index f1ad493..5743682 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -48,7 +48,8 @@ use self::spatial_movement_grab::SpatialMovementGrab;
+ #[cfg(feature = "dbus")]
+ use crate::dbus::freedesktop_a11y::KbMonBlock;
+ use crate::layout::scrolling::ScrollDirection;
+-use crate::layout::{ActivateWindow, LayoutElement as _};
++use crate::layout::titlebar::TitlebarButton;
++use crate::layout::{ActivateWindow, HitType, LayoutElement as _, SizingMode};
+ use crate::niri::{CastTarget, PointerVisibility, State};
+ use crate::ui::mru::{WindowMru, WindowMruUi};
+ use crate::ui::screenshot_ui::ScreenshotUi;
+@@ -2876,6 +2877,92 @@ impl State {
+             if let Some(mapped) = self.niri.window_under_cursor() {
+                 let window = mapped.window.clone();
+ 
++                // Handle SSD titlebar button clicks, double-click maximize toggle, and drag.
++                if button == Some(MouseButton::Left) && !pointer.is_grabbed() && !is_overview_open {
++                    if let Some((_, HitType::Titlebar { button: tb_btn })) =
++                        self.niri.pointer_contents.window.as_ref()
++                    {
++                        let tb_btn = *tb_btn;
++                        let is_maximized = mapped.sizing_mode() == SizingMode::Maximized;
++                        match tb_btn {
++                            Some(TitlebarButton::Close) => {
++                                let toplevel = mapped.toplevel().clone();
++                                self.niri.layout.activate_window(&window);
++                                toplevel.send_close();
++                                self.niri.queue_redraw_all();
++                                return;
++                            }
++                            Some(TitlebarButton::Maximize) => {
++                                self.niri.layout.activate_window(&window);
++                                if is_maximized {
++                                    self.niri.layout.unmaximize_and_restore(&window);
++                                } else {
++                                    self.niri.layout.cycle_maximize_request(&window);
++                                }
++                                self.niri.queue_redraw_all();
++                                return;
++                            }
++                            Some(TitlebarButton::Minimize) => {
++                                self.niri.layout.activate_window(&window);
++                                if let Some((_, idx)) = self.niri.find_output_and_workspace_index(
++                                    niri_config::WorkspaceReference::Name("papapad-minimized".to_owned()),
++                                ) {
++                                    self.niri
++                                        .layout
++                                        .move_to_workspace(Some(&window), idx, ActivateWindow::No);
++                                }
++                                self.niri.queue_redraw_all();
++                                return;
++                            }
++                            None => {
++                                let time = get_monotonic_time();
++                                let last_cell = mapped.last_titlebar_click();
++                                let is_double_click = last_cell
++                                    .get()
++                                    .is_some_and(|last_time| {
++                                        time.saturating_sub(last_time) <= DOUBLE_CLICK_TIME
++                                    });
++                                if is_double_click {
++                                    last_cell.set(None);
++                                    self.niri.layout.activate_window(&window);
++                                    if is_maximized {
++                                        self.niri.layout.unmaximize_and_restore(&window);
++                                    } else {
++                                        self.niri.layout.cycle_maximize_request(&window);
++                                    }
++                                    self.niri.queue_redraw_all();
++                                    return;
++                                }
++                                last_cell.set(Some(time));
++
++                                self.niri.layout.activate_window(&window);
++                                let location = pointer.current_location();
++                                let start_data = PointerGrabStartData {
++                                    focus: None,
++                                    button: button_code,
++                                    location,
++                                };
++                                let start_data = PointerOrTouchStartData::Pointer(start_data);
++                                let icon = CursorIcon::Grabbing;
++                                if let Some(grab) = MoveGrab::new(
++                                    self,
++                                    start_data,
++                                    window.clone(),
++                                    false,
++                                    Some(icon),
++                                ) {
++                                    pointer.set_grab(self, grab, serial, Focus::Clear);
++                                    self.niri
++                                        .cursor_manager
++                                        .set_cursor_image(CursorImageStatus::Named(icon));
++                                }
++                                self.niri.queue_redraw_all();
++                                return;
++                            }
++                        }
++                    }
++                }
++
+                 // Check if we need to start an interactive move.
+                 if button == Some(MouseButton::Left) && !pointer.is_grabbed() {
+                     let mod_down = modifiers_from_state(mods).contains(mod_key.to_modifiers());
+@@ -3715,7 +3802,7 @@ impl State {
+                         self.move_cursor(pos);
+                     }
+ 
+-                    self.niri.pointer_visibility = PointerVisibility::Visible;
++                    self.niri.pointer_visibility = PointerVisibility::Hidden;
+                     self.niri.tablet_cursor_location = None;
+                 }
+             }
+@@ -4145,9 +4232,50 @@ impl State {
+                     window,
+                 );
+                 handle.set_grab(self, grab, serial);
+-            } else if let Some((window, _)) = under.window {
++            } else if let Some((window, hit)) = under.window {
+                 self.niri.layout.activate_window(&window);
+ 
++                // Handle touch tap on SSD titlebar buttons.
++                if let HitType::Titlebar {
++                    button: Some(tb_btn),
++                } = hit
++                {
++                    let info = self
++                        .niri
++                        .layout
++                        .windows()
++                        .find(|(_, m)| m.window == window)
++                        .map(|(_, m)| {
++                            (
++                                m.toplevel().clone(),
++                                m.sizing_mode() == SizingMode::Maximized,
++                            )
++                        });
++                    if let Some((toplevel, is_maximized)) = info {
++                        match tb_btn {
++                            TitlebarButton::Close => toplevel.send_close(),
++                            TitlebarButton::Maximize => {
++                                if is_maximized {
++                                    self.niri.layout.unmaximize_and_restore(&window);
++                                } else {
++                                    self.niri.layout.cycle_maximize_request(&window);
++                                }
++                            }
++                            TitlebarButton::Minimize => {
++                                if let Some((_, idx)) = self.niri.find_output_and_workspace_index(
++                                    niri_config::WorkspaceReference::Name("papapad-minimized".to_owned()),
++                                ) {
++                                    self.niri
++                                        .layout
++                                        .move_to_workspace(Some(&window), idx, ActivateWindow::No);
++                                }
++                            }
++                        }
++                    }
++                    self.niri.queue_redraw_all();
++                    return;
++                }
++
+                 // Check if we need to start a touch move grab.
+                 if mod_down {
+                     let start_data = TouchGrabStartData {
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 5c4dd63..3d866aa 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -85,6 +85,7 @@ pub mod scrolling;
+ pub mod shadow;
+ pub mod tab_indicator;
+ pub mod tile;
++pub mod titlebar;
+ pub mod workspace;
+ 
+ #[cfg(test)]
+@@ -234,6 +235,9 @@ pub trait LayoutElement {
+     fn max_size(&self) -> Size<i32, Logical>;
+     fn is_wl_surface(&self, wl_surface: &WlSurface) -> bool;
+     fn has_ssd(&self) -> bool;
++    fn title(&self) -> Option<String> {
++        None
++    }
+     fn set_preferred_scale_transform(&self, scale: output::Scale, transform: Transform);
+     fn output_enter(&self, output: &Output);
+     fn output_leave(&self, output: &Output);
+@@ -393,6 +397,8 @@ pub struct Options {
+     pub gestures: niri_config::Gestures,
+     pub overview: niri_config::Overview,
+     pub blur: niri_config::Blur,
++    pub prefer_no_csd: bool,
++    pub ssd_titlebar_dark: bool,
+     // Debug flags.
+     pub disable_resize_throttling: bool,
+     pub disable_transactions: bool,
+@@ -540,6 +546,10 @@ pub enum HitType {
+         /// Whether the hit was on the tab indicator.
+         is_tab_indicator: bool,
+     },
++    /// The hit is within a window's SSD titlebar.
++    Titlebar {
++        button: Option<self::titlebar::TitlebarButton>,
++    },
+ }
+ 
+ #[derive(Debug)]
+@@ -621,7 +631,7 @@ impl HitType {
+     pub fn offset_win_pos(mut self, offset: Point<f64, Logical>) -> Self {
+         match &mut self {
+             HitType::Input { win_pos } => *win_pos += offset,
+-            HitType::Activate { .. } => (),
++            HitType::Activate { .. } | HitType::Titlebar { .. } => (),
+         }
+         self
+     }
+@@ -641,7 +651,7 @@ impl HitType {
+             HitType::Input { .. } => HitType::Activate {
+                 is_tab_indicator: false,
+             },
+-            HitType::Activate { .. } => self,
++            HitType::Activate { .. } | HitType::Titlebar { .. } => self,
+         }
+     }
+ }
+@@ -654,6 +664,8 @@ impl Options {
+             gestures: config.gestures,
+             overview: config.overview,
+             blur: config.blur,
++            prefer_no_csd: config.prefer_no_csd,
++            ssd_titlebar_dark: config.ssd_titlebar_dark,
+             disable_resize_throttling: config.debug.disable_resize_throttling,
+             disable_transactions: config.debug.disable_transactions,
+             deactivate_unfocused_windows: config.debug.deactivate_unfocused_windows,
+@@ -3572,6 +3584,55 @@ impl<W: LayoutElement> Layout<W> {
+         }
+     }
+ 
++    pub fn cycle_maximize_request(&mut self, id: &W::Id) {
++        if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
++            if move_.tile.window().id() == id {
++                return;
++            }
++        }
++
++        for ws in self.workspaces_mut() {
++            if ws.has_window(id) {
++                ws.cycle_maximize_request(id);
++                return;
++            }
++        }
++    }
++
++    pub fn set_hovered_titlebar_button(
++        &mut self,
++        target: Option<(&W::Id, Option<self::titlebar::TitlebarButton>)>,
++    ) -> bool {
++        let mut changed = false;
++        for ws in self.workspaces_mut() {
++            for tile in ws.tiles_mut() {
++                let desired = match target {
++                    Some((id, btn)) if tile.window().id() == id => btn,
++                    _ => None,
++                };
++                if tile.set_hovered_titlebar_button(desired) {
++                    changed = true;
++                }
++            }
++        }
++        changed
++    }
++
++    pub fn unmaximize_and_restore(&mut self, id: &W::Id) {
++        if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
++            if move_.tile.window().id() == id {
++                return;
++            }
++        }
++
++        for ws in self.workspaces_mut() {
++            if ws.has_window(id) {
++                ws.unmaximize_and_restore(id);
++                return;
++            }
++        }
++    }
++
+     pub fn toggle_maximized(&mut self, id: &W::Id) {
+         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
+             if move_.tile.window().id() == id {
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 007bcaf..c762c89 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -2604,6 +2604,25 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         cancel_resize_for_column(&mut self.interactive_resize, col);
+     }
+ 
++    pub fn is_window_full_width(&self, window: &W::Id) -> Option<bool> {
++        self.columns
++            .iter()
++            .find(|col| col.contains(window))
++            .map(|col| col.is_full_width)
++    }
++
++    pub fn set_window_full_width(&mut self, window: &W::Id, full_width: bool) -> bool {
++        let Some(col) = self.columns.iter_mut().find(|col| col.contains(window)) else {
++            return false;
++        };
++        if col.is_full_width == full_width {
++            return false;
++        }
++        col.toggle_full_width();
++        cancel_resize_for_column(&mut self.interactive_resize, col);
++        true
++    }
++
+     pub fn set_window_width(&mut self, window: Option<&W::Id>, change: SizeChange) {
+         if self.columns.is_empty() {
+             return;
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index 86c7eba..95589a7 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -11,6 +11,7 @@ use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
+ use super::focus_ring::{FocusRing, FocusRingRenderElement};
+ use super::opening_window::{OpenAnimation, OpeningWindowRenderElement};
+ use super::shadow::Shadow;
++use super::titlebar::{SsdTitlebar, TitlebarButton, TITLEBAR_HEIGHT};
+ use super::{
+     HitType, LayoutElement, LayoutElementRenderElement, LayoutElementRenderSnapshot, Options,
+     SizeFrac, RESIZE_ANIMATION_THRESHOLD,
+@@ -23,6 +24,7 @@ use crate::render_helpers::border::BorderRenderElement;
+ use crate::render_helpers::clipped_surface::{ClippedSurfaceRenderElement, RoundedCornerDamage};
+ use crate::render_helpers::damage::ExtraDamage;
+ use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenRenderElement};
++use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
+ use crate::render_helpers::renderer::NiriRenderer;
+ use crate::render_helpers::resize::ResizeRenderElement;
+ use crate::render_helpers::shadow::ShadowRenderElement;
+@@ -50,6 +52,12 @@ pub struct Tile<W: LayoutElement> {
+     /// The shadow around the window.
+     shadow: Shadow,
+ 
++    /// Optional system SSD titlebar.
++    titlebar: SsdTitlebar,
++
++    /// Currently hovered button on the SSD titlebar.
++    hovered_titlebar_button: Option<TitlebarButton>,
++
+     /// This tile's current sizing mode.
+     ///
+     /// This will update only when the `window` actually goes maximized or fullscreen, rather than
+@@ -133,6 +141,7 @@ niri_render_elements! {
+         Offscreen = OffscreenRenderElement,
+         ExtraDamage = ExtraDamage,
+         BackgroundEffect = BackgroundEffectElement,
++        Titlebar = PrimaryGpuTextureRenderElement,
+     }
+ }
+ 
+@@ -193,6 +202,8 @@ impl<W: LayoutElement> Tile<W> {
+             border: FocusRing::new(border_config.into()),
+             focus_ring: FocusRing::new(focus_ring_config),
+             shadow: Shadow::new(shadow_config),
++            titlebar: SsdTitlebar::new(),
++            hovered_titlebar_button: None,
+             sizing_mode,
+             fullscreen_backdrop: SolidColorBuffer::new((0., 0.), [0., 0., 0., 1.]),
+             restore_to_floating: false,
+@@ -282,10 +293,15 @@ impl<W: LayoutElement> Tile<W> {
+                 if prev_sizing_mode.is_fullscreen() {
+                     tile_size.w = f64::max(tile_size.w, self.view_size.w);
+                     tile_size.h = f64::max(tile_size.h, self.view_size.h);
+-                } else if prev_sizing_mode.is_normal() && !self.border.is_off() {
+-                    let width = self.border.width();
+-                    tile_size.w += width * 2.;
+-                    tile_size.h += width * 2.;
++                } else if prev_sizing_mode.is_normal() {
++                    if !self.border.is_off() {
++                        let width = self.border.width();
++                        tile_size.w += width * 2.;
++                        tile_size.h += width * 2.;
++                    }
++                    if self.has_ssd_titlebar() {
++                        tile_size.h += round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT);
++                    }
+                 }
+ 
+                 tile_size.w = tile_size_from.w + (tile_size.w - tile_size_from.w) * val;
+@@ -321,10 +337,15 @@ impl<W: LayoutElement> Tile<W> {
+                 if prev_sizing_mode.is_fullscreen() {
+                     tile_size.w = f64::max(tile_size.w, self.view_size.w);
+                     tile_size.h = f64::max(tile_size.h, self.view_size.h);
+-                } else if prev_sizing_mode.is_normal() && !self.border.is_off() {
+-                    let width = self.border.width();
+-                    tile_size.w += width * 2.;
+-                    tile_size.h += width * 2.;
++                } else if prev_sizing_mode.is_normal() {
++                    if !self.border.is_off() {
++                        let width = self.border.width();
++                        tile_size.w += width * 2.;
++                        tile_size.h += width * 2.;
++                    }
++                    if self.has_ssd_titlebar() {
++                        tile_size.h += round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT);
++                    }
+                 }
+ 
+                 let fullscreen_from = if prev_sizing_mode.is_fullscreen() {
+@@ -536,6 +557,33 @@ impl<W: LayoutElement> Tile<W> {
+             1. - expanded_progress as f32,
+         );
+ 
++        let titlebar_h = self.visual_titlebar_height();
++        if titlebar_h > 0. {
++            let title = self.window.title();
++            let tb_radius = if self.visual_border_width().is_some() {
++                self.window
++                    .geometry_corner_radius()
++                    .expanded_by(border_width as f32)
++                    .scaled_by(1. - expanded_progress as f32)
++            } else {
++                self.window
++                    .geometry_corner_radius()
++                    .scaled_by(1. - expanded_progress as f32)
++            };
++            self.titlebar.update(
++                border_window_size.w,
++                titlebar_h,
++                self.scale,
++                title.as_deref(),
++                is_active,
++                self.sizing_mode == SizingMode::Maximized,
++                self.hovered_titlebar_button,
++                self.options.ssd_titlebar_dark,
++                tb_radius.top_left,
++                tb_radius.top_right,
++            );
++        }
++
+         self.fullscreen_backdrop.resize(animated_tile_size);
+     }
+ 
+@@ -736,23 +784,49 @@ impl<W: LayoutElement> Tile<W> {
+         Some(self.border.width())
+     }
+ 
++    pub fn has_ssd_titlebar(&self) -> bool {
++        !self.options.prefer_no_csd && self.window.has_ssd()
++    }
++
++    pub fn effective_titlebar_height(&self) -> f64 {
++        if !self.has_ssd_titlebar() || self.sizing_mode.is_fullscreen() {
++            0.
++        } else {
++            round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT)
++        }
++    }
++
++    fn visual_titlebar_height(&self) -> f64 {
++        if !self.has_ssd_titlebar()
++            || self.sizing_mode.is_fullscreen()
++            || self.fullscreen_progress() >= 1.
++        {
++            0.
++        } else {
++            round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT)
++        }
++    }
++
++    pub fn set_hovered_titlebar_button(&mut self, button: Option<TitlebarButton>) -> bool {
++        if self.hovered_titlebar_button == button {
++            false
++        } else {
++            self.hovered_titlebar_button = button;
++            true
++        }
++    }
++
+     /// Returns the location of the window's visual geometry within this Tile.
+     pub fn window_loc(&self) -> Point<f64, Logical> {
+         let mut loc = Point::from((0., 0.));
+ 
+         let window_size = self.animated_window_size();
+         let target_size = self.animated_tile_size();
++        let titlebar_h = self.visual_titlebar_height();
+ 
+-        // Center the window within its tile.
+-        //
+-        // - Without borders, the sizes match, so this difference is zero.
+-        // - Borders always match from all sides, so this difference is pre-rounded to physical.
+-        // - In fullscreen, if the window is smaller than the tile, then it gets centered, otherwise
+-        //   the tile size matches the window.
+-        // - During animations, the window remains centered within the tile; this is important for
+-        //   the to/from fullscreen animation.
++        // Center the window within its tile (below the SSD titlebar, if present).
+         loc.x += (target_size.w - window_size.w) / 2.;
+-        loc.y += (target_size.h - window_size.h) / 2.;
++        loc.y += titlebar_h + (target_size.h - titlebar_h - window_size.h) / 2.;
+ 
+         // Round to physical pixels.
+         loc = loc
+@@ -777,6 +851,7 @@ impl<W: LayoutElement> Tile<W> {
+             size.w += width * 2.;
+             size.h += width * 2.;
+         }
++        size.h += self.effective_titlebar_height();
+ 
+         size
+     }
+@@ -796,6 +871,7 @@ impl<W: LayoutElement> Tile<W> {
+             size.w += width * 2.;
+             size.h += width * 2.;
+         }
++        size.h += self.effective_titlebar_height();
+ 
+         size
+     }
+@@ -885,6 +961,20 @@ impl<W: LayoutElement> Tile<W> {
+         let offset = self.bob_offset();
+         let point = point - offset;
+ 
++        let titlebar_h = self.visual_titlebar_height();
++        if titlebar_h > 0. {
++            let border_w = self.visual_border_width().unwrap_or(0.);
++            let tile_inner_w = self.tile_size().w - border_w * 2.;
++            if let Some(button) = SsdTitlebar::hit_test(
++                point.x - border_w,
++                point.y - border_w,
++                tile_inner_w,
++                titlebar_h,
++            ) {
++                return Some(HitType::Titlebar { button });
++            }
++        }
++
+         if self.is_in_input_region(point) {
+             let win_pos = self.buf_loc() + offset;
+             Some(HitType::Input { win_pos })
+@@ -909,6 +999,10 @@ impl<W: LayoutElement> Tile<W> {
+             size.w = f64::max(1., size.w - width * 2.);
+             size.h = f64::max(1., size.h - width * 2.);
+         }
++        if self.has_ssd_titlebar() {
++            let tb_h = round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT);
++            size.h = f64::max(1., size.h - tb_h);
++        }
+ 
+         // The size request has to be i32 unfortunately, due to Wayland. We floor here instead of
+         // round to avoid situations where proportionally-sized columns don't fit on the screen
+@@ -930,11 +1024,13 @@ impl<W: LayoutElement> Tile<W> {
+     }
+ 
+     pub fn tile_height_for_window_height(&self, size: f64) -> f64 {
+-        if self.border.is_off() {
++        let mut h = if self.border.is_off() {
+             size
+         } else {
+             size + self.border.width() * 2.
+-        }
++        };
++        h += self.effective_titlebar_height();
++        h
+     }
+ 
+     pub fn window_width_for_tile_width(&self, size: f64) -> f64 {
+@@ -946,19 +1042,25 @@ impl<W: LayoutElement> Tile<W> {
+     }
+ 
+     pub fn window_height_for_tile_height(&self, size: f64) -> f64 {
+-        if self.border.is_off() {
++        let mut h = if self.border.is_off() {
+             size
+         } else {
+             size - self.border.width() * 2.
+-        }
++        };
++        h -= self.effective_titlebar_height();
++        h
+     }
+ 
+     pub fn request_maximized(
+         &mut self,
+-        size: Size<f64, Logical>,
++        mut size: Size<f64, Logical>,
+         animate: bool,
+         transaction: Option<Transaction>,
+     ) {
++        if self.has_ssd_titlebar() {
++            let tb_h = round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT);
++            size.h = f64::max(1., size.h - tb_h);
++        }
+         self.window.request_size(
+             size.to_i32_round(),
+             SizingMode::Maximized,
+@@ -989,6 +1091,10 @@ impl<W: LayoutElement> Tile<W> {
+             size.w += width * 2.;
+             size.h += width * 2.;
+         }
++        if self.has_ssd_titlebar() {
++            size.h = f64::max(1., size.h);
++            size.h += round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT);
++        }
+ 
+         size
+     }
+@@ -1007,6 +1113,9 @@ impl<W: LayoutElement> Tile<W> {
+                 size.h += width * 2.;
+             }
+         }
++        if self.has_ssd_titlebar() && size.h > 0. {
++            size.h += round_logical_in_physical_max1(self.scale, TITLEBAR_HEIGHT);
++        }
+ 
+         size
+     }
+@@ -1069,10 +1178,15 @@ impl<W: LayoutElement> Tile<W> {
+         // Clip to geometry including during the fullscreen animation to help with buggy clients
+         // that submit a full-sized buffer before acking the fullscreen state (Firefox).
+         let clip_to_geometry = fullscreen_progress < 1. && rules.clip_to_geometry == Some(true);
+-        let radius = self
++        let titlebar_h = self.visual_titlebar_height();
++        let mut radius = self
+             .window
+             .geometry_corner_radius()
+             .scaled_by(1. - expanded_progress as f32);
++        if titlebar_h > 0. {
++            radius.top_left = 0.;
++            radius.top_right = 0.;
++        }
+ 
+         // Popups go on top, whether it's resize or not.
+         self.window.render_popups(
+@@ -1279,6 +1393,17 @@ impl<W: LayoutElement> Tile<W> {
+             }
+         }
+ 
++        if self.visual_titlebar_height() > 0. {
++            let border_w = self.visual_border_width().unwrap_or(0.);
++            if let Some(elem) = self.titlebar.render(
++                ctx.renderer,
++                location + Point::from((border_w, border_w)),
++                win_alpha,
++            ) {
++                push(elem.into());
++            }
++        }
++
+         if let Some(width) = self.visual_border_width() {
+             self.border.render(
+                 ctx.renderer,
+diff --git a/src/layout/titlebar.rs b/src/layout/titlebar.rs
+new file mode 100644
+index 0000000..f180c2b
+--- /dev/null
++++ b/src/layout/titlebar.rs
+@@ -0,0 +1,439 @@
++use std::cell::RefCell;
++
++use pangocairo::cairo::{self, ImageSurface};
++use pangocairo::pango::{EllipsizeMode, FontDescription};
++use smithay::backend::allocator::Fourcc;
++use smithay::backend::renderer::element::Kind;
++use smithay::backend::renderer::gles::GlesTexture;
++use smithay::utils::{Logical, Point, Scale, Transform};
++
++use crate::render_helpers::memory::MemoryBuffer;
++use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
++use crate::render_helpers::renderer::NiriRenderer;
++use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
++use crate::utils::to_physical_precise_round;
++
++/// Default logical height of the system SSD titlebar.
++pub const TITLEBAR_HEIGHT: f64 = 32.0;
++
++/// Logical width of each window control button (minimize, maximize, close).
++pub const BUTTON_WIDTH: f64 = 46.0;
++
++/// Left padding before the title text in logical pixels.
++const TITLE_PADDING_LEFT: f64 = 12.0;
++
++/// Right padding between the title text and the first button in logical pixels.
++const TITLE_PADDING_RIGHT: f64 = 8.0;
++
++/// Font family/size for titlebar text.
++const TITLE_FONT: &str = "Sans 9.5";
++
++/// Window control buttons on the SSD titlebar.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub enum TitlebarButton {
++    Minimize,
++    Maximize,
++    Close,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct TitlebarKey {
++    width_phys: i32,
++    height_phys: i32,
++    scale_bits: u64,
++    title: String,
++    is_active: bool,
++    is_maximized: bool,
++    hovered_button: Option<TitlebarButton>,
++    is_dark: bool,
++    top_left_radius_bits: u32,
++    top_right_radius_bits: u32,
++}
++
++pub struct SsdTitlebar {
++    key: Option<TitlebarKey>,
++    memory: Option<MemoryBuffer>,
++    texture: RefCell<Option<(TitlebarKey, TextureBuffer<GlesTexture>)>>,
++    width: f64,
++    height: f64,
++}
++
++impl std::fmt::Debug for SsdTitlebar {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("SsdTitlebar")
++            .field("key", &self.key)
++            .field("width", &self.width)
++            .field("height", &self.height)
++            .finish()
++    }
++}
++
++impl Default for SsdTitlebar {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++impl SsdTitlebar {
++    pub fn new() -> Self {
++        Self {
++            key: None,
++            memory: None,
++            texture: RefCell::new(None),
++            width: 0.0,
++            height: 0.0,
++        }
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn update(
++        &mut self,
++        width: f64,
++        height: f64,
++        scale: f64,
++        title: Option<&str>,
++        is_active: bool,
++        is_maximized: bool,
++        hovered_button: Option<TitlebarButton>,
++        is_dark: bool,
++        top_left_radius: f32,
++        top_right_radius: f32,
++    ) {
++        self.width = width;
++        self.height = height;
++
++        let width_phys: i32 = to_physical_precise_round(scale, width.max(0.0));
++        let height_phys: i32 = to_physical_precise_round(scale, height.max(0.0));
++        if width_phys <= 0 || height_phys <= 0 {
++            self.key = None;
++            self.memory = None;
++            return;
++        }
++
++        let new_key = TitlebarKey {
++            width_phys,
++            height_phys,
++            scale_bits: scale.to_bits(),
++            title: title.unwrap_or("").to_owned(),
++            is_active,
++            is_maximized,
++            hovered_button,
++            is_dark,
++            top_left_radius_bits: top_left_radius.to_bits(),
++            top_right_radius_bits: top_right_radius.to_bits(),
++        };
++
++        if self.key.as_ref() == Some(&new_key) {
++            return;
++        }
++
++        match render_titlebar(
++            width_phys,
++            height_phys,
++            scale,
++            &new_key.title,
++            is_active,
++            is_maximized,
++            hovered_button,
++            is_dark,
++            top_left_radius,
++            top_right_radius,
++        ) {
++            Ok(buffer) => {
++                self.memory = Some(buffer);
++                self.key = Some(new_key);
++                // Invalidate GPU texture cache on next render.
++                *self.texture.borrow_mut() = None;
++            }
++            Err(err) => {
++                warn!("failed to render SSD titlebar: {err:?}");
++            }
++        }
++    }
++
++    pub fn render<R: NiriRenderer>(
++        &self,
++        renderer: &mut R,
++        location: Point<f64, Logical>,
++        alpha: f32,
++    ) -> Option<PrimaryGpuTextureRenderElement> {
++        let key = self.key.as_ref()?;
++        let mem = self.memory.as_ref()?;
++
++        let mut cached = self.texture.borrow_mut();
++        let needs_upload = match cached.as_ref() {
++            Some((k, _)) => k != key,
++            None => true,
++        };
++
++        if needs_upload {
++            let tex = TextureBuffer::from_memory_buffer(renderer.as_gles_renderer(), mem).ok()?;
++            *cached = Some((key.clone(), tex));
++        }
++
++        let (_, tex_buf) = cached.as_ref()?;
++        let elem = TextureRenderElement::from_texture_buffer(
++            tex_buf.clone(),
++            location,
++            alpha,
++            None,
++            None,
++            Kind::Unspecified,
++        );
++        Some(PrimaryGpuTextureRenderElement(elem))
++    }
++
++    /// Hit-tests a point relative to the titlebar's top-left corner.
++    ///
++    /// Returns:
++    /// - `None` if outside the titlebar rectangle
++    /// - `Some(None)` if inside the draggable titlebar background
++    /// - `Some(Some(button))` if inside a window control button
++    pub fn hit_test(
++        local_x: f64,
++        local_y: f64,
++        width: f64,
++        height: f64,
++    ) -> Option<Option<TitlebarButton>> {
++        if local_x < 0.0 || local_y < 0.0 || local_x >= width || local_y >= height {
++            return None;
++        }
++
++        let from_right = width - local_x;
++        let btn_w = BUTTON_WIDTH.min(width / 3.0);
++
++        if from_right <= btn_w {
++            Some(Some(TitlebarButton::Close))
++        } else if from_right <= btn_w * 2.0 {
++            Some(Some(TitlebarButton::Maximize))
++        } else if from_right <= btn_w * 3.0 {
++            Some(Some(TitlebarButton::Minimize))
++        } else {
++            Some(None)
++        }
++    }
++}
++
++fn rounded_top_rect(cr: &cairo::Context, w: f64, h: f64, r_tl: f64, r_tr: f64) {
++    let r_tl = r_tl.max(0.0).min(w / 2.0).min(h);
++    let r_tr = r_tr.max(0.0).min(w / 2.0).min(h);
++
++    cr.new_sub_path();
++    // Top-left arc
++    if r_tl > 0.0 {
++        cr.arc(
++            r_tl,
++            r_tl,
++            r_tl,
++            std::f64::consts::PI,
++            1.5 * std::f64::consts::PI,
++        );
++    } else {
++        cr.move_to(0.0, 0.0);
++    }
++    // Top-right arc
++    if r_tr > 0.0 {
++        cr.arc(w - r_tr, r_tr, r_tr, 1.5 * std::f64::consts::PI, 0.0);
++    } else {
++        cr.line_to(w, 0.0);
++    }
++    // Bottom-right corner (square)
++    cr.line_to(w, h);
++    // Bottom-left corner (square)
++    cr.line_to(0.0, h);
++    cr.close_path();
++}
++
++#[allow(clippy::too_many_arguments)]
++fn render_titlebar(
++    width_phys: i32,
++    height_phys: i32,
++    scale: f64,
++    title: &str,
++    is_active: bool,
++    is_maximized: bool,
++    hovered_button: Option<TitlebarButton>,
++    is_dark: bool,
++    top_left_radius: f32,
++    top_right_radius: f32,
++) -> anyhow::Result<MemoryBuffer> {
++    let w = width_phys as f64;
++    let h = height_phys as f64;
++
++    let surface = ImageSurface::create(cairo::Format::ARgb32, width_phys, height_phys)?;
++    let cr = cairo::Context::new(&surface)?;
++
++    let r_tl = f64::from(top_left_radius) * scale;
++    let r_tr = f64::from(top_right_radius) * scale;
++
++    // Fluent 2 palette
++    let (bg, fg, divider, hover_bg) = if is_dark {
++        let bg = if is_active {
++            (0x20 as f64 / 255.0, 0x20 as f64 / 255.0, 0x20 as f64 / 255.0, 1.0)
++        } else {
++            (0x1B as f64 / 255.0, 0x1B as f64 / 255.0, 0x1B as f64 / 255.0, 1.0)
++        };
++        let fg = if is_active {
++            (1.0, 1.0, 1.0, 1.0)
++        } else {
++            (0x9E as f64 / 255.0, 0x9E as f64 / 255.0, 0x9E as f64 / 255.0, 1.0)
++        };
++        (bg, fg, (1.0, 1.0, 1.0, 0.08), (1.0, 1.0, 1.0, 0.08))
++    } else {
++        let bg = if is_active {
++            (0xF3 as f64 / 255.0, 0xF3 as f64 / 255.0, 0xF3 as f64 / 255.0, 1.0)
++        } else {
++            (0xEC as f64 / 255.0, 0xEC as f64 / 255.0, 0xEC as f64 / 255.0, 1.0)
++        };
++        let fg = if is_active {
++            (0x1C as f64 / 255.0, 0x1C as f64 / 255.0, 0x1C as f64 / 255.0, 1.0)
++        } else {
++            (0x61 as f64 / 255.0, 0x61 as f64 / 255.0, 0x61 as f64 / 255.0, 1.0)
++        };
++        (bg, fg, (0.0, 0.0, 0.0, 0.08), (0.0, 0.0, 0.0, 0.06))
++    };
++
++    // Clip to rounded top rectangle
++    rounded_top_rect(&cr, w, h, r_tl, r_tr);
++    cr.clip();
++
++    // Paint background
++    cr.set_source_rgba(bg.0, bg.1, bg.2, bg.3);
++    cr.paint()?;
++
++    // Button geometry
++    let logical_w = w / scale;
++    let btn_w = BUTTON_WIDTH.min(logical_w / 3.0) * scale;
++    let close_x = w - btn_w;
++    let max_x = w - btn_w * 2.0;
++    let min_x = w - btn_w * 3.0;
++
++    // Draw hover background for hovered button
++    if let Some(btn) = hovered_button {
++        match btn {
++            TitlebarButton::Close => {
++                cr.set_source_rgba(
++                    0xC4 as f64 / 255.0,
++                    0x2B as f64 / 255.0,
++                    0x1C as f64 / 255.0,
++                    1.0,
++                );
++                cr.rectangle(close_x, 0.0, btn_w, h);
++                cr.fill()?;
++            }
++            TitlebarButton::Maximize => {
++                cr.set_source_rgba(hover_bg.0, hover_bg.1, hover_bg.2, hover_bg.3);
++                cr.rectangle(max_x, 0.0, btn_w, h);
++                cr.fill()?;
++            }
++            TitlebarButton::Minimize => {
++                cr.set_source_rgba(hover_bg.0, hover_bg.1, hover_bg.2, hover_bg.3);
++                cr.rectangle(min_x, 0.0, btn_w, h);
++                cr.fill()?;
++            }
++        }
++    }
++
++    // Draw title text
++    let pad_left = TITLE_PADDING_LEFT * scale;
++    let pad_right = TITLE_PADDING_RIGHT * scale;
++    let avail_w = (min_x - pad_left - pad_right).max(0.0);
++    if !title.is_empty() && avail_w > 4.0 {
++        let mut font = FontDescription::from_string(TITLE_FONT);
++        font.set_absolute_size(to_physical_precise_round(scale, font.size()));
++
++        let layout = pangocairo::functions::create_layout(&cr);
++        layout.context().set_round_glyph_positions(false);
++        layout.set_font_description(Some(&font));
++        layout.set_ellipsize(EllipsizeMode::End);
++        layout.set_width((avail_w * f64::from(pangocairo::pango::SCALE)) as i32);
++        layout.set_text(title);
++
++        let (_, text_h) = layout.pixel_size();
++        let text_y = (h - f64::from(text_h)) / 2.0;
++
++        cr.set_source_rgba(fg.0, fg.1, fg.2, fg.3);
++        cr.move_to(pad_left, text_y);
++        pangocairo::functions::show_layout(&cr, &layout);
++    }
++
++    // Draw crisp 1px vector icons
++    let stroke_w = (1.0 * scale).max(1.0);
++    cr.set_line_width(stroke_w);
++    let icon_sz = 10.0 * scale;
++    let cy = h / 2.0;
++
++    // Minimize icon (horizontal line)
++    {
++        let cx = min_x + btn_w / 2.0;
++        let y = cy.round() + 0.5;
++        cr.set_source_rgba(fg.0, fg.1, fg.2, fg.3);
++        cr.move_to((cx - icon_sz / 2.0).round(), y);
++        cr.line_to((cx + icon_sz / 2.0).round(), y);
++        cr.stroke()?;
++    }
++
++    // Maximize / Restore icon
++    {
++        let cx = max_x + btn_w / 2.0;
++        cr.set_source_rgba(fg.0, fg.1, fg.2, fg.3);
++        if is_maximized {
++            let s = icon_sz * 0.8;
++            let off = 2.0 * scale;
++            // Back square
++            let bx = cx - s / 2.0 + off / 2.0;
++            let by = cy - s / 2.0 - off / 2.0;
++            cr.move_to(bx + off, by);
++            cr.line_to(bx + s, by);
++            cr.line_to(bx + s, by + s - off);
++            cr.stroke()?;
++            // Front square
++            let fx = cx - s / 2.0 - off / 2.0;
++            let fy = cy - s / 2.0 + off / 2.0;
++            cr.rectangle(fx, fy, s, s);
++            cr.stroke()?;
++        } else {
++            let s = icon_sz;
++            cr.rectangle(
++                (cx - s / 2.0).round() + 0.5,
++                (cy - s / 2.0).round() + 0.5,
++                s.round() - 1.0,
++                s.round() - 1.0,
++            );
++            cr.stroke()?;
++        }
++    }
++
++    // Close icon (X)
++    {
++        let cx = close_x + btn_w / 2.0;
++        if hovered_button == Some(TitlebarButton::Close) {
++            cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
++        } else {
++            cr.set_source_rgba(fg.0, fg.1, fg.2, fg.3);
++        }
++        let half = icon_sz / 2.0;
++        cr.move_to(cx - half, cy - half);
++        cr.line_to(cx + half, cy + half);
++        cr.move_to(cx + half, cy - half);
++        cr.line_to(cx - half, cy + half);
++        cr.stroke()?;
++    }
++
++    // Bottom hairline divider
++    let div_h = (1.0 * scale).max(1.0);
++    cr.set_source_rgba(divider.0, divider.1, divider.2, divider.3);
++    cr.rectangle(0.0, h - div_h, w, div_h);
++    cr.fill()?;
++
++    drop(cr);
++
++    let data = surface.take_data().unwrap();
++    Ok(MemoryBuffer::new(
++        data.to_vec(),
++        Fourcc::Argb8888,
++        (width_phys, height_phys),
++        Scale::from(scale),
++        Transform::Normal,
++    ))
++}
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 49548a8..a8d93ee 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -1320,6 +1320,25 @@ impl<W: LayoutElement> Workspace<W> {
+         self.set_fullscreen(window, !current);
+     }
+ 
++    pub fn cycle_maximize_request(&mut self, window: &W::Id) {
++        if !self.floating.has_window(window)
++            && self.scrolling.is_window_full_width(window) == Some(false)
++        {
++            self.scrolling.set_window_full_width(window, true);
++            return;
++        }
++        self.set_maximized(window, true);
++    }
++
++    pub fn unmaximize_and_restore(&mut self, window: &W::Id) {
++        self.set_maximized(window, false);
++        if !self.floating.has_window(window)
++            && self.scrolling.is_window_full_width(window) == Some(true)
++        {
++            self.scrolling.set_window_full_width(window, false);
++        }
++    }
++
+     pub fn set_maximized(&mut self, window: &W::Id, maximize: bool) {
+         let mut restore_to_floating = false;
+         if self.floating.has_window(window) {
+diff --git a/src/niri.rs b/src/niri.rs
+index ec40e01..dbf56cd 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -1082,6 +1082,23 @@ impl State {
+ 
+         self.niri.pointer_contents.clone_from(&under);
+ 
++        let titlebar_target = match &under.window {
++            Some((win, HitType::Titlebar { button })) => Some((win, *button)),
++            _ => None,
++        };
++        if titlebar_target.is_some() {
++            self.niri
++                .cursor_manager
++                .set_cursor_image(CursorImageStatus::Named(CursorIcon::Default));
++        }
++        if self
++            .niri
++            .layout
++            .set_hovered_titlebar_button(titlebar_target)
++        {
++            self.niri.queue_redraw_all();
++        }
++
+         pointer.motion(
+             self,
+             under.surface,
+@@ -2642,7 +2659,7 @@ impl Niri {
+         let config = self.config.borrow();
+         let data = Arc::new(ClientState {
+             compositor_state: Default::default(),
+-            can_view_decoration_globals: config.prefer_no_csd,
++            can_view_decoration_globals: true,
+             primary_selection_disabled: config.clipboard.disable_primary,
+             restricted,
+             credentials_unknown,
+@@ -3701,7 +3718,14 @@ impl Niri {
+ 
+         // Get the render cursor to draw.
+         let cursor_scale = output_scale.integer_scale();
+-        let render_cursor = self.cursor_manager.get_render_cursor(cursor_scale);
++        let render_cursor = if self.tablet_cursor_location.is_some() {
++            match self.cursor_manager.get_render_cursor(cursor_scale) {
++                RenderCursor::Named { .. } => self.cursor_manager.get_tablet_dot_cursor(cursor_scale),
++                other => other,
++            }
++        } else {
++            self.cursor_manager.get_render_cursor(cursor_scale)
++        };
+ 
+         let output_scale = Scale::from(output.current_scale().fractional_scale());
+ 
+@@ -3747,6 +3771,28 @@ impl Niri {
+                     }
+                 }
+             }
++            RenderCursor::TabletDot { scale, cursor } => {
++                let (_, frame) = cursor.frame(0);
++                let hotspot = XCursor::hotspot(frame).to_logical(scale);
++                let pointer_pos =
++                    (pointer_pos - hotspot.to_f64()).to_physical_precise_round(output_scale);
++
++                let texture = self.cursor_texture_cache.get_tablet_dot(scale, &cursor);
++                match MemoryRenderBufferRenderElement::from_buffer(
++                    renderer,
++                    pointer_pos,
++                    &texture,
++                    None,
++                    None,
++                    None,
++                    Kind::Cursor,
++                ) {
++                    Ok(elem) => push(elem.into()),
++                    Err(err) => {
++                        warn!("error creating tablet dot cursor element: {err:?}");
++                    }
++                }
++            }
+         }
+ 
+         if let Some(dnd_icon) = self.dnd_icon.as_ref() {
+@@ -4209,7 +4255,9 @@ impl Niri {
+         };
+ 
+         // The pointer goes on the top.
+-        if include_pointer && self.pointer_visibility.is_visible() {
++        if include_pointer
++            && (self.pointer_visibility.is_visible() || self.tablet_cursor_location.is_some())
++        {
+             self.render_pointer(ctx.renderer, output, &mut |elem| push(elem.into()));
+         }
+ 
+diff --git a/src/window/mapped.rs b/src/window/mapped.rs
+index 3db1f66..3af01bd 100644
+--- a/src/window/mapped.rs
++++ b/src/window/mapped.rs
+@@ -135,6 +135,9 @@ pub struct Mapped {
+     /// Used for double-resize-click tracking.
+     last_interactive_resize_start: Cell<Option<(Duration, ResizeEdge)>>,
+ 
++    /// Last time the SSD titlebar was clicked (for double-click maximize toggle).
++    last_titlebar_click: Cell<Option<Duration>>,
++
+     /// Whether this window is in windowed (fake) fullscreen.
+     ///
+     /// In this mode, the underlying window is told that it's fullscreen, while keeping it as
+@@ -301,6 +304,7 @@ impl Mapped {
+             pending_transactions: Vec::new(),
+             interactive_resize: None,
+             last_interactive_resize_start: Cell::new(None),
++            last_titlebar_click: Cell::new(None),
+             is_windowed_fullscreen: false,
+             is_pending_windowed_fullscreen: false,
+             uncommitted_windowed_fullscreen: Vec::new(),
+@@ -495,6 +499,10 @@ impl Mapped {
+         &self.last_interactive_resize_start
+     }
+ 
++    pub fn last_titlebar_click(&self) -> &Cell<Option<Duration>> {
++        &self.last_titlebar_click
++    }
++
+     pub fn render_for_screen_cast<R: NiriRenderer>(
+         &self,
+         renderer: &mut R,
+@@ -945,6 +953,16 @@ impl LayoutElement for Mapped {
+         }
+     }
+ 
++    fn title(&self) -> Option<String> {
++        with_states(self.toplevel().wl_surface(), |states| {
++            states
++                .data_map
++                .get::<XdgToplevelSurfaceData>()
++                .and_then(|role| role.lock().ok())
++                .and_then(|role| role.title.clone())
++        })
++    }
++
+     fn output_enter(&self, output: &Output) {
+         let overlap = Rectangle::from_size(Size::from((i32::MAX, i32::MAX)));
+         self.window.output_enter(output, overlap)

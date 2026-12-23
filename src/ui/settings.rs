@@ -466,6 +466,7 @@ impl SettingsCtx {
             ("devices", "Surface 触摸笔与触屏", "iptsd 与防误触状态"),
             ("devices", "打印机", "查看系统打印机列表"),
             ("personalize", "桌面背景图片", "亮色/暗色壁纸预览与选择"),
+            ("personalize", "壁纸填充方式", "填充裁剪、适应居中、拉伸铺满、居中原尺寸、平铺"),
             ("personalize", "主题模式", "跟随系统 / 亮色 / 暗色"),
             ("personalize", "表面材质", "Acrylic 亚克力 / Mica 云母"),
             ("personalize", "主题强调色", "全局 Accent 高亮颜色"),
@@ -618,8 +619,13 @@ fn build_ui(app: &gtk::Application) {
     stack.set_vhomogeneous(false);
     scroll.set_child(Some(&stack));
 
-    shell.append(&sidebar);
-    shell.append(&content_col);
+    paned.set_start_child(Some(&sidebar));
+    paned.set_end_child(Some(&content_col));
+    paned.set_resize_start_child(false);
+    paned.set_shrink_start_child(true);
+    paned.set_resize_end_child(true);
+    paned.set_shrink_end_child(false);
+    paned.set_position(244);
 
     // 预建动态引用控件
     let search_count = gtk::Label::new(Some(""));
@@ -1246,7 +1252,7 @@ fn build_ui(app: &gtk::Application) {
     }
     personalize.append(&settings_card(
         "桌面背景图片联动",
-        "开启后随亮/暗主题自动切换壁纸（通过 awww 实时应用）",
+        "由 PaPaPad 内置壁纸引擎实时渲染（支持填充/拉伸/平铺与淡入切换）",
         &wp_sw,
     ));
 
@@ -1263,6 +1269,42 @@ fn build_ui(app: &gtk::Application) {
         true,
         &window,
         &ctx,
+    ));
+
+    let resize_dd = gtk::DropDown::from_strings(&[
+        "填充裁剪（默认）",
+        "适应居中",
+        "拉伸铺满",
+        "居中原尺寸",
+        "平铺",
+    ]);
+    resize_dd.set_selected(match config.wallpaper.resize.trim() {
+        "fit" => 1,
+        "stretch" => 2,
+        "no" => 3,
+        "tile" => 4,
+        _ => 0,
+    });
+    {
+        let weak = Rc::downgrade(&ctx);
+        resize_dd.connect_selected_notify(move |dd| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().wallpaper.resize = match dd.selected() {
+                    1 => "fit",
+                    2 => "stretch",
+                    3 => "no",
+                    4 => "tile",
+                    _ => "crop",
+                }
+                .to_string();
+                ctx.mark_dirty();
+            }
+        });
+    }
+    personalize.append(&settings_card(
+        "壁纸填充方式",
+        "控制桌面壁纸缩放与铺满方式（点击右上角「应用」后立即生效）",
+        &resize_dd,
     ));
     stack.add_named(&personalize, Some("personalize"));
 

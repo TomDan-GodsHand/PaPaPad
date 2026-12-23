@@ -58,3 +58,4 @@ enabled = false
 light = ""
 dark = ""
 transition = "fade"
+resize = "crop"

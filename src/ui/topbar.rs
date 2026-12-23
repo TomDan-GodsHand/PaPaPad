@@ -32,6 +32,7 @@ use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::rotation_fade::RotationFade;
 use crate::ui::shutdown_splash::ShutdownSplashUi;
 use crate::ui::start_menu::StartMenuUi;
+use crate::ui::wallpaper::WallpaperUi;
 
 pub fn present(
     app: &gtk::Application,
@@ -93,6 +94,25 @@ pub fn present(
     );
     let theme_class = resolve_theme_class(config.theme.scheme);
     let material_class = config.theme.material.css_class();
+    let initial_dark = theme_class == "theme-dark";
+    let contrast_target: Rc<RefCell<Option<std::rc::Weak<TopBarUi>>>> =
+        Rc::new(RefCell::new(None));
+    let wallpaper = {
+        let target = Rc::clone(&contrast_target);
+        WallpaperUi::new(app, initial_dark, move |light_text| {
+            if let Some(weak) = target.borrow().as_ref() {
+                if let Some(ui) = weak.upgrade() {
+                    let _ = ui
+                        .store
+                        .borrow_mut()
+                        .apply_event(&AppEvent::WallpaperContrastChanged { light_text });
+                    ui.apply_contrast(light_text);
+                    ui.dock.apply_contrast(light_text);
+                    ui.battery_area.queue_draw();
+                }
+            }
+        })
+    };
     let center_panel =
         CenterPanelUi::new(app, commands.clone(), config.dock.position, theme_class);
     let calendar_popup = CalendarPopup::new(app, theme_class, config.dock.position);
@@ -308,8 +328,11 @@ pub fn present(
         center_panel,
         calendar_popup,
         rotation_fade,
+        wallpaper,
         last_orientation: Cell::new(initial_orientation),
     });
+    *contrast_target.borrow_mut() = Some(Rc::downgrade(&ui));
+    ui.wallpaper.apply_config(config, initial_dark);
 
     ui.refresh_status();
     ui.refresh_tablet_close_btn();
@@ -428,6 +451,7 @@ struct TopBarUi {
     center_panel: Rc<CenterPanelUi>,
     calendar_popup: Rc<CalendarPopup>,
     rotation_fade: Rc<RotationFade>,
+    wallpaper: Rc<WallpaperUi>,
     last_orientation: Cell<ScreenOrientation>,
 }
 
@@ -651,6 +675,8 @@ impl TopBarUi {
                     self.window.set_exclusive_zone(height);
                 }
                 self.calendar_popup.set_form(form);
+                let dark = resolve_theme_class(cfg.theme.scheme) == "theme-dark";
+                self.wallpaper.apply_config(&cfg, dark);
                 let state = self.store.borrow().state().clone();
                 self.dock.refresh(&state);
                 self.refresh_status();
@@ -760,6 +786,8 @@ impl TopBarUi {
         self.desktop_menu.set_theme_class(class);
         self.shutdown_splash.set_theme_class(class);
         self.dock.set_theme_class(class);
+        let cfg = self.config.borrow().clone();
+        self.wallpaper.apply_config(&cfg, class == "theme-dark");
         info!(?scheme, class, "主题方案已切换");
     }
 

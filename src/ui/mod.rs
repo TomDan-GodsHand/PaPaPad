@@ -16,5 +16,6 @@ pub mod shutdown_splash;
 pub mod start_menu;
 pub mod store_app;
 pub mod topbar;
+pub mod wallpaper;
 
 pub use topbar::present;

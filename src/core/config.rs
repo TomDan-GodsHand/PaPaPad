@@ -355,6 +355,7 @@ pub struct WallpaperConfig {
     pub light: String,
     pub dark: String,
     pub transition: String,
+    pub resize: String,
 }
 
 impl Default for WallpaperConfig {
@@ -364,6 +365,7 @@ impl Default for WallpaperConfig {
             light: String::new(),
             dark: String::new(),
             transition: "fade".into(),
+            resize: "crop".into(),
         }
     }
 }

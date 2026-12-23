@@ -1228,6 +1228,9 @@ pub(crate) fn papapad_builtin_icon(id: &str, size: i32) -> Option<gtk::Widget> {
         "io.github.tomdan.papapad.calendar" | "papapad-calendar.desktop" => {
             Some(build_calendar_icon(size).upcast())
         }
+        "io.github.tomdan.papapad.store" | "papapad-store.desktop" => {
+            Some(build_store_icon(size).upcast())
+        }
         _ => None,
     }
 }
@@ -1286,6 +1289,74 @@ fn build_settings_icon(size: i32) -> gtk::DrawingArea {
         cr.new_sub_path();
         cr.arc(12.4, 11.6, 0.9, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
+        let _ = cr.restore();
+    });
+    area
+}
+
+/// 方案 A4（歪嘴吃豆人）手绘风格应用中心图标，颜色随 `.dock-papapad-icon` CSS 实时变化。
+pub(crate) fn build_store_icon(size: i32) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(size);
+    area.set_content_height(size);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
+    area.add_css_class("dock-papapad-icon");
+    area.set_draw_func(|area, cr, width, height| {
+        let color = area.color();
+        let size = width.min(height) as f64;
+        if size <= 0.0 {
+            return;
+        }
+        let scale = size / 24.0;
+        let ox = (width as f64 - size) * 0.5;
+        let oy = (height as f64 - size) * 0.5;
+        let r = color.red() as f64;
+        let g = color.green() as f64;
+        let b = color.blue() as f64;
+        let a = color.alpha() as f64;
+
+        let _ = cr.save();
+        cr.translate(ox, oy);
+        cr.scale(scale, scale);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+
+        // 歪嘴吃豆人外轮廓
+        cr.set_source_rgba(r, g, b, a);
+        cr.set_line_width(2.3);
+        cr.move_to(15.6, 7.4);
+        cr.line_to(10.6, 12.2);
+        cr.line_to(16.2, 16.4);
+        cr.curve_to(14.6, 19.6, 10.6, 21.0, 6.8, 19.8);
+        cr.curve_to(3.4, 18.6, 1.9, 14.8, 2.8, 10.8);
+        cr.curve_to(3.6, 6.4, 7.4, 3.6, 11.4, 4.2);
+        cr.curve_to(13.2, 4.5, 14.8, 5.8, 15.6, 7.4);
+        cr.close_path();
+        let _ = cr.stroke();
+
+        // 眼睛
+        cr.set_source_rgba(r, g, b, a);
+        cr.new_sub_path();
+        cr.arc(9.6, 7.8, 1.15, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+
+        // 前方三颗大小渐变的豆子
+        cr.set_source_rgba(r, g, b, a * 0.62);
+        cr.new_sub_path();
+        cr.arc(15.8, 12.0, 1.1, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+
+        cr.set_source_rgba(r, g, b, a * 0.72);
+        cr.new_sub_path();
+        cr.arc(18.8, 11.6, 1.45, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+
+        cr.set_source_rgba(r, g, b, a);
+        cr.new_sub_path();
+        cr.arc(21.6, 12.2, 1.75, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+
         let _ = cr.restore();
     });
     area

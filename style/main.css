@@ -2499,3 +2499,625 @@ window.has-solid-bg .dock-center .status-icon.status-icon-accent {
 window.has-solid-bg.theme-dark .dock-center .status-icon.status-icon-accent {
   color: @papapad_accent_dark;
 }
+
+/* ── PaPaPad 包管理与软件中心（Fluent 2） ──────────────────────────────── */
+.store-window {
+  background-color: @papapad_f2_base_light;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark.store-window {
+  background-color: @papapad_f2_base_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.store-topbar {
+  min-height: 54px;
+  padding: 0 16px;
+  background-color: rgba(243, 243, 243, 0.85);
+  border-bottom: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-topbar {
+  background-color: rgba(28, 28, 32, 0.86);
+  border-bottom-color: @papapad_f2_border_dark;
+}
+
+.store-brand-icon {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 3px;
+  border-radius: 7px;
+  background-color: @papapad_f2_card_light;
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-brand-icon {
+  background-color: @papapad_f2_card_dark;
+  border-color: @papapad_f2_border_dark;
+}
+
+.store-brand-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.store-brand-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: rgba(0, 120, 212, 0.12);
+  color: @papapad_accent;
+}
+
+.store-sidebar {
+  padding: 12px 10px;
+  background-color: rgba(243, 243, 243, 0.72);
+}
+
+.store-paned > separator {
+  min-width: 1px;
+  background-color: @papapad_f2_border_light;
+  transition: background-color 140ms ease;
+}
+
+.theme-dark .store-paned > separator {
+  background-color: @papapad_f2_border_dark;
+}
+
+.store-paned > separator:hover {
+  min-width: 3px;
+  background-color: @papapad_accent;
+}
+
+.store-sidebar.is-collapsed {
+  padding: 12px 6px;
+}
+
+.store-sidebar.is-collapsed .store-nav-btn {
+  padding: 8px 6px;
+}
+
+.theme-dark .store-sidebar {
+  background-color: rgba(26, 26, 29, 0.78);
+  border-right-color: @papapad_f2_border_dark;
+}
+
+.store-nav-btn {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: none;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_sub_light;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.theme-dark .store-nav-btn {
+  color: @papapad_f2_sub_dark;
+}
+
+.store-nav-btn:hover {
+  background-color: @papapad_f2_hover_light;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .store-nav-btn:hover {
+  background-color: @papapad_f2_hover_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.store-nav-btn.is-active {
+  background-color: rgba(0, 0, 0, 0.055);
+  color: @papapad_f2_text_light;
+  font-weight: 600;
+}
+
+.theme-dark .store-nav-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: @papapad_f2_text_dark;
+}
+
+.store-nav-indicator {
+  min-width: 3px;
+  min-height: 16px;
+  border-radius: 999px;
+  background-color: transparent;
+}
+
+.store-nav-btn.is-active .store-nav-indicator {
+  background-color: @papapad_accent;
+}
+
+.store-nav-badge {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background-color: @papapad_accent;
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.theme-dark .store-nav-badge {
+  color: #0F1115;
+}
+
+.store-nav-badge.is-subtle {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-nav-badge.is-subtle {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: @papapad_f2_sub_dark;
+}
+
+.store-repo-info {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.035);
+  font-size: 11.5px;
+}
+
+.theme-dark .store-repo-info {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.store-repo-online {
+  color: #0F7B0F;
+  font-weight: 600;
+}
+
+.theme-dark .store-repo-online {
+  color: #6CCB5F;
+}
+
+.store-page {
+  padding: 20px 26px 32px 26px;
+}
+
+.store-page-title {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.store-search-lg {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
+.store-term-pill {
+  padding: 2px 9px;
+  min-height: 24px;
+  border-radius: 999px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: @papapad_f2_card_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_sub_light;
+  font-size: 11.5px;
+}
+
+.theme-dark .store-term-pill {
+  border-color: @papapad_f2_border_dark;
+  background-color: @papapad_f2_card_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+.store-chip {
+  padding: 4px 12px;
+  min-height: 28px;
+  border-radius: 999px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: @papapad_f2_card_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_sub_light;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.theme-dark .store-chip {
+  border-color: @papapad_f2_border_dark;
+  background-color: @papapad_f2_card_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+.store-chip.is-active {
+  background-color: @papapad_accent;
+  border-color: @papapad_accent;
+  color: #FFFFFF;
+}
+
+.theme-dark .store-chip.is-active {
+  color: #0F1115;
+}
+
+.store-kpi-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background-color: @papapad_f2_card_light;
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-kpi-card {
+  background-color: @papapad_f2_card_dark;
+  border-color: @papapad_f2_border_dark;
+}
+
+.store-kpi-val {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.store-kpi-val.is-accent {
+  color: @papapad_accent;
+}
+
+.store-batch-bar {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background-color: rgba(0, 120, 212, 0.10);
+  border: 1px solid @papapad_accent;
+}
+
+.store-list-card {
+  border-radius: 8px;
+  background-color: @papapad_f2_card_light;
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-list-card {
+  background-color: @papapad_f2_card_dark;
+  border-color: @papapad_f2_border_dark;
+}
+
+.store-list-head {
+  padding: 9px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: @papapad_f2_sub_light;
+  background-color: rgba(0, 0, 0, 0.03);
+  border-bottom: 1px solid @papapad_f2_divider_light;
+}
+
+.theme-dark .store-list-head {
+  color: @papapad_f2_sub_dark;
+  background-color: rgba(255, 255, 255, 0.04);
+  border-bottom-color: @papapad_f2_divider_dark;
+}
+
+.store-pkg-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid @papapad_f2_divider_light;
+}
+
+.theme-dark .store-pkg-row {
+  border-bottom-color: @papapad_f2_divider_dark;
+}
+
+.store-pkg-row:hover {
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .store-pkg-row:hover {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.store-pkg-row.is-selected {
+  background-color: rgba(0, 120, 212, 0.08);
+}
+
+.store-row-main-btn {
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.store-pkg-avatar {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  background-color: rgba(0, 120, 212, 0.14);
+  color: @papapad_accent;
+}
+
+.store-pkg-avatar.is-aur {
+  background-color: rgba(157, 93, 0, 0.16);
+  color: #9D5D00;
+}
+
+.theme-dark .store-pkg-avatar.is-aur {
+  color: #FCE100;
+}
+
+.store-pkg-avatar-lg {
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  background-color: rgba(0, 120, 212, 0.14);
+  color: @papapad_accent;
+}
+
+.store-pkg-avatar-lg.is-aur {
+  background-color: rgba(157, 93, 0, 0.16);
+  color: #9D5D00;
+}
+
+.theme-dark .store-pkg-avatar-lg.is-aur {
+  color: #FCE100;
+}
+
+.store-pkg-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.store-pkg-id {
+  font-family: monospace;
+  font-size: 11px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-pkg-id {
+  color: @papapad_f2_sub_dark;
+}
+
+.store-pkg-desc {
+  font-size: 12px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-pkg-desc {
+  color: @papapad_f2_sub_dark;
+}
+
+.store-source-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: rgba(0, 0, 0, 0.04);
+}
+
+.store-source-badge.is-official {
+  background-color: rgba(0, 120, 212, 0.12);
+  color: @papapad_accent;
+  border-color: rgba(0, 120, 212, 0.25);
+}
+
+.store-source-badge.is-aur {
+  background-color: rgba(255, 185, 0, 0.18);
+  color: #9D5D00;
+  border-color: rgba(157, 93, 0, 0.28);
+}
+
+.theme-dark .store-source-badge.is-aur {
+  color: #FCE100;
+}
+
+.store-status-installed {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background-color: rgba(15, 123, 15, 0.12);
+  color: #0F7B0F;
+}
+
+.theme-dark .store-status-installed {
+  background-color: rgba(108, 203, 95, 0.16);
+  color: #6CCB5F;
+}
+
+.store-status-update {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background-color: rgba(0, 120, 212, 0.12);
+  color: @papapad_accent;
+}
+
+.store-status-error {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background-color: rgba(196, 43, 28, 0.12);
+  color: #C42B1C;
+}
+
+.theme-dark .store-status-error {
+  background-color: rgba(255, 153, 164, 0.16);
+  color: #FF99A4;
+}
+
+.store-mono {
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.store-ver-up {
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: @papapad_accent;
+}
+
+.store-pkg-size {
+  font-family: monospace;
+  font-size: 11.5px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-pkg-size {
+  color: @papapad_f2_sub_dark;
+}
+
+.store-btn-danger {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(196, 43, 28, 0.25);
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: #C42B1C;
+  font-size: 12px;
+}
+
+.theme-dark .store-btn-danger {
+  border-color: rgba(255, 153, 164, 0.30);
+  color: #FF99A4;
+}
+
+.store-btn-danger:hover {
+  background-color: rgba(196, 43, 28, 0.10);
+}
+
+.store-empty {
+  padding: 40px 20px;
+}
+
+.store-queue-popover {
+  padding: 12px;
+}
+
+.store-queue-item {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.03);
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-queue-item {
+  background-color: rgba(255, 255, 255, 0.04);
+  border-color: @papapad_f2_border_dark;
+}
+
+.store-log-box {
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 11px;
+  background-color: rgba(0, 0, 0, 0.05);
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-log-box {
+  background-color: rgba(0, 0, 0, 0.28);
+  color: @papapad_f2_sub_dark;
+}
+
+.store-dialog {
+  background-color: @papapad_f2_card_light;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark.store-dialog {
+  background-color: @papapad_f2_card_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.store-dialog-body {
+  padding: 20px 22px;
+}
+
+.store-detail-title {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.store-detail-desc {
+  font-size: 13px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-detail-desc {
+  color: @papapad_f2_sub_dark;
+}
+
+.store-aur-banner {
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  background-color: rgba(255, 185, 0, 0.16);
+  border: 1px solid rgba(157, 93, 0, 0.28);
+}
+
+.store-kv-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background-color: rgba(0, 0, 0, 0.035);
+}
+
+.theme-dark .store-kv-card {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.store-kv-label {
+  font-size: 11px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .store-kv-label {
+  color: @papapad_f2_sub_dark;
+}
+
+.store-kv-value {
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.store-cmd-box {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.04);
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-cmd-box {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-color: @papapad_f2_border_dark;
+}
+
+.store-dep-chip {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 11.5px;
+  background-color: rgba(0, 0, 0, 0.045);
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-dep-chip {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: @papapad_f2_border_dark;
+}
+
+.store-form-card {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background-color: @papapad_f2_card_light;
+  border: 1px solid @papapad_f2_border_light;
+}
+
+.theme-dark .store-form-card {
+  background-color: @papapad_f2_card_dark;
+  border-color: @papapad_f2_border_dark;
+}

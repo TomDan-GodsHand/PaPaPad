@@ -17,6 +17,7 @@ pub mod network;
 pub mod niri;
 pub mod niri_state;
 pub mod notify;
+pub mod pkg;
 pub mod sensor;
 pub mod tray;
 pub mod vkbd;

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PaPaPad 应用中心
+Comment=管理 Arch Linux 官方仓库（pacman）与 AUR（paru）软件包
+Exec=/home/tomdan/PaPaPad/target/release/papapad --store
+Icon=/home/tomdan/PaPaPad/assets/papapad-store.svg
+Terminal=false
+Categories=System;PackageManager;
+Keywords=papapad;store;app;pacman;aur;paru;应用中心;软件;包管理;

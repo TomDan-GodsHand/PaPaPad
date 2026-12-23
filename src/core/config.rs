@@ -20,6 +20,7 @@ pub struct Config {
     pub dock: DockConfig,
     pub gestures: GesturesConfig,
     pub vkbd: VkbdConfig,
+    pub brightness: BrightnessConfig,
     pub idle: IdleConfig,
     pub wallpaper: WallpaperConfig,
 }
@@ -304,6 +305,28 @@ impl Default for VkbdConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct BrightnessConfig {
+    pub auto_enabled: bool,
+    pub min_pct: u8,
+    pub max_pct: u8,
+    pub hysteresis_pct: u8,
+    pub step_interval_ms: u64,
+}
+
+impl Default for BrightnessConfig {
+    fn default() -> Self {
+        Self {
+            auto_enabled: true,
+            min_pct: 12,
+            max_pct: 100,
+            hysteresis_pct: 3,
+            step_interval_ms: 40,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct IdleConfig {
     pub lock_after_secs: u64,
     pub display_off_after_secs: u64,
@@ -443,5 +466,15 @@ mod tests {
         assert_eq!(format_clock("yyyy-MM-dd HH:mm", &dt), "2026-12-22 14:05");
         assert_eq!(format_clock("yyMMdd HH:mm", &dt), "261222 14:05");
         assert_eq!(format_clock("a hh:mm EEE", &dt), "下午 02:05 周二");
+    }
+
+    #[test]
+    fn brightness_config_parses_and_inherits_defaults() {
+        let parsed = Config::parse("[brightness]\nauto_enabled = false\nmin_pct = 20\n").unwrap();
+        assert!(!parsed.brightness.auto_enabled);
+        assert_eq!(parsed.brightness.min_pct, 20);
+        assert_eq!(parsed.brightness.max_pct, 100);
+        assert_eq!(parsed.brightness.hysteresis_pct, 3);
+        assert_eq!(parsed.brightness.step_interval_ms, 40);
     }
 }

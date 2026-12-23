@@ -49,7 +49,8 @@ pub fn present(
         return;
     };
 
-    let state = AppState::new(config.mode.policy, config.theme.scheme);
+    let mut state = AppState::new(config.mode.policy, config.theme.scheme);
+    state.auto_brightness = config.brightness.auto_enabled;
     let initial_height = topbar_height(config, state.form_factor);
 
     let window = gtk::ApplicationWindow::new(app);
@@ -470,7 +471,9 @@ impl TopBarUi {
             | AppEvent::BluetoothUpdated(_) => {
                 self.refresh_status();
             }
-            AppEvent::AudioChanged { .. } | AppEvent::BrightnessChanged { .. } => {
+            AppEvent::AudioChanged { .. }
+            | AppEvent::BrightnessChanged { .. }
+            | AppEvent::AutoBrightnessChanged { .. } => {
                 let state = self.store.borrow().state().clone();
                 self.center_panel.refresh(&state);
             }

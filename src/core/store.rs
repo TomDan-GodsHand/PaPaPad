@@ -64,6 +64,16 @@ impl AppStore {
                 self.state.brightness_pct = *pct;
                 DirtyFlags::BRIGHTNESS
             }
+            AppEvent::AutoBrightnessChanged {
+                enabled,
+                has_sensor,
+                lux,
+            } => {
+                self.state.auto_brightness = *enabled;
+                self.state.has_ambient_light_sensor = *has_sensor;
+                self.state.ambient_lux = *lux;
+                DirtyFlags::BRIGHTNESS
+            }
             AppEvent::MprisUpdated(track) => {
                 self.state.mpris = track.clone();
                 DirtyFlags::AUDIO_MPRIS
@@ -211,6 +221,16 @@ mod tests {
             trigger_osd: false,
         });
         assert_eq!(store.state().brightness_pct, 55);
+
+        let dirty = store.apply_event(&AppEvent::AutoBrightnessChanged {
+            enabled: true,
+            has_sensor: true,
+            lux: Some(128.5),
+        });
+        assert!(dirty.contains(DirtyFlags::BRIGHTNESS));
+        assert!(store.state().auto_brightness);
+        assert!(store.state().has_ambient_light_sensor);
+        assert_eq!(store.state().ambient_lux, Some(128.5));
 
         store.apply_event(&AppEvent::OrientationChanged {
             orientation: ScreenOrientation::Rotate90,

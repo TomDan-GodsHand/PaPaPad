@@ -40,6 +40,13 @@ auto_popup_in_tablet = true
 landscape_height = 280
 portrait_height = 340
 
+[brightness]
+auto_enabled = true
+min_pct = 12
+max_pct = 100
+hysteresis_pct = 3
+step_interval_ms = 40
+
 [idle]
 lock_after_secs = 300
 display_off_after_secs = 480

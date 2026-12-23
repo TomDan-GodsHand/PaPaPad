@@ -807,6 +807,86 @@ fn build_ui(app: &gtk::Application) {
         "接回键盘时自动将屏幕旋转回 Normal 横屏",
         &restore_sw,
     ));
+
+    let als_group = gtk::Label::new(Some("显示与自动亮度"));
+    als_group.add_css_class("settings-group-label");
+    als_group.set_xalign(0.0);
+    system.append(&als_group);
+
+    let als_desc = probe_ambient_light_status();
+    let auto_bright_sw = gtk::Switch::new();
+    auto_bright_sw.set_active(config.brightness.auto_enabled);
+    {
+        let weak = Rc::downgrade(&ctx);
+        auto_bright_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().brightness.auto_enabled = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    system.append(&settings_card("自动调整亮度", &als_desc, &auto_bright_sw));
+
+    let min_b = spin(1.0, 80.0, config.brightness.min_pct as f64);
+    let max_b = spin(20.0, 100.0, config.brightness.max_pct as f64);
+    let hyst_b = spin(1.0, 15.0, config.brightness.hysteresis_pct as f64);
+    let b_summary = format!(
+        "范围 {}% – {}% · 灵敏度死区 {}%",
+        config.brightness.min_pct, config.brightness.max_pct, config.brightness.hysteresis_pct
+    );
+    let (b_exp, b_body, b_sub_label) = settings_expander("自动亮度参数", &b_summary);
+    b_body.append(&inline_row("最低自动亮度（%）", "全黑环境下的下限亮度", &min_b));
+    b_body.append(&inline_row("最高自动亮度（%）", "强光环境下的上限亮度", &max_b));
+    b_body.append(&inline_row("灵敏度死区（%）", "变化超过该阈值才平滑调光", &hyst_b));
+    {
+        let bind_b = |sp: &gtk::SpinButton,
+                      ctx_w: std::rc::Weak<SettingsCtx>,
+                      min_s: gtk::SpinButton,
+                      max_s: gtk::SpinButton,
+                      hyst_s: gtk::SpinButton,
+                      sub_lbl: gtk::Label| {
+            sp.connect_value_changed(move |_| {
+                let lo = min_s.value().round().clamp(1.0, 80.0) as u8;
+                let hi = (max_s.value().round().clamp(20.0, 100.0) as u8).max(lo);
+                let hy = hyst_s.value().round().clamp(1.0, 15.0) as u8;
+                sub_lbl.set_text(&format!("范围 {lo}% – {hi}% · 灵敏度死区 {hy}%"));
+                if let Some(ctx) = ctx_w.upgrade() {
+                    let mut cfg = ctx.config.borrow_mut();
+                    cfg.brightness.min_pct = lo;
+                    cfg.brightness.max_pct = hi;
+                    cfg.brightness.hysteresis_pct = hy;
+                    drop(cfg);
+                    ctx.mark_dirty();
+                }
+            });
+        };
+        bind_b(
+            &min_b,
+            Rc::downgrade(&ctx),
+            min_b.clone(),
+            max_b.clone(),
+            hyst_b.clone(),
+            b_sub_label.clone(),
+        );
+        bind_b(
+            &max_b,
+            Rc::downgrade(&ctx),
+            min_b.clone(),
+            max_b.clone(),
+            hyst_b.clone(),
+            b_sub_label.clone(),
+        );
+        bind_b(
+            &hyst_b,
+            Rc::downgrade(&ctx),
+            min_b.clone(),
+            max_b.clone(),
+            hyst_b.clone(),
+            b_sub_label.clone(),
+        );
+    }
+    system.append(&b_exp);
     stack.add_named(&system, Some("system"));
 
     // ── 页面 3：电源与锁屏（独立栏） ──────────────────────────────────
@@ -1739,6 +1819,36 @@ fn run_cmd(program: &str, args: &[&str]) -> Option<String> {
         Some(String::from_utf8_lossy(&output.stdout).to_string())
     } else {
         None
+    }
+}
+
+fn probe_ambient_light_status() -> String {
+    let Some(out) = run_cmd(
+        "busctl",
+        &[
+            "get-property",
+            "net.hadess.SensorProxy",
+            "/net/hadess/SensorProxy",
+            "net.hadess.SensorProxy",
+            "HasAmbientLight",
+            "LightLevel",
+        ],
+    ) else {
+        return "无法连接 iio-sensor-proxy 服务".into();
+    };
+    let mut lines = out.lines();
+    let has_line = lines.next().unwrap_or("");
+    let level_line = lines.next().unwrap_or("");
+    if has_line.trim() == "b true" {
+        let lux_str = level_line
+            .trim()
+            .strip_prefix("d ")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|v| format!("{v:.1} lux"))
+            .unwrap_or_else(|| "未知".into());
+        format!("环境光传感器已就绪 · 当前 {lux_str}")
+    } else {
+        "未检测到环境光传感器".into()
     }
 }
 

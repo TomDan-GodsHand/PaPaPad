@@ -85,7 +85,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     );
 
     let (brightness_tx, brightness_rx) = mpsc::channel(32);
-    brightness::spawn(events.clone(), brightness_rx);
+    brightness::spawn(events.clone(), brightness_rx, config_rx.clone());
 
     let (audio_tx, audio_rx) = mpsc::channel(64);
     audio::spawn(events.clone(), audio_rx);
@@ -146,6 +146,29 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         .await
                     {
                         send_failure(&events, "SetBrightness", &error).await;
+                    }
+                }
+                Some(AppCommand::SetAutoBrightness { enabled }) => {
+                    if let Err(error) = brightness_tx
+                        .send(brightness::BrightnessCommand::SetAutoEnabled(enabled))
+                        .await
+                    {
+                        send_failure(&events, "SetAutoBrightness", &error).await;
+                    }
+                    let path = crate::core::config::config_path();
+                    let mut cfg = if path.is_file() {
+                        Config::load_from(&path).unwrap_or_else(|_| config.clone())
+                    } else {
+                        config.clone()
+                    };
+                    cfg.brightness.auto_enabled = enabled;
+                    if let Ok(text) = toml::to_string_pretty(&cfg) {
+                        if let Some(parent) = path.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if let Err(error) = std::fs::write(&path, text) {
+                            warn!(path = %path.display(), %error, "写入 auto_enabled 配置失败");
+                        }
                     }
                 }
                 Some(AppCommand::SetVolume { pct }) => {

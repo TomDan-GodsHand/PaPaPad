@@ -41,6 +41,11 @@ pub enum AppEvent {
         pct: u8,
         trigger_osd: bool,
     },
+    AutoBrightnessChanged {
+        enabled: bool,
+        has_sensor: bool,
+        lux: Option<f64>,
+    },
     MprisUpdated(Option<MprisTrackState>),
     OrientationChanged {
         orientation: ScreenOrientation,
@@ -128,6 +133,7 @@ pub enum AppCommand {
     SetModePolicy(ModePolicy),
     SetRotationLock { locked: bool },
     SetBrightness(u8),
+    SetAutoBrightness { enabled: bool },
     SetVolume { pct: u8 },
     AdjustVolume { delta: i32 },
     ToggleMute,

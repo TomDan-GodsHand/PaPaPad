@@ -138,6 +138,7 @@ pub struct CenterPanelUi {
 
     brightness_scale: gtk::Scale,
     brightness_pct_label: gtk::Label,
+    auto_brightness_btn: gtk::Button,
     volume_scale: gtk::Scale,
     volume_pct_label: gtk::Label,
     volume_mute_icon_btn: gtk::Button,
@@ -152,6 +153,7 @@ pub struct CenterPanelUi {
 
     updating_volume: Cell<bool>,
     updating_brightness: Cell<bool>,
+    auto_brightness: Cell<bool>,
     rotation_locked: Cell<bool>,
     mode_policy: Cell<ModePolicy>,
     dnd: Cell<bool>,
@@ -348,9 +350,16 @@ impl CenterPanelUi {
         brightness_pct_label.set_xalign(1.0);
         brightness_pct_label.set_width_chars(4);
 
+        let auto_brightness_btn = gtk::Button::with_label("自动");
+        auto_brightness_btn.add_css_class("f2-btn-subtle");
+        auto_brightness_btn.add_css_class("cc-auto-brightness-btn");
+        auto_brightness_btn.set_valign(gtk::Align::Center);
+        auto_brightness_btn.set_tooltip_text(Some("自动亮度（环境光传感器）"));
+
         brightness_row.append(&brightness_icon_wrap);
         brightness_row.append(&brightness_scale);
         brightness_row.append(&brightness_pct_label);
+        brightness_row.append(&auto_brightness_btn);
 
         // 音量滑块行
         let volume_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -459,6 +468,7 @@ impl CenterPanelUi {
             mute_tile,
             brightness_scale,
             brightness_pct_label,
+            auto_brightness_btn,
             volume_scale,
             volume_pct_label,
             volume_mute_icon_btn,
@@ -469,6 +479,7 @@ impl CenterPanelUi {
             page: Cell::new(CenterPage::Control),
             updating_volume: Cell::new(false),
             updating_brightness: Cell::new(false),
+            auto_brightness: Cell::new(false),
             rotation_locked: Cell::new(false),
             mode_policy: Cell::new(ModePolicy::Auto),
             dnd: Cell::new(false),
@@ -603,6 +614,18 @@ impl CenterPanelUi {
                     profile: next.to_string(),
                 }) {
                     warn!(%error, next, "控制中心 SetPowerProfile 发送失败");
+                }
+            });
+        }
+        {
+            let p = Rc::clone(&ui);
+            ui.auto_brightness_btn.connect_clicked(move |_| {
+                let enabled = !p.auto_brightness.get();
+                if let Err(error) = p
+                    .commands
+                    .try_send(AppCommand::SetAutoBrightness { enabled })
+                {
+                    warn!(%error, enabled, "控制中心 SetAutoBrightness 发送失败");
                 }
             });
         }
@@ -872,6 +895,23 @@ impl CenterPanelUi {
         }
         self.brightness_pct_label
             .set_text(&format!("{}%", state.brightness_pct));
+
+        self.auto_brightness.set(state.auto_brightness);
+        if state.auto_brightness {
+            self.auto_brightness_btn.add_css_class("is-active");
+        } else {
+            self.auto_brightness_btn.remove_css_class("is-active");
+        }
+        let auto_tip = if !state.auto_brightness {
+            "自动亮度：已关闭".to_string()
+        } else if !state.has_ambient_light_sensor {
+            "自动亮度：未检测到光感传感器".to_string()
+        } else if let Some(lux) = state.ambient_lux {
+            format!("自动亮度：已开启（当前 {lux:.0} lux）")
+        } else {
+            "自动亮度：已开启（等待读数）".to_string()
+        };
+        self.auto_brightness_btn.set_tooltip_text(Some(&auto_tip));
 
         // 3×3 磁贴状态
         self.wifi_enabled.set(state.wifi.enabled);

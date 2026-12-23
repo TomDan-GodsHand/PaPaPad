@@ -27,10 +27,11 @@ pub fn spawn(
     events: Sender<AppEvent>,
     config_rx: tokio::sync::watch::Receiver<crate::core::config::Config>,
 ) {
+    let watcher_events = events.clone();
     let _ = std::thread::Builder::new()
         .name("papapad-idle".into())
         .spawn(move || run_idle(events, config_rx));
-    spawn_sleep_watcher();
+    spawn_sleep_watcher(watcher_events);
 }
 
 fn run_idle(
@@ -227,6 +228,8 @@ fn run_idle(
             if monitors_off {
                 set_monitors_power(true);
                 monitors_off = false;
+                // 显示器重新上电：通知 UI 做表面自愈（例如重新 present Dock）。
+                let _ = events.try_send(AppEvent::DisplayResumed);
             }
         }
 
@@ -474,10 +477,10 @@ trait Login1Manager {
     async fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
 }
 
-fn spawn_sleep_watcher() {
+fn spawn_sleep_watcher(events: Sender<AppEvent>) {
     tokio::spawn(async move {
         loop {
-            match watch_sleep().await {
+            match watch_sleep(&events).await {
                 Ok(()) => {
                     warn!("logind PrepareForSleep 信号流结束，稍后重连");
                 }
@@ -490,7 +493,7 @@ fn spawn_sleep_watcher() {
     });
 }
 
-async fn watch_sleep() -> Result<(), String> {
+async fn watch_sleep(events: &Sender<AppEvent>) -> Result<(), String> {
     let connection = zbus::Connection::system()
         .await
         .map_err(|error| format!("连接系统总线失败：{error}"))?;
@@ -515,6 +518,8 @@ async fn watch_sleep() -> Result<(), String> {
             }
         } else {
             info!("logind PrepareForSleep(start=false)：系统恢复");
+            // 系统恢复：通知 UI 做表面自愈（例如重新 present Dock）。
+            let _ = events.try_send(AppEvent::DisplayResumed);
         }
     }
     Ok(())

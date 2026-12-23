@@ -10,13 +10,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use chrono::Local;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::core::config::{Config, DockPosition, WindowScope, format_clock};
 use crate::core::state::{AppEntry, AppState, FormFactor, NiriWindow, TrayItem, TrayMenuEntry};
@@ -379,6 +380,20 @@ impl DockUi {
             reveal_generation: Cell::new(0),
         });
         ui.refresh_clock(&config.topbar.clock_format);
+        info!(
+            ?position,
+            layer_shell, "Dock 已创建（桌面模式常驻，平板模式隐藏）"
+        );
+        // 周期自愈：桌面模式下若 Dock 表面意外不可见（挂起/上电后丢失），主动重新 present。
+        {
+            let weak = Rc::downgrade(&ui);
+            let _ = gtk::glib::timeout_add_local(Duration::from_secs(5), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.self_heal_tick();
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        }
         let weak = Rc::downgrade(&ui);
         hint_btn.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
@@ -414,6 +429,45 @@ impl DockUi {
             if !self.hint_window.get_visible() {
                 self.hint_window.present();
             }
+        }
+        info!(
+            ?form,
+            desktop,
+            window_visible = self.window.get_visible(),
+            hint_visible = self.hint_window.get_visible(),
+            position = ?self.position.get(),
+            "Dock 应用形态"
+        );
+    }
+
+    /// 桌面模式下确保 Dock 表面处于映射状态（自愈）。
+    pub fn ensure_visible(&self, reason: &str) {
+        if !self.visible.get() {
+            info!(reason, "Dock 当前为平板态，跳过自愈 present");
+            return;
+        }
+        let was_visible = self.window.get_visible();
+        self.system_area.set_visible(true);
+        self.hint_window.set_visible(false);
+        self.window.present();
+        info!(
+            reason,
+            was_visible,
+            position = ?self.position.get(),
+            "Dock 自愈：已重新 present"
+        );
+    }
+
+    fn self_heal_tick(&self) {
+        if !self.visible.get() {
+            return;
+        }
+        if !self.window.get_visible() {
+            warn!(
+                position = ?self.position.get(),
+                "检测到桌面模式下 Dock 不可见，执行自愈 present"
+            );
+            self.ensure_visible("周期自愈");
         }
     }
 
@@ -725,12 +779,14 @@ impl DockUi {
         self.reveal_generation.set(generation);
         self.hint_window.set_visible(false);
         self.window.present();
+        info!("平板边缘呼出 Dock（临时显示 4 秒）");
         let weak = Rc::downgrade(self);
         let _ = gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
             if let Some(ui) = weak.upgrade() {
                 if ui.reveal_generation.get() == generation && !ui.visible.get() {
                     ui.window.set_visible(false);
                     ui.hint_window.present();
+                    info!("Dock 临时显示结束，已重新隐藏并恢复提示条");
                 }
             }
         });

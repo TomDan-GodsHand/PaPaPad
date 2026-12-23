@@ -590,6 +590,10 @@ impl TopBarUi {
                     self.dock.reveal_temporarily();
                 }
             }
+            AppEvent::DisplayResumed => {
+                // 显示器上电 / 系统恢复后 layer-shell 表面可能丢失，主动重新 present Dock。
+                self.dock.ensure_visible("显示器上电/系统恢复");
+            }
             AppEvent::TopEdgeDrag { .. } | AppEvent::TopEdgeDragEnd { .. } => {}
             AppEvent::PowerMenuRequested => {
                 self.center_panel.close();

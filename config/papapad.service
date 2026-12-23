@@ -1,0 +1,20 @@
+[Unit]
+Description=PaPaPad Desktop Shell (niri)
+Documentation=https://github.com/TomDan-GodsHand/PaPaPad
+# 依赖 niri 会话：niri 退出时本服务一并停止，避免孤儿外壳。
+After=niri.service graphical-session.target
+PartOf=niri.service
+# 崩溃/被杀后无限次自动拉起（不因连续失败进入 failed 状态）。
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/tomdan/PaPaPad
+ExecStart=/home/tomdan/PaPaPad/scripts/papapad-service.sh
+# 外壳崩溃或被 kill 后 2 秒内自动重启；systemctl stop 手动停止不会触发重启。
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical-session.target

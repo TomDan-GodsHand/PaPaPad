@@ -83,6 +83,8 @@ pub enum AppEvent {
     },
     FiveFingerPinch,
     DockEdgeSwipe,
+    /// 显示器重新上电或系统从睡眠恢复：UI 层据此做表面自愈（如重新 present Dock）。
+    DisplayResumed,
     TopEdgeDrag {
         progress: f64,
         left: bool,

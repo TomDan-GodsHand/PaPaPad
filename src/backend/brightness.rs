@@ -4,6 +4,10 @@
 //! - 持有持久 D-Bus 连接执行 `ClaimLight`，避免连接断开导致传感器释放；
 //! - 采用对数感知曲线 + EMA 平滑 + 迟滞防抖 + 渐进坡道调光；
 //! - 用户手动调节亮度时记录自适应偏移量（manual_offset_pct），不与用户抢滑块。
+//!
+//! 面板断电（DPMS off / 锁屏关屏 / 睡眠）期间必须完全停手：
+//! 此时内核 `actual_brightness` 会读成 0，一旦把它当成 1% 的真实亮度继续调光，
+//! 就会把“关屏”误判成用户手动调光，污染 `manual_offset_pct`，亮屏后目标被永久压到 `min_pct`。
 
 use std::time::Duration;
 
@@ -17,6 +21,7 @@ use crate::core::config::Config;
 use crate::protocol::AppEvent;
 
 const BACKLIGHT: &str = "intel_backlight";
+const BACKLIGHT_DIR: &str = "/sys/class/backlight/intel_backlight";
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const SENSOR_SERVICE: &str = "net.hadess.SensorProxy";
 const SENSOR_PATH: &str = "/net/hadess/SensorProxy";
@@ -128,6 +133,10 @@ pub fn spawn(
         let mut pending_target: Option<u8> = None;
         let mut pending_hits: u8 = 0;
         let mut ramp_target: Option<u8> = None;
+        // 面板是否已被断电（bl_power != 0 或 actual_brightness == 0）。
+        let mut panel_off = false;
+        // 亮屏后的第一次读数只做状态重新同步，不参与“外部手动调光”判定。
+        let mut suppress_offset_once = false;
 
         let mut ticker = tokio::time::interval(POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -165,7 +174,7 @@ pub fn spawn(
                                             trigger_osd: false,
                                         }).await;
                                     }
-                                    if auto_enabled {
+                                    if auto_enabled && !panel_off {
                                         if let Some(curve) = last_curve_pct {
                                             manual_offset_pct = (i16::from(clamped) - i16::from(curve)).clamp(-60, 60);
                                             debug!(clamped, curve, manual_offset_pct, "手动调光，更新自适应偏移量");
@@ -265,6 +274,11 @@ pub fn spawn(
                     }
                 }
                 _ = ramp_ticker.tick(), if ramp_target.is_some() => {
+                    // 面板已断电时绝不写亮度：内核会照单全收，等亮屏后就是错的亮度。
+                    if panel_off || read_bl_power().await.unwrap_or(0) != 0 {
+                        ramp_target = None;
+                        continue;
+                    }
                     if let (Some(target), Some(current)) = (ramp_target, last_sent) {
                         let diff = current.abs_diff(target);
                         if diff == 0 {
@@ -303,8 +317,33 @@ pub fn spawn(
                 }
                 _ = ticker.tick() => {
                     // 1) 轮询当前背光亮度
-                    match read_brightness().await {
-                        Ok(pct) => {
+                    match read_backlight().await {
+                        Ok((powered_on, pct)) => {
+                            if !powered_on {
+                                // 关屏/睡眠：暂停一切自动调光，且不把内核的 0 读数当成真实亮度。
+                                if !panel_off {
+                                    panel_off = true;
+                                    ramp_target = None;
+                                    pending_target = None;
+                                    pending_hits = 0;
+                                    info!("背光面板已断电（关屏/睡眠），暂停自动亮度调节");
+                                }
+                                continue;
+                            }
+                            if panel_off {
+                                panel_off = false;
+                                // 亮屏后丢弃关屏期间的陈旧状态，重新同步；
+                                // 否则内核恢复出来的亮度会被误判成用户手动调光。
+                                last_sent = None;
+                                last_applied_by_us = None;
+                                smoothed_lux = None;
+                                last_curve_pct = None;
+                                ramp_target = None;
+                                pending_target = None;
+                                pending_hits = 0;
+                                suppress_offset_once = true;
+                                info!("背光面板恢复点亮，重新同步自动亮度状态");
+                            }
                             if brightness_degraded {
                                 brightness_degraded = false;
                                 let _ = events.send(AppEvent::SubsystemRecovered { module: "brightness" }).await;
@@ -312,7 +351,11 @@ pub fn spawn(
                             if last_sent != Some(pct) {
                                 let trigger_osd = last_sent.is_some() && ramp_target.is_none();
                                 // 如果是外部按键或命令改变亮度（非本模块坡道），同步更新自适应偏移量
-                                if ramp_target.is_none() && last_applied_by_us != Some(pct) && auto_enabled {
+                                if ramp_target.is_none()
+                                    && last_applied_by_us != Some(pct)
+                                    && auto_enabled
+                                    && !suppress_offset_once
+                                {
                                     if let Some(curve) = last_curve_pct {
                                         manual_offset_pct = (i16::from(pct) - i16::from(curve)).clamp(-60, 60);
                                         debug!(pct, curve, manual_offset_pct, "检测到外部调光，更新自适应偏移量");
@@ -323,6 +366,8 @@ pub fn spawn(
                                     break;
                                 }
                             }
+                            // 亮屏后的第一次读数只用于重新同步，不参与“外部手动调光”判定。
+                            suppress_offset_once = false;
                         }
                         Err(error) => {
                             if !brightness_degraded {
@@ -539,14 +584,31 @@ async fn read_light_level(connection: &zbus::Connection) -> Result<(f64, String)
     Ok((level, unit))
 }
 
-async fn read_brightness() -> Result<u8, String> {
-    let actual = read_u64("/sys/class/backlight/intel_backlight/actual_brightness").await?;
-    let max = read_u64("/sys/class/backlight/intel_backlight/max_brightness").await?;
+/// 面板是否处于点亮状态：`bl_power != 0`（DPMS off）或 `actual_brightness == 0` 都视为已断电。
+fn panel_powered_on(bl_power: Option<u64>, actual_brightness: u64) -> bool {
+    bl_power.unwrap_or(0) == 0 && actual_brightness > 0
+}
+
+async fn read_bl_power() -> Option<u64> {
+    tokio::fs::read_to_string(format!("{BACKLIGHT_DIR}/bl_power"))
+        .await
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+}
+
+/// 返回（面板是否点亮, 亮度百分比）。
+async fn read_backlight() -> Result<(bool, u8), String> {
+    let bl_power = read_bl_power().await;
+    let actual = read_u64(&format!("{BACKLIGHT_DIR}/actual_brightness")).await?;
+    let max = read_u64(&format!("{BACKLIGHT_DIR}/max_brightness")).await?;
     if max == 0 {
         return Err("max_brightness 为 0".into());
     }
+    let powered_on = panel_powered_on(bl_power, actual);
     let pct = (actual.saturating_mul(100) + max / 2) / max;
-    Ok((pct.clamp(1, 100)) as u8)
+    Ok((powered_on, (pct.clamp(1, 100)) as u8))
 }
 
 async fn read_u64(path: &str) -> Result<u64, String> {
@@ -559,7 +621,7 @@ async fn read_u64(path: &str) -> Result<u64, String> {
 }
 
 async fn set_brightness(logind: &mut LogindClient, pct: u8) -> Result<(), String> {
-    let max = read_u64("/sys/class/backlight/intel_backlight/max_brightness").await?;
+    let max = read_u64(&format!("{BACKLIGHT_DIR}/max_brightness")).await?;
     let raw = ((u64::from(pct) * max + 50) / 100).clamp(1, max);
 
     if let Ok(()) = logind.set_brightness_raw(raw as u32).await {
@@ -629,6 +691,20 @@ async fn active_seat_session_path() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_power_state_detection() {
+        // 正常点亮：bl_power=0 且 actual_brightness>0
+        assert!(panel_powered_on(Some(0), 66240));
+        // DPMS off：bl_power=4
+        assert!(!panel_powered_on(Some(4), 66240));
+        // 关屏后内核把 actual_brightness 读成 0
+        assert!(!panel_powered_on(Some(0), 0));
+        assert!(!panel_powered_on(Some(4), 0));
+        // 内核没有 bl_power 时退回 actual_brightness 判定
+        assert!(panel_powered_on(None, 1));
+        assert!(!panel_powered_on(None, 0));
+    }
 
     #[test]
     fn lux_curve_handles_edge_cases_and_monotonicity() {

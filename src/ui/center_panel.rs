@@ -126,6 +126,14 @@ pub struct CenterPanelUi {
     cached_apps: RefCell<Vec<AppEntry>>,
 
     // ── 控制中心 ───────────────────────────────────────────────────────
+    control_stack: gtk::Stack,
+    cc_wifi_switch: gtk::Switch,
+    cc_wifi_list: gtk::Box,
+    cc_wifi_updating: Cell<bool>,
+    cc_bt_switch: gtk::Switch,
+    cc_bt_list: gtk::Box,
+    cc_bt_updating: Cell<bool>,
+    long_press_guard: Cell<bool>,
     wifi_tile: TileRef,
     bt_tile: TileRef,
     mode_tile: TileRef,
@@ -392,6 +400,88 @@ impl CenterPanelUi {
         control_main.append(&tiles_grid);
         control_main.append(&sliders_box);
 
+        // ── 内联子视图：Wi‑Fi 快速切换 ──────────────────────────────────
+        let wifi_subpage = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        wifi_subpage.add_css_class("cc-main");
+        let wifi_sub_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let wifi_back_btn = gtk::Button::from_icon_name("go-previous-symbolic");
+        wifi_back_btn.add_css_class("f2-btn-subtle");
+        let wifi_sub_title = gtk::Label::new(Some("Wi‑Fi"));
+        wifi_sub_title.add_css_class("cc-subpage-title");
+        wifi_sub_title.set_xalign(0.0);
+        wifi_sub_title.set_hexpand(true);
+        let cc_wifi_switch = gtk::Switch::new();
+        cc_wifi_switch.set_valign(gtk::Align::Center);
+        let wifi_scan_icon_btn = gtk::Button::from_icon_name("view-refresh-symbolic");
+        wifi_scan_icon_btn.add_css_class("f2-btn-subtle");
+        wifi_scan_icon_btn.set_tooltip_text(Some("扫描 Wi‑Fi"));
+        wifi_sub_head.append(&wifi_back_btn);
+        wifi_sub_head.append(&wifi_sub_title);
+        wifi_sub_head.append(&wifi_scan_icon_btn);
+        wifi_sub_head.append(&cc_wifi_switch);
+
+        let cc_wifi_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let wifi_sub_scroll = gtk::ScrolledWindow::new();
+        wifi_sub_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        wifi_sub_scroll.set_max_content_height(240);
+        wifi_sub_scroll.set_propagate_natural_height(true);
+        wifi_sub_scroll.set_child(Some(&cc_wifi_list));
+
+        let wifi_more_btn = gtk::Button::with_label("打开网络设置…");
+        wifi_more_btn.add_css_class("f2-btn-subtle");
+        wifi_more_btn.add_css_class("cc-subpage-more");
+        wifi_more_btn.set_halign(gtk::Align::Start);
+
+        wifi_subpage.append(&wifi_sub_head);
+        wifi_subpage.append(&wifi_sub_scroll);
+        wifi_subpage.append(&wifi_more_btn);
+
+        // ── 内联子视图：蓝牙快速切换 ────────────────────────────────────
+        let bt_subpage = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        bt_subpage.add_css_class("cc-main");
+        let bt_sub_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let bt_back_btn = gtk::Button::from_icon_name("go-previous-symbolic");
+        bt_back_btn.add_css_class("f2-btn-subtle");
+        let bt_sub_title = gtk::Label::new(Some("蓝牙"));
+        bt_sub_title.add_css_class("cc-subpage-title");
+        bt_sub_title.set_xalign(0.0);
+        bt_sub_title.set_hexpand(true);
+        let cc_bt_switch = gtk::Switch::new();
+        cc_bt_switch.set_valign(gtk::Align::Center);
+        let bt_refresh_icon_btn = gtk::Button::from_icon_name("view-refresh-symbolic");
+        bt_refresh_icon_btn.add_css_class("f2-btn-subtle");
+        bt_refresh_icon_btn.set_tooltip_text(Some("刷新蓝牙设备"));
+        bt_sub_head.append(&bt_back_btn);
+        bt_sub_head.append(&bt_sub_title);
+        bt_sub_head.append(&bt_refresh_icon_btn);
+        bt_sub_head.append(&cc_bt_switch);
+
+        let cc_bt_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let bt_sub_scroll = gtk::ScrolledWindow::new();
+        bt_sub_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        bt_sub_scroll.set_max_content_height(240);
+        bt_sub_scroll.set_propagate_natural_height(true);
+        bt_sub_scroll.set_child(Some(&cc_bt_list));
+
+        let bt_more_btn = gtk::Button::with_label("打开蓝牙与设备设置…");
+        bt_more_btn.add_css_class("f2-btn-subtle");
+        bt_more_btn.add_css_class("cc-subpage-more");
+        bt_more_btn.set_halign(gtk::Align::Start);
+
+        bt_subpage.append(&bt_sub_head);
+        bt_subpage.append(&bt_sub_scroll);
+        bt_subpage.append(&bt_more_btn);
+
+        let control_stack = gtk::Stack::new();
+        control_stack.set_hhomogeneous(false);
+        control_stack.set_vhomogeneous(false);
+        control_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+        control_stack.set_transition_duration(120);
+        control_stack.add_named(&control_main, Some("main"));
+        control_stack.add_named(&wifi_subpage, Some("wifi"));
+        control_stack.add_named(&bt_subpage, Some("bluetooth"));
+        control_stack.set_visible_child_name("main");
+
         // 沉底 Footer（电量 + 通知快捷入口 + 设置按钮）
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         footer.add_css_class("cc-footer");
@@ -430,7 +520,7 @@ impl CenterPanelUi {
         footer.append(&footer_notif_btn);
         footer.append(&footer_settings_btn);
 
-        control_page.append(&control_main);
+        control_page.append(&control_stack);
         control_page.append(&footer);
         stack.add_named(&control_page, Some("control"));
         stack.set_visible_child_name("control");
@@ -457,6 +547,14 @@ impl CenterPanelUi {
             cached_notifications: RefCell::new(Vec::new()),
             cached_windows: RefCell::new(Vec::new()),
             cached_apps: RefCell::new(Vec::new()),
+            control_stack,
+            cc_wifi_switch,
+            cc_wifi_list,
+            cc_wifi_updating: Cell::new(false),
+            cc_bt_switch,
+            cc_bt_list,
+            cc_bt_updating: Cell::new(false),
+            long_press_guard: Cell::new(false),
             wifi_tile,
             bt_tile,
             mode_tile,
@@ -514,6 +612,18 @@ impl CenterPanelUi {
                 let pct = scale.value().round().clamp(1.0, 100.0) as u8;
                 if let Err(error) = p.commands.try_send(AppCommand::SetBrightness(pct)) {
                     warn!(%error, pct, "控制中心亮度滑杆发送失败");
+                }
+            });
+        }
+        {
+            let p = Rc::clone(&ui);
+            ui.auto_brightness_btn.connect_clicked(move |_| {
+                let enabled = !p.auto_brightness.get();
+                if let Err(error) = p
+                    .commands
+                    .try_send(AppCommand::SetAutoBrightness { enabled })
+                {
+                    warn!(%error, enabled, "控制中心 SetAutoBrightness 发送失败");
                 }
             });
         }
@@ -584,27 +694,29 @@ impl CenterPanelUi {
         {
             let p = Rc::clone(&ui);
             ui.wifi_tile.button.connect_clicked(move |_| {
-                let enabled = !p.wifi_enabled.get();
-                if let Err(error) = p.commands.try_send(AppCommand::SetWifiEnabled { enabled }) {
-                    warn!(%error, enabled, "控制中心 SetWifiEnabled 发送失败");
+                if p.long_press_guard.replace(false) {
+                    return;
                 }
+                p.control_stack.set_visible_child_name("wifi");
+                p.load_cc_wifi(false);
             });
         }
         {
             let p = Rc::clone(&ui);
             ui.bt_tile.button.connect_clicked(move |_| {
-                let enabled = !p.bluetooth_powered.get();
-                if let Err(error) = p
-                    .commands
-                    .try_send(AppCommand::SetBluetoothEnabled { enabled })
-                {
-                    warn!(%error, enabled, "控制中心 SetBluetoothEnabled 发送失败");
+                if p.long_press_guard.replace(false) {
+                    return;
                 }
+                p.control_stack.set_visible_child_name("bluetooth");
+                p.load_cc_bluetooth();
             });
         }
         {
             let p = Rc::clone(&ui);
             ui.power_tile.button.connect_clicked(move |_| {
+                if p.long_press_guard.replace(false) {
+                    return;
+                }
                 let next = match p.power_profile.borrow().as_str() {
                     "power-saver" => "balanced",
                     "balanced" => "performance",
@@ -617,16 +729,110 @@ impl CenterPanelUi {
                 }
             });
         }
-        {
-            let p = Rc::clone(&ui);
-            ui.auto_brightness_btn.connect_clicked(move |_| {
-                let enabled = !p.auto_brightness.get();
-                if let Err(error) = p
-                    .commands
-                    .try_send(AppCommand::SetAutoBrightness { enabled })
-                {
-                    warn!(%error, enabled, "控制中心 SetAutoBrightness 发送失败");
+        // 长按 / 右键磁贴直接跳转对应设置页
+        for (btn, target_page) in [
+            (&ui.wifi_tile.button, "network"),
+            (&ui.bt_tile.button, "devices"),
+            (&ui.power_tile.button, "power"),
+        ] {
+            let lp = gtk::GestureLongPress::new();
+            lp.set_delay_factor(0.9);
+            let weak_lp = Rc::downgrade(&ui);
+            lp.connect_pressed(move |_, _, _| {
+                if let Some(ui) = weak_lp.upgrade() {
+                    ui.long_press_guard.set(true);
+                    ui.close();
+                    launch_settings_page(target_page);
                 }
+            });
+            btn.add_controller(lp);
+
+            let rc = gtk::GestureClick::new();
+            rc.set_button(3);
+            let weak_rc = Rc::downgrade(&ui);
+            rc.connect_pressed(move |_, _, _, _| {
+                if let Some(ui) = weak_rc.upgrade() {
+                    ui.close();
+                    launch_settings_page(target_page);
+                }
+            });
+            btn.add_controller(rc);
+        }
+        // 子视图返回、开关、刷新与跳设置
+        {
+            let weak = Rc::downgrade(&ui);
+            wifi_back_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.control_stack.set_visible_child_name("main");
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            bt_back_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.control_stack.set_visible_child_name("main");
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            ui.cc_wifi_switch.connect_state_set(move |_, active| {
+                if let Some(ui) = weak.upgrade() {
+                    if !ui.cc_wifi_updating.get() {
+                        let _ = ui
+                            .commands
+                            .try_send(AppCommand::SetWifiEnabled { enabled: active });
+                    }
+                }
+                gtk::glib::Propagation::Proceed
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            ui.cc_bt_switch.connect_state_set(move |_, active| {
+                if let Some(ui) = weak.upgrade() {
+                    if !ui.cc_bt_updating.get() {
+                        let _ = ui
+                            .commands
+                            .try_send(AppCommand::SetBluetoothEnabled { enabled: active });
+                    }
+                }
+                gtk::glib::Propagation::Proceed
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            wifi_scan_icon_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.load_cc_wifi(true);
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            bt_refresh_icon_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.load_cc_bluetooth();
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            wifi_more_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.close();
+                }
+                launch_settings_page("network");
+            });
+        }
+        {
+            let weak = Rc::downgrade(&ui);
+            bt_more_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.close();
+                }
+                launch_settings_page("devices");
             });
         }
         {
@@ -817,6 +1023,7 @@ impl CenterPanelUi {
             self.close();
         } else {
             self.open.set(true);
+            self.control_stack.set_visible_child_name("main");
             self.resize_to_monitor();
             self.switch_page(page);
             let keyboard_mode = if self.form_factor.get() == FormFactor::Tablet {
@@ -832,6 +1039,7 @@ impl CenterPanelUi {
 
     pub fn close(&self) {
         if self.open.replace(false) {
+            self.control_stack.set_visible_child_name("main");
             self.window.set_visible(false);
             self.window.set_keyboard_mode(KeyboardMode::None);
         }
@@ -926,6 +1134,9 @@ impl CenterPanelUi {
         };
         self.wifi_tile.set_caption(&wifi_label);
         self.wifi_tile.set_active(state.wifi.enabled);
+        self.cc_wifi_updating.set(true);
+        self.cc_wifi_switch.set_active(state.wifi.enabled);
+        self.cc_wifi_updating.set(false);
 
         self.bluetooth_powered.set(state.bluetooth.powered);
         let bt_label = if state.bluetooth.powered {
@@ -935,6 +1146,9 @@ impl CenterPanelUi {
         };
         self.bt_tile.set_caption(&bt_label);
         self.bt_tile.set_active(state.bluetooth.powered);
+        self.cc_bt_updating.set(true);
+        self.cc_bt_switch.set_active(state.bluetooth.powered);
+        self.cc_bt_updating.set(false);
 
         self.mode_policy.set(state.mode_policy);
         self.mode_tile
@@ -1220,6 +1434,268 @@ impl CenterPanelUi {
         self.close();
     }
 
+    fn load_cc_wifi(self: &Rc<Self>, rescan: bool) {
+        while let Some(c) = self.cc_wifi_list.first_child() {
+            self.cc_wifi_list.remove(&c);
+        }
+        let loading = gtk::Label::new(Some(if rescan { "正在扫描附近 Wi‑Fi…" } else { "正在读取…" }));
+        loading.add_css_class("cc-subpage-desc");
+        loading.set_xalign(0.0);
+        self.cc_wifi_list.append(&loading);
+
+        let (tx, rx) = async_channel::bounded::<Vec<(bool, String, String, String)>>(1);
+        std::thread::spawn(move || {
+            if rescan {
+                let _ = std::process::Command::new("nmcli")
+                    .args(["device", "wifi", "rescan"])
+                    .status();
+            }
+            let mut rows = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            if let Ok(out) = std::process::Command::new("nmcli")
+                .args([
+                    "-t",
+                    "-f",
+                    "IN-USE,SSID,SIGNAL,SECURITY",
+                    "device",
+                    "wifi",
+                    "list",
+                    "--rescan",
+                    "no",
+                ])
+                .output()
+            {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    let parts: Vec<&str> = line.split(':').collect();
+                    if parts.len() >= 4 {
+                        let ssid = parts[1].trim().to_string();
+                        if !ssid.is_empty() && seen.insert(ssid.clone()) {
+                            rows.push((
+                                parts[0].trim() == "*",
+                                ssid,
+                                parts[2].trim().to_string(),
+                                parts[3].trim().to_string(),
+                            ));
+                        }
+                    }
+                }
+            }
+            let _ = tx.send_blocking(rows);
+        });
+
+        let weak = Rc::downgrade(self);
+        gtk::glib::spawn_future_local(async move {
+            let Ok(rows) = rx.recv().await else { return };
+            let Some(ui) = weak.upgrade() else { return };
+            while let Some(c) = ui.cc_wifi_list.first_child() {
+                ui.cc_wifi_list.remove(&c);
+            }
+            if rows.is_empty() {
+                let empty = gtk::Label::new(Some("未找到可用 Wi‑Fi"));
+                empty.add_css_class("cc-subpage-desc");
+                empty.set_xalign(0.0);
+                ui.cc_wifi_list.append(&empty);
+                return;
+            }
+            for (in_use, ssid, signal, security) in rows.into_iter().take(12) {
+                let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                row.add_css_class("cc-subpage-row");
+                let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                col.set_hexpand(true);
+                let name = gtk::Label::new(Some(&ssid));
+                name.add_css_class("cc-subpage-item-title");
+                name.set_xalign(0.0);
+                name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                let sub = gtk::Label::new(Some(&format!(
+                    "{signal}% · {}",
+                    if in_use {
+                        "已连接"
+                    } else if security.is_empty() || security == "--" {
+                        "开放"
+                    } else {
+                        security.as_str()
+                    }
+                )));
+                sub.add_css_class("cc-subpage-desc");
+                sub.set_xalign(0.0);
+                col.append(&name);
+                col.append(&sub);
+
+                let btn = gtk::Button::with_label(if in_use { "断开" } else { "连接" });
+                btn.add_css_class(if in_use { "w11-btn-std" } else { "w11-btn-accent" });
+
+                let pw_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                pw_box.set_visible(false);
+                let pw_entry = gtk::PasswordEntry::new();
+                pw_entry.set_hexpand(true);
+                pw_entry.set_show_peek_icon(true);
+                let pw_ok = gtk::Button::with_label("连接");
+                pw_ok.add_css_class("w11-btn-accent");
+                pw_box.append(&pw_entry);
+                pw_box.append(&pw_ok);
+
+                let is_secured = !security.is_empty() && security != "--";
+                let s_owned = ssid.clone();
+                let pw_box_c = pw_box.clone();
+                let w = Rc::downgrade(&ui);
+                btn.connect_clicked(move |_| {
+                    if in_use {
+                        let s = s_owned.clone();
+                        let (dtx, drx) = async_channel::bounded::<()>(1);
+                        std::thread::spawn(move || {
+                            let _ = std::process::Command::new("nmcli")
+                                .args(["connection", "down", "id", &s])
+                                .status();
+                            let _ = dtx.send_blocking(());
+                        });
+                        let w2 = w.clone();
+                        gtk::glib::spawn_future_local(async move {
+                            let _ = drx.recv().await;
+                            if let Some(u) = w2.upgrade() {
+                                u.load_cc_wifi(false);
+                            }
+                        });
+                    } else if is_secured {
+                        if let Some(u) = w.upgrade() {
+                            u.window.set_keyboard_mode(KeyboardMode::OnDemand);
+                        }
+                        pw_box_c.set_visible(!pw_box_c.is_visible());
+                    } else {
+                        let s = s_owned.clone();
+                        let (dtx, drx) = async_channel::bounded::<()>(1);
+                        std::thread::spawn(move || {
+                            let _ = std::process::Command::new("nmcli")
+                                .args(["device", "wifi", "connect", &s])
+                                .status();
+                            let _ = dtx.send_blocking(());
+                        });
+                        let w2 = w.clone();
+                        gtk::glib::spawn_future_local(async move {
+                            let _ = drx.recv().await;
+                            if let Some(u) = w2.upgrade() {
+                                u.load_cc_wifi(false);
+                            }
+                        });
+                    }
+                });
+                let s_owned2 = ssid;
+                let pw_e = pw_entry.clone();
+                let w_pw = Rc::downgrade(&ui);
+                pw_ok.connect_clicked(move |_| {
+                    let pw = pw_e.text().to_string();
+                    let s = s_owned2.clone();
+                    std::thread::spawn(move || {
+                        let _ = std::process::Command::new("nmcli")
+                            .args(["device", "wifi", "connect", &s, "password", &pw])
+                            .status();
+                    });
+                    if let Some(u) = w_pw.upgrade() {
+                        u.load_cc_wifi(false);
+                    }
+                });
+
+                top.append(&col);
+                top.append(&btn);
+                row.append(&top);
+                row.append(&pw_box);
+                ui.cc_wifi_list.append(&row);
+            }
+        });
+    }
+
+    fn load_cc_bluetooth(self: &Rc<Self>) {
+        while let Some(c) = self.cc_bt_list.first_child() {
+            self.cc_bt_list.remove(&c);
+        }
+        let loading = gtk::Label::new(Some("正在读取已配对设备…"));
+        loading.add_css_class("cc-subpage-desc");
+        loading.set_xalign(0.0);
+        self.cc_bt_list.append(&loading);
+
+        let (tx, rx) = async_channel::bounded::<Vec<(String, String, bool)>>(1);
+        std::thread::spawn(move || {
+            let mut rows = Vec::new();
+            if let Ok(out) = std::process::Command::new("bluetoothctl")
+                .args(["devices", "Paired"])
+                .output()
+            {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    let mut parts = line.splitn(3, ' ');
+                    if parts.next() != Some("Device") {
+                        continue;
+                    }
+                    let Some(mac) = parts.next() else { continue };
+                    let name = parts.next().unwrap_or(mac).to_string();
+                    let connected = std::process::Command::new("bluetoothctl")
+                        .args(["info", mac])
+                        .output()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).contains("Connected: yes"))
+                        .unwrap_or(false);
+                    rows.push((mac.to_string(), name, connected));
+                }
+            }
+            let _ = tx.send_blocking(rows);
+        });
+
+        let weak = Rc::downgrade(self);
+        gtk::glib::spawn_future_local(async move {
+            let Ok(rows) = rx.recv().await else { return };
+            let Some(ui) = weak.upgrade() else { return };
+            while let Some(c) = ui.cc_bt_list.first_child() {
+                ui.cc_bt_list.remove(&c);
+            }
+            if rows.is_empty() {
+                let empty = gtk::Label::new(Some("暂无已配对蓝牙设备"));
+                empty.add_css_class("cc-subpage-desc");
+                empty.set_xalign(0.0);
+                ui.cc_bt_list.append(&empty);
+                return;
+            }
+            for (mac, name, connected) in rows {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                row.add_css_class("cc-subpage-row");
+                let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                col.set_hexpand(true);
+                let title = gtk::Label::new(Some(&name));
+                title.add_css_class("cc-subpage-item-title");
+                title.set_xalign(0.0);
+                title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                let sub = gtk::Label::new(Some(if connected { "已连接" } else { "未连接" }));
+                sub.add_css_class("cc-subpage-desc");
+                sub.set_xalign(0.0);
+                col.append(&title);
+                col.append(&sub);
+                let btn = gtk::Button::with_label(if connected { "断开" } else { "连接" });
+                btn.add_css_class(if connected { "w11-btn-std" } else { "w11-btn-accent" });
+                let w = Rc::downgrade(&ui);
+                btn.connect_clicked(move |_| {
+                    let m = mac.clone();
+                    let verb = if connected { "disconnect" } else { "connect" };
+                    let (dtx, drx) = async_channel::bounded::<()>(1);
+                    std::thread::spawn(move || {
+                        let _ = std::process::Command::new("bluetoothctl")
+                            .args([verb, &m])
+                            .status();
+                        let _ = dtx.send_blocking(());
+                    });
+                    let w2 = w.clone();
+                    gtk::glib::spawn_future_local(async move {
+                        let _ = drx.recv().await;
+                        if let Some(u) = w2.upgrade() {
+                            u.load_cc_bluetooth();
+                        }
+                    });
+                });
+                row.append(&col);
+                row.append(&btn);
+                ui.cc_bt_list.append(&row);
+            }
+        });
+    }
+
     fn resize_to_monitor(&self) {
         let Some(display) = gtk::gdk::Display::default() else {
             return;
@@ -1264,6 +1740,10 @@ fn notification_match_keys(entry: &NotificationEntry) -> Vec<String> {
 }
 
 fn launch_settings_app() {
+    launch_settings_page("home");
+}
+
+fn launch_settings_page(page: &str) {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(error) => {
@@ -1271,7 +1751,10 @@ fn launch_settings_app() {
             return;
         }
     };
-    if let Err(error) = std::process::Command::new(exe).arg("--settings").spawn() {
-        warn!(%error, "启动系统设置失败");
+    if let Err(error) = std::process::Command::new(exe)
+        .args(["--settings", "--page", page])
+        .spawn()
+    {
+        warn!(%error, page, "启动系统设置失败");
     }
 }

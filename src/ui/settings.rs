@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gtk4 as gtk;
+use gtk4::glib;
 use gtk4::prelude::*;
 use tracing::warn;
 
@@ -25,12 +26,12 @@ use crate::core::config::{
 use crate::core::state::{ModePolicy, ThemeScheme};
 use crate::core::theme::{build_accent_css, resolve_theme_class};
 
-pub fn run() {
+pub fn run(initial_page: Option<String>) {
     let app = gtk::Application::builder()
         .application_id("io.github.tomdan.papapad.settings")
         .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    app.connect_activate(build_ui);
+    app.connect_activate(move |app| build_ui(app, initial_page.clone()));
     let _ = app.run_with_args(&["papapad-settings"]);
 }
 
@@ -73,14 +74,66 @@ struct SettingsCtx {
     power_buttons: RefCell<Vec<(String, gtk::Button)>>,
     wifi_list: gtk::Box,
     wifi_summary: gtk::Label,
+    wifi_scan_btn: gtk::Button,
+    saved_conns_list: gtk::Box,
+    active_conn_name: RefCell<Option<String>>,
+    ip_conn_label: gtk::Label,
+    ip_method_dd: gtk::DropDown,
+    ip_addr_entry: gtk::Entry,
+    ip_gw_entry: gtk::Entry,
+    ip_dns_entry: gtk::Entry,
     bt_list: gtk::Box,
+    bt_discovered_list: gtk::Box,
+    bt_scan_btn: gtk::Button,
     devices_typecover_sub: gtk::Label,
     devices_pen_sub: gtk::Label,
     printers_box: gtk::Box,
     power_status_label: gtk::Label,
+    paned: gtk::Paned,
+    last_expanded_width: Cell<i32>,
+    sidebar_collapsed: Cell<bool>,
+    sidebar: gtk::Box,
+    profile_text: gtk::Box,
+    search_entry: gtk::SearchEntry,
+    nav_labels: RefCell<Vec<gtk::Label>>,
 }
 
 impl SettingsCtx {
+    fn toggle_sidebar(&self) {
+        if self.sidebar_collapsed.get() {
+            let w = self.last_expanded_width.get().clamp(180, 360);
+            self.apply_sidebar_collapsed(false);
+            self.paned.set_position(w);
+        } else {
+            let cur = self.paned.position();
+            if cur >= 120 {
+                self.last_expanded_width.set(cur.clamp(180, 360));
+            }
+            self.apply_sidebar_collapsed(true);
+            self.paned.set_position(56);
+        }
+    }
+
+    fn apply_sidebar_collapsed(&self, collapsed: bool) {
+        if self.sidebar_collapsed.replace(collapsed) == collapsed {
+            return;
+        }
+        if collapsed {
+            self.sidebar.add_css_class("is-collapsed");
+            self.profile_text.set_visible(false);
+            self.search_entry.set_visible(false);
+            for lbl in self.nav_labels.borrow().iter() {
+                lbl.set_visible(false);
+            }
+        } else {
+            self.sidebar.remove_css_class("is-collapsed");
+            self.profile_text.set_visible(true);
+            self.search_entry.set_visible(true);
+            for lbl in self.nav_labels.borrow().iter() {
+                lbl.set_visible(true);
+            }
+        }
+    }
     fn switch_page(self: &Rc<Self>, page_id: &str) {
         *self.active_page.borrow_mut() = page_id.to_string();
         self.stack.set_visible_child_name(page_id);
@@ -176,31 +229,156 @@ impl SettingsCtx {
     }
 
     fn refresh_network_info(self: &Rc<Self>) {
-        let mut summary_parts = Vec::new();
-        if let Some(dev_status) = run_cmd("nmcli", &["-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"]) {
+        // 活动连接详情（设备 / IPv4 / 网关 / DNS / MAC）
+        let mut active_conn: Option<String> = None;
+        let mut active_dev: Option<String> = None;
+        if let Some(dev_status) =
+            run_cmd("nmcli", &["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"])
+        {
             for line in dev_status.lines() {
-                let mut parts = line.splitn(3, ':');
-                let kind = parts.next().unwrap_or("");
-                let st = parts.next().unwrap_or("");
+                let mut parts = line.splitn(4, ':');
+                let dev = parts.next().unwrap_or("").trim();
+                let kind = parts.next().unwrap_or("").trim();
+                let st = parts.next().unwrap_or("").trim();
                 let conn = parts.next().unwrap_or("").trim();
-                if kind == "ethernet" && st.starts_with("connected") {
-                    summary_parts.push(format!("有线网：{conn}"));
-                } else if kind == "wifi" && st.starts_with("connected") {
-                    summary_parts.push(format!("Wi‑Fi：{conn}"));
+                if st.starts_with("connected") && !conn.is_empty() && (kind == "wifi" || kind == "ethernet") {
+                    active_dev = Some(dev.to_string());
+                    active_conn = Some(conn.to_string());
+                    break;
                 }
             }
         }
-        if let Some(ips) = run_cmd("hostname", &["-I"]).or_else(|| run_cmd("ip", &["-4", "-br", "addr"])) {
-            let short: String = ips.lines().next().unwrap_or("").chars().take(48).collect();
-            if !short.trim().is_empty() {
-                summary_parts.push(short.trim().to_string());
+        *self.active_conn_name.borrow_mut() = active_conn.clone();
+
+        if let Some(conn) = active_conn.as_deref() {
+            let mut summary_lines = vec![format!("活动连接：{conn}（{}）", active_dev.as_deref().unwrap_or("—"))];
+            let mut ip_method_is_manual = false;
+            let mut ip_addr_val = String::new();
+            let mut ip_gw_val = String::new();
+            let mut ip_dns_val = String::new();
+
+            if let Some(info) = run_cmd(
+                "nmcli",
+                &[
+                    "-t",
+                    "-f",
+                    "ipv4.method,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,ipv4.addresses,ipv4.gateway,ipv4.dns",
+                    "connection",
+                    "show",
+                    conn,
+                ],
+            ) {
+                for line in info.lines() {
+                    if let Some((k, v)) = line.split_once(':') {
+                        let val = v.trim();
+                        match k.trim() {
+                            "ipv4.method" => ip_method_is_manual = val == "manual",
+                            "IP4.ADDRESS[1]" | "IP4.ADDRESS" if ip_addr_val.is_empty() => {
+                                ip_addr_val = val.to_string();
+                            }
+                            "IP4.GATEWAY" if ip_gw_val.is_empty() => {
+                                ip_gw_val = val.to_string();
+                            }
+                            "IP4.DNS[1]" | "IP4.DNS" if !val.is_empty() => {
+                                if !ip_dns_val.is_empty() {
+                                    ip_dns_val.push(' ');
+                                }
+                                ip_dns_val.push_str(val);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            if !ip_addr_val.is_empty() {
+                summary_lines.push(format!("IPv4：{ip_addr_val}"));
+            }
+            if !ip_gw_val.is_empty() {
+                summary_lines.push(format!("网关：{ip_gw_val}"));
+            }
+            if !ip_dns_val.is_empty() {
+                summary_lines.push(format!("DNS：{ip_dns_val}"));
+            }
+            self.wifi_summary.set_text(&summary_lines.join("  ·  "));
+            self.ip_conn_label.set_text(&format!("当前配置对象：{conn}"));
+            self.ip_method_dd.set_selected(if ip_method_is_manual { 1 } else { 0 });
+            self.ip_addr_entry.set_text(&ip_addr_val);
+            self.ip_gw_entry.set_text(&ip_gw_val);
+            self.ip_dns_entry.set_text(&ip_dns_val);
+        } else {
+            self.wifi_summary.set_text("当前未连接到任何网络");
+            self.ip_conn_label.set_text("当前无活动连接（连接 Wi‑Fi 或有线网后可编辑）");
+        }
+
+        // 已保存的网络连接
+        clear_box(&self.saved_conns_list);
+        if let Some(raw) = run_cmd("nmcli", &["-t", "-f", "NAME,TYPE", "connection", "show"]) {
+            let mut saved_names = std::collections::HashSet::new();
+            for line in raw.lines() {
+                let Some((name, kind)) = line.rsplit_once(':') else {
+                    continue;
+                };
+                if name.is_empty() || kind == "loopback" {
+                    continue;
+                }
+                saved_names.insert(name.to_string());
+                let is_cur = active_conn.as_deref() == Some(name);
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                row.add_css_class("settings-list-row");
+                let texts = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                texts.set_hexpand(true);
+                let t = gtk::Label::new(Some(&if is_cur {
+                    format!("{name}（当前）")
+                } else {
+                    name.to_string()
+                }));
+                t.add_css_class("settings-row-title");
+                t.set_xalign(0.0);
+                let d = gtk::Label::new(Some(kind));
+                d.add_css_class("settings-row-desc");
+                d.set_xalign(0.0);
+                texts.append(&t);
+                texts.append(&d);
+                let del_btn = gtk::Button::with_label("忘记");
+                del_btn.add_css_class("store-btn-danger");
+                let name_owned = name.to_string();
+                let weak = Rc::downgrade(self);
+                del_btn.connect_clicked(move |_| {
+                    let n = name_owned.clone();
+                    let w = weak.clone();
+                    run_bg_action(
+                        move || {
+                            let _ = Command::new("nmcli")
+                                .args(["connection", "delete", "id", &n])
+                                .status();
+                        },
+                        move || {
+                            if let Some(ctx) = w.upgrade() {
+                                ctx.show_applied("已忘记连接");
+                                ctx.refresh_network_info();
+                            }
+                        },
+                    );
+                });
+                row.append(&texts);
+                row.append(&del_btn);
+                self.saved_conns_list.append(&row);
             }
         }
-        if summary_parts.is_empty() {
-            self.wifi_summary.set_text("当前未连接到任何网络");
-        } else {
-            self.wifi_summary.set_text(&summary_parts.join(" · "));
-        }
+
+        // 附近 Wi‑Fi 列表
+        let saved_wifi_set: std::collections::HashSet<String> = run_cmd(
+            "nmcli",
+            &["-t", "-f", "NAME,TYPE", "connection", "show"],
+        )
+        .map(|s| {
+            s.lines()
+                .filter_map(|l| l.rsplit_once(':'))
+                .filter(|(_, t)| *t == "802-11-wireless")
+                .map(|(n, _)| n.to_string())
+                .collect()
+        })
+        .unwrap_or_default();
 
         clear_box(&self.wifi_list);
         let Some(raw) = run_cmd(
@@ -228,6 +406,7 @@ impl SettingsCtx {
             seen.push(ssid.to_string());
             let signal = parts[2].trim();
             let security = parts[3].trim();
+            let is_saved = saved_wifi_set.contains(ssid);
 
             let row = gtk::Box::new(gtk::Orientation::Vertical, 6);
             row.add_css_class("settings-list-row");
@@ -244,6 +423,8 @@ impl SettingsCtx {
             texts.set_hexpand(true);
             let title = gtk::Label::new(Some(&if in_use {
                 format!("{ssid}（已连接）")
+            } else if is_saved {
+                format!("{ssid}（已保存）")
             } else {
                 ssid.to_string()
             }));
@@ -283,44 +464,92 @@ impl SettingsCtx {
                 let ssid_c = ssid_owned.clone();
                 action_btn.connect_clicked(move |_| {
                     if in_use {
-                        let _ = Command::new("nmcli")
-                            .args(["connection", "down", "id", &ssid_c])
-                            .status();
-                        if let Some(ctx) = weak.upgrade() {
-                            ctx.show_applied("已断开 Wi‑Fi");
-                            ctx.refresh_network_info();
-                        }
-                    } else if is_secured {
+                        let s = ssid_c.clone();
+                        let w = weak.clone();
+                        run_bg_action(
+                            move || {
+                                let _ = Command::new("nmcli")
+                                    .args(["connection", "down", "id", &s])
+                                    .status();
+                            },
+                            move || {
+                                if let Some(ctx) = w.upgrade() {
+                                    ctx.show_applied("已断开 Wi‑Fi");
+                                    ctx.refresh_network_info();
+                                }
+                            },
+                        );
+                    } else if is_secured && !is_saved {
                         pw_box_c.set_visible(!pw_box_c.is_visible());
                     } else {
-                        let _ = Command::new("nmcli")
-                            .args(["device", "wifi", "connect", &ssid_c])
-                            .status();
-                        if let Some(ctx) = weak.upgrade() {
-                            ctx.show_applied("已尝试连接 Wi‑Fi");
-                            ctx.refresh_network_info();
-                        }
+                        let s = ssid_c.clone();
+                        let w = weak.clone();
+                        run_bg_action(
+                            move || {
+                                let _ = Command::new("nmcli")
+                                    .args(["device", "wifi", "connect", &s])
+                                    .status();
+                            },
+                            move || {
+                                if let Some(ctx) = w.upgrade() {
+                                    ctx.show_applied("已发起 Wi‑Fi 连接");
+                                    ctx.refresh_network_info();
+                                }
+                            },
+                        );
                     }
                 });
             }
             {
                 let weak = Rc::downgrade(self);
                 let pw_entry_c = pw_entry.clone();
-                let ssid_c = ssid_owned;
+                let ssid_c = ssid_owned.clone();
                 pw_confirm.connect_clicked(move |_| {
                     let password = pw_entry_c.text().to_string();
-                    let _ = Command::new("nmcli")
-                        .args(["device", "wifi", "connect", &ssid_c, "password", &password])
-                        .status();
-                    if let Some(ctx) = weak.upgrade() {
-                        ctx.show_applied("已发起 Wi‑Fi 连接");
-                        ctx.refresh_network_info();
-                    }
+                    let s = ssid_c.clone();
+                    let w = weak.clone();
+                    run_bg_action(
+                        move || {
+                            let _ = Command::new("nmcli")
+                                .args(["device", "wifi", "connect", &s, "password", &password])
+                                .status();
+                        },
+                        move || {
+                            if let Some(ctx) = w.upgrade() {
+                                ctx.show_applied("已发起 Wi‑Fi 连接");
+                                ctx.refresh_network_info();
+                            }
+                        },
+                    );
                 });
             }
 
             top.append(&icon);
             top.append(&texts);
+            if is_saved && !in_use {
+                let forget_btn = gtk::Button::with_label("忘记");
+                forget_btn.add_css_class("store-btn-danger");
+                let s = ssid_owned;
+                let w = Rc::downgrade(self);
+                forget_btn.connect_clicked(move |_| {
+                    let s2 = s.clone();
+                    let w2 = w.clone();
+                    run_bg_action(
+                        move || {
+                            let _ = Command::new("nmcli")
+                                .args(["connection", "delete", "id", &s2])
+                                .status();
+                        },
+                        move || {
+                            if let Some(ctx) = w2.upgrade() {
+                                ctx.show_applied("已忘记 Wi‑Fi");
+                                ctx.refresh_network_info();
+                            }
+                        },
+                    );
+                });
+                top.append(&forget_btn);
+            }
             top.append(&action_btn);
             row.append(&top);
             row.append(&pw_box);
@@ -337,6 +566,7 @@ impl SettingsCtx {
     fn refresh_devices_info(self: &Rc<Self>) {
         // 蓝牙已配对设备
         clear_box(&self.bt_list);
+        let mut paired_macs = std::collections::HashSet::new();
         if let Some(raw) = run_cmd("bluetoothctl", &["devices", "Paired"]) {
             let mut count = 0usize;
             for line in raw.lines() {
@@ -345,12 +575,21 @@ impl SettingsCtx {
                     continue;
                 }
                 let Some(mac) = parts.next() else { continue };
+                paired_macs.insert(mac.to_string());
                 let name = parts.next().unwrap_or(mac);
                 let info = run_cmd("bluetoothctl", &["info", mac]).unwrap_or_default();
                 let connected = info.contains("Connected: yes");
+                let trusted = info.contains("Trusted: yes");
+                let battery_str = info
+                    .lines()
+                    .find(|l| l.contains("Battery Percentage:"))
+                    .and_then(|l| l.split('(').nth(1))
+                    .and_then(|s| s.strip_suffix(')'))
+                    .map(|p| format!(" · 电量 {p}%"))
+                    .unwrap_or_default();
                 count += 1;
 
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 row.add_css_class("settings-list-row");
                 let icon = gtk::Image::from_icon_name("bluetooth-active-symbolic");
                 icon.set_pixel_size(16);
@@ -359,25 +598,84 @@ impl SettingsCtx {
                 let t = gtk::Label::new(Some(name));
                 t.add_css_class("settings-row-title");
                 t.set_xalign(0.0);
-                let d = gtk::Label::new(Some(if connected { "已连接" } else { "已配对 · 未连接" }));
+                let d = gtk::Label::new(Some(&format!(
+                    "{mac} · {}{battery_str}",
+                    if connected { "已连接" } else { "已配对 · 未连接" }
+                )));
                 d.add_css_class("settings-row-desc");
                 d.set_xalign(0.0);
                 texts.append(&t);
                 texts.append(&d);
+
+                let trust_btn = gtk::Button::with_label(if trusted { "已信任" } else { "信任" });
+                trust_btn.add_css_class("w11-btn-std");
+                {
+                    let m = mac.to_string();
+                    let w = Rc::downgrade(self);
+                    trust_btn.connect_clicked(move |_| {
+                        let m2 = m.clone();
+                        let w2 = w.clone();
+                        run_bg_action(
+                            move || {
+                                let verb = if trusted { "untrust" } else { "trust" };
+                                let _ = Command::new("bluetoothctl").args([verb, &m2]).status();
+                            },
+                            move || {
+                                if let Some(ctx) = w2.upgrade() {
+                                    ctx.show_applied(if trusted { "已取消信任" } else { "已设为信任" });
+                                    ctx.refresh_devices_info();
+                                }
+                            },
+                        );
+                    });
+                }
+
+                let unpair_btn = gtk::Button::with_label("取消配对");
+                unpair_btn.add_css_class("store-btn-danger");
+                {
+                    let m = mac.to_string();
+                    let w = Rc::downgrade(self);
+                    unpair_btn.connect_clicked(move |_| {
+                        let m2 = m.clone();
+                        let w2 = w.clone();
+                        run_bg_action(
+                            move || {
+                                let _ = Command::new("bluetoothctl").args(["remove", &m2]).status();
+                            },
+                            move || {
+                                if let Some(ctx) = w2.upgrade() {
+                                    ctx.show_applied("已取消配对");
+                                    ctx.refresh_devices_info();
+                                }
+                            },
+                        );
+                    });
+                }
+
                 let btn = gtk::Button::with_label(if connected { "断开" } else { "连接" });
                 btn.add_css_class(if connected { "w11-btn-std" } else { "w11-btn-accent" });
                 let mac_owned = mac.to_string();
                 let weak = Rc::downgrade(self);
                 btn.connect_clicked(move |_| {
-                    let verb = if connected { "disconnect" } else { "connect" };
-                    let _ = Command::new("bluetoothctl").args([verb, &mac_owned]).status();
-                    if let Some(ctx) = weak.upgrade() {
-                        ctx.show_applied(if connected { "蓝牙已断开" } else { "已发起蓝牙连接" });
-                        ctx.refresh_devices_info();
-                    }
+                    let m2 = mac_owned.clone();
+                    let w2 = weak.clone();
+                    run_bg_action(
+                        move || {
+                            let verb = if connected { "disconnect" } else { "connect" };
+                            let _ = Command::new("bluetoothctl").args([verb, &m2]).status();
+                        },
+                        move || {
+                            if let Some(ctx) = w2.upgrade() {
+                                ctx.show_applied(if connected { "蓝牙已断开" } else { "已发起蓝牙连接" });
+                                ctx.refresh_devices_info();
+                            }
+                        },
+                    );
                 });
                 row.append(&icon);
                 row.append(&texts);
+                row.append(&trust_btn);
+                row.append(&unpair_btn);
                 row.append(&btn);
                 self.bt_list.append(&row);
             }
@@ -392,6 +690,66 @@ impl SettingsCtx {
             lbl.add_css_class("settings-row-desc");
             lbl.set_xalign(0.0);
             self.bt_list.append(&lbl);
+        }
+
+        // 发现的附近未配对设备
+        clear_box(&self.bt_discovered_list);
+        if let Some(raw) = run_cmd("bluetoothctl", &["devices"]) {
+            let mut found = 0usize;
+            for line in raw.lines() {
+                let mut parts = line.splitn(3, ' ');
+                if parts.next() != Some("Device") {
+                    continue;
+                }
+                let Some(mac) = parts.next() else { continue };
+                if paired_macs.contains(mac) {
+                    continue;
+                }
+                let name = parts.next().unwrap_or(mac);
+                found += 1;
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                row.add_css_class("settings-list-row");
+                let texts = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                texts.set_hexpand(true);
+                let t = gtk::Label::new(Some(name));
+                t.add_css_class("settings-row-title");
+                t.set_xalign(0.0);
+                let d = gtk::Label::new(Some(mac));
+                d.add_css_class("settings-row-desc");
+                d.set_xalign(0.0);
+                texts.append(&t);
+                texts.append(&d);
+                let pair_btn = gtk::Button::with_label("配对并连接");
+                pair_btn.add_css_class("w11-btn-accent");
+                let m = mac.to_string();
+                let w = Rc::downgrade(self);
+                pair_btn.connect_clicked(move |_| {
+                    let m2 = m.clone();
+                    let w2 = w.clone();
+                    run_bg_action(
+                        move || {
+                            let _ = Command::new("bluetoothctl").args(["pair", &m2]).status();
+                            let _ = Command::new("bluetoothctl").args(["trust", &m2]).status();
+                            let _ = Command::new("bluetoothctl").args(["connect", &m2]).status();
+                        },
+                        move || {
+                            if let Some(ctx) = w2.upgrade() {
+                                ctx.show_applied("已完成配对尝试");
+                                ctx.refresh_devices_info();
+                            }
+                        },
+                    );
+                });
+                row.append(&texts);
+                row.append(&pair_btn);
+                self.bt_discovered_list.append(&row);
+            }
+            if found == 0 {
+                let lbl = gtk::Label::new(Some("点击右上角「扫描设备 (6秒)」搜索附近蓝牙设备"));
+                lbl.add_css_class("settings-row-desc");
+                lbl.set_xalign(0.0);
+                self.bt_discovered_list.append(&lbl);
+            }
         }
 
         // Type Cover 检测
@@ -458,10 +816,13 @@ impl SettingsCtx {
         let entries: &[(&str, &str, &str)] = &[
             ("system", "双态形态策略", "自动感知 / 锁定桌面 / 锁定平板"),
             ("system", "切回桌面恢复横屏", "接回键盘时自动恢复横屏"),
+            ("system", "自动亮度", "环境光传感器自动调节屏幕亮度与范围"),
             ("power", "电源档位", "性能 / 均衡 / 省电 · 通电自动性能"),
             ("power", "空闲锁屏与电源超时", "锁屏 / 息屏 / Modern Standby / 休眠"),
-            ("network", "Wi‑Fi 与网络", "开关 Wi‑Fi、连接热点、有线网状态"),
-            ("devices", "蓝牙设备", "开关蓝牙、连接已配对设备"),
+            ("network", "Wi‑Fi 与网络", "开关 Wi‑Fi、扫描、连接热点、有线网状态"),
+            ("network", "IPv4 与 DNS 设置", "配置 DHCP、静态 IP 地址、默认网关、DNS 服务器"),
+            ("devices", "蓝牙设备", "开关蓝牙、连接、信任、取消配对设备"),
+            ("devices", "扫描蓝牙设备", "发现并配对附近的蓝牙设备"),
             ("devices", "Type Cover 与鼠标", "键盘连接状态"),
             ("devices", "Surface 触摸笔与触屏", "iptsd 与防误触状态"),
             ("devices", "打印机", "查看系统打印机列表"),
@@ -500,7 +861,7 @@ impl SettingsCtx {
     }
 }
 
-fn build_ui(app: &gtk::Application) {
+fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
     let config = Config::load_from(&config_path()).unwrap_or_else(|error| {
         warn!(%error, "读取配置失败，使用默认配置");
         Config::default()
@@ -533,16 +894,23 @@ fn build_ui(app: &gtk::Application) {
     window.add_css_class(resolve_theme_class(config.theme.scheme));
     window.add_css_class(config.theme.material.css_class());
 
-    let shell = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    shell.add_css_class("settings-shell");
-    shell.set_hexpand(true);
-    shell.set_vexpand(true);
-    window.set_child(Some(&shell));
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    paned.add_css_class("settings-paned");
+    paned.set_hexpand(true);
+    paned.set_vexpand(true);
+    paned.set_wide_handle(false);
+    window.set_child(Some(&paned));
 
-    // ── 左侧导航栏（Win11 NavigationView） ─────────────────────────────
+    // ── 左侧导航栏（Win11 NavigationView · 可拖拽调宽 & 收缩图标模式） ─
     let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 10);
     sidebar.add_css_class("settings-sidebar");
-    sidebar.set_size_request(244, -1);
+    sidebar.set_size_request(56, -1);
+
+    let sidebar_toggle_btn = gtk::Button::from_icon_name("open-menu-symbolic");
+    sidebar_toggle_btn.add_css_class("f2-btn-subtle");
+    sidebar_toggle_btn.set_halign(gtk::Align::Start);
+    sidebar_toggle_btn.set_tooltip_text(Some("展开 / 收起导航栏"));
+    sidebar.append(&sidebar_toggle_btn);
 
     let profile = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     profile.add_css_class("settings-profile");
@@ -636,7 +1004,23 @@ fn build_ui(app: &gtk::Application) {
     wifi_summary.add_css_class("settings-row-desc");
     wifi_summary.set_xalign(0.0);
     let wifi_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let wifi_scan_btn = gtk::Button::with_label("扫描 Wi‑Fi");
+    wifi_scan_btn.add_css_class("w11-btn-accent");
+    let saved_conns_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let ip_conn_label = gtk::Label::new(Some("读取中…"));
+    ip_conn_label.add_css_class("settings-row-desc");
+    ip_conn_label.set_xalign(0.0);
+    let ip_method_dd = gtk::DropDown::from_strings(&["自动 (DHCP)", "手动 (静态 IP)"]);
+    let ip_addr_entry = gtk::Entry::new();
+    ip_addr_entry.set_placeholder_text(Some("例如 192.168.1.100/24"));
+    let ip_gw_entry = gtk::Entry::new();
+    ip_gw_entry.set_placeholder_text(Some("例如 192.168.1.1"));
+    let ip_dns_entry = gtk::Entry::new();
+    ip_dns_entry.set_placeholder_text(Some("例如 223.5.5.5 119.29.29.29"));
     let bt_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let bt_discovered_list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let bt_scan_btn = gtk::Button::with_label("扫描设备 (6秒)");
+    bt_scan_btn.add_css_class("w11-btn-accent");
     let devices_typecover_sub = gtk::Label::new(Some("检测中…"));
     devices_typecover_sub.add_css_class("settings-row-desc");
     devices_typecover_sub.set_xalign(0.0);
@@ -667,12 +1051,53 @@ fn build_ui(app: &gtk::Application) {
         power_buttons: RefCell::new(Vec::new()),
         wifi_list: wifi_list.clone(),
         wifi_summary: wifi_summary.clone(),
+        wifi_scan_btn: wifi_scan_btn.clone(),
+        saved_conns_list: saved_conns_list.clone(),
+        active_conn_name: RefCell::new(None),
+        ip_conn_label: ip_conn_label.clone(),
+        ip_method_dd: ip_method_dd.clone(),
+        ip_addr_entry: ip_addr_entry.clone(),
+        ip_gw_entry: ip_gw_entry.clone(),
+        ip_dns_entry: ip_dns_entry.clone(),
         bt_list: bt_list.clone(),
+        bt_discovered_list: bt_discovered_list.clone(),
+        bt_scan_btn: bt_scan_btn.clone(),
         devices_typecover_sub: devices_typecover_sub.clone(),
         devices_pen_sub: devices_pen_sub.clone(),
         printers_box: printers_box.clone(),
         power_status_label: power_status_label.clone(),
+        paned: paned.clone(),
+        last_expanded_width: Cell::new(244),
+        sidebar_collapsed: Cell::new(false),
+        sidebar: sidebar.clone(),
+        profile_text: profile_text.clone(),
+        search_entry: search.clone(),
+        nav_labels: RefCell::new(Vec::new()),
     });
+
+    {
+        let weak = Rc::downgrade(&ctx);
+        sidebar_toggle_btn.connect_clicked(move |_| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.toggle_sidebar();
+            }
+        });
+    }
+
+    {
+        let weak = Rc::downgrade(&ctx);
+        paned.connect_position_notify(move |p| {
+            let pos = p.position();
+            if let Some(ctx) = weak.upgrade() {
+                if pos < 120 {
+                    ctx.apply_sidebar_collapsed(true);
+                } else {
+                    ctx.last_expanded_width.set(pos.clamp(180, 360));
+                    ctx.apply_sidebar_collapsed(false);
+                }
+            }
+        });
+    }
 
     {
         let weak = Rc::downgrade(&ctx);
@@ -687,6 +1112,7 @@ fn build_ui(app: &gtk::Application) {
     for (id, label, icon_name) in NAV_ITEMS {
         let btn = gtk::Button::new();
         btn.add_css_class("settings-nav-btn");
+        btn.set_tooltip_text(Some(label));
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         let indicator = gtk::Box::new(gtk::Orientation::Vertical, 0);
         indicator.add_css_class("settings-nav-indicator");
@@ -711,6 +1137,7 @@ fn build_ui(app: &gtk::Application) {
         });
         nav_list.append(&btn);
         ctx.nav_buttons.borrow_mut().push(((*id).to_string(), btn));
+        ctx.nav_labels.borrow_mut().push(lbl);
     }
 
     // 搜索框监听
@@ -1062,9 +1489,6 @@ fn build_ui(app: &gtk::Application) {
     {
         let weak = Rc::downgrade(&ctx);
         refresh_net_btn.connect_clicked(move |_| {
-            let _ = Command::new("nmcli")
-                .args(["device", "wifi", "rescan"])
-                .status();
             if let Some(ctx) = weak.upgrade() {
                 ctx.refresh_network_info();
             }
@@ -1076,15 +1500,155 @@ fn build_ui(app: &gtk::Application) {
     net_status_card.append(&wifi_summary);
     network.append(&net_status_card);
 
+    let (ip_exp, ip_body, _) = settings_expander("IPv4 与 DNS 设置", "配置 DHCP / 静态 IP、默认网关与 DNS 服务器");
+    ip_body.append(&inline_row("目标连接", "", &ip_conn_label));
+    ip_body.append(&inline_row("IP 分配方式", "选择自动 DHCP 或手动静态 IP", &ip_method_dd));
+    ip_body.append(&inline_row("IP 地址 / 前缀", "手动模式必填，如 192.168.1.100/24", &ip_addr_entry));
+    ip_body.append(&inline_row("默认网关", "如 192.168.1.1", &ip_gw_entry));
+    ip_body.append(&inline_row("DNS 服务器", "多个用空格分隔，如 223.5.5.5 119.29.29.29", &ip_dns_entry));
+    let ip_btn_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    ip_btn_row.set_halign(gtk::Align::End);
+    let ip_dhcp_btn = gtk::Button::with_label("恢复自动 DHCP");
+    ip_dhcp_btn.add_css_class("w11-btn-std");
+    let ip_save_btn = gtk::Button::with_label("保存并应用");
+    ip_save_btn.add_css_class("w11-btn-accent");
+    ip_btn_row.append(&ip_dhcp_btn);
+    ip_btn_row.append(&ip_save_btn);
+    let ip_btn_wrap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    ip_btn_wrap.add_css_class("settings-exp-row");
+    ip_btn_wrap.set_halign(gtk::Align::End);
+    ip_btn_wrap.append(&ip_btn_row);
+    ip_body.append(&ip_btn_wrap);
+    {
+        let weak = Rc::downgrade(&ctx);
+        ip_dhcp_btn.connect_clicked(move |_| {
+            let Some(ctx) = weak.upgrade() else { return };
+            let Some(conn) = ctx.active_conn_name.borrow().clone() else {
+                ctx.show_applied("无活动连接");
+                return;
+            };
+            let w = Rc::downgrade(&ctx);
+            run_bg_action(
+                move || {
+                    let _ = Command::new("nmcli")
+                        .args([
+                            "connection", "modify", &conn,
+                            "ipv4.method", "auto",
+                            "ipv4.addresses", "",
+                            "ipv4.gateway", "",
+                            "ipv4.dns", "",
+                        ])
+                        .status();
+                    let _ = Command::new("nmcli")
+                        .args(["connection", "up", &conn])
+                        .status();
+                },
+                move || {
+                    if let Some(c) = w.upgrade() {
+                        c.show_applied("已恢复 DHCP");
+                        c.refresh_network_info();
+                    }
+                },
+            );
+        });
+    }
+    {
+        let weak = Rc::downgrade(&ctx);
+        ip_save_btn.connect_clicked(move |_| {
+            let Some(ctx) = weak.upgrade() else { return };
+            let Some(conn) = ctx.active_conn_name.borrow().clone() else {
+                ctx.show_applied("无活动连接");
+                return;
+            };
+            let is_manual = ctx.ip_method_dd.selected() == 1;
+            let addr = ctx.ip_addr_entry.text().trim().to_string();
+            let gw = ctx.ip_gw_entry.text().trim().to_string();
+            let dns = ctx.ip_dns_entry.text().trim().to_string();
+            if is_manual && addr.is_empty() {
+                ctx.show_applied("请填写 IP 地址/前缀");
+                return;
+            }
+            let w = Rc::downgrade(&ctx);
+            run_bg_action(
+                move || {
+                    if is_manual {
+                        let mut args = vec![
+                            "connection".to_string(), "modify".into(), conn.clone(),
+                            "ipv4.method".into(), "manual".into(),
+                            "ipv4.addresses".into(), addr,
+                            "ipv4.gateway".into(), gw,
+                            "ipv4.dns".into(), dns,
+                        ];
+                        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                        let _ = Command::new("nmcli").args(&arg_refs).status();
+                        args.clear();
+                    } else {
+                        let _ = Command::new("nmcli")
+                            .args([
+                                "connection", "modify", &conn,
+                                "ipv4.method", "auto",
+                                "ipv4.dns", &dns,
+                                "ipv4.ignore-auto-dns", if dns.is_empty() { "no" } else { "yes" },
+                            ])
+                            .status();
+                    }
+                    let _ = Command::new("nmcli")
+                        .args(["connection", "up", &conn])
+                        .status();
+                },
+                move || {
+                    if let Some(c) = w.upgrade() {
+                        c.show_applied("IP/DNS 已应用");
+                        c.refresh_network_info();
+                    }
+                },
+            );
+        });
+    }
+    network.append(&ip_exp);
+
     let wifi_list_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
     wifi_list_card.add_css_class("settings-card");
     wifi_list_card.add_css_class("settings-card-pad");
+    let wifi_list_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let wifi_list_title = gtk::Label::new(Some("附近 Wi‑Fi 网络"));
     wifi_list_title.add_css_class("settings-row-title");
     wifi_list_title.set_xalign(0.0);
-    wifi_list_card.append(&wifi_list_title);
+    wifi_list_title.set_hexpand(true);
+    {
+        let weak = Rc::downgrade(&ctx);
+        wifi_scan_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+            btn.set_label("扫描中…");
+            let w = weak.clone();
+            run_bg_action(
+                move || {
+                    let _ = Command::new("nmcli")
+                        .args(["device", "wifi", "rescan"])
+                        .status();
+                },
+                move || {
+                    if let Some(c) = w.upgrade() {
+                        c.wifi_scan_btn.set_sensitive(true);
+                        c.wifi_scan_btn.set_label("扫描 Wi‑Fi");
+                        c.refresh_network_info();
+                    }
+                },
+            );
+        });
+    }
+    wifi_list_head.append(&wifi_list_title);
+    wifi_list_head.append(&wifi_scan_btn);
+    wifi_list_card.append(&wifi_list_head);
     wifi_list_card.append(&wifi_list);
     network.append(&wifi_list_card);
+
+    let (saved_exp, saved_body, _) = settings_expander("已保存的网络连接", "管理并忘记历史连接配置");
+    let saved_pad = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    saved_pad.add_css_class("settings-card-pad");
+    saved_pad.append(&saved_conns_list);
+    saved_body.append(&saved_pad);
+    network.append(&saved_exp);
     stack.add_named(&network, Some("network"));
 
     // ── 页面 5：蓝牙和设备 ─────────────────────────────────────────────
@@ -1132,6 +1696,42 @@ fn build_ui(app: &gtk::Application) {
     bt_card.append(&bt_head);
     bt_card.append(&bt_list);
     devices.append(&bt_card);
+
+    let bt_disc_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    bt_disc_card.add_css_class("settings-card");
+    bt_disc_card.add_css_class("settings-card-pad");
+    let bt_disc_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let bt_disc_title = gtk::Label::new(Some("发现附近的蓝牙设备"));
+    bt_disc_title.add_css_class("settings-row-title");
+    bt_disc_title.set_xalign(0.0);
+    bt_disc_title.set_hexpand(true);
+    {
+        let weak = Rc::downgrade(&ctx);
+        bt_scan_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+            btn.set_label("扫描中…");
+            let w = weak.clone();
+            run_bg_action(
+                move || {
+                    let _ = Command::new("bluetoothctl")
+                        .args(["--timeout", "6", "scan", "on"])
+                        .status();
+                },
+                move || {
+                    if let Some(c) = w.upgrade() {
+                        c.bt_scan_btn.set_sensitive(true);
+                        c.bt_scan_btn.set_label("扫描设备 (6秒)");
+                        c.refresh_devices_info();
+                    }
+                },
+            );
+        });
+    }
+    bt_disc_head.append(&bt_disc_title);
+    bt_disc_head.append(&bt_scan_btn);
+    bt_disc_card.append(&bt_disc_head);
+    bt_disc_card.append(&bt_discovered_list);
+    devices.append(&bt_disc_card);
 
     let tc_card = gtk::Box::new(gtk::Orientation::Vertical, 4);
     tc_card.add_css_class("settings-card");
@@ -1329,13 +1929,19 @@ fn build_ui(app: &gtk::Application) {
     ] {
         let btn = gtk::Button::new();
         btn.add_css_class("settings-dock-pick");
+        btn.set_valign(gtk::Align::Center);
         if config.dock.position == pos {
             btn.add_css_class("is-active");
         }
         let inner = gtk::Box::new(gtk::Orientation::Vertical, 6);
         inner.set_halign(gtk::Align::Center);
+        inner.set_valign(gtk::Align::Center);
+        inner.set_vexpand(false);
         let screen = gtk::Box::new(gtk::Orientation::Vertical, 0);
         screen.add_css_class("settings-dock-screen");
+        screen.set_size_request(76, 48);
+        screen.set_vexpand(false);
+        screen.set_valign(gtk::Align::Center);
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         bar.add_css_class("settings-dock-bar");
         bar.add_css_class(css_pos);
@@ -1654,7 +2260,16 @@ fn build_ui(app: &gtk::Application) {
     search_page.append(&search_list);
     stack.add_named(&search_page, Some("search"));
 
-    ctx.switch_page("home");
+    let start_page = initial_page
+        .as_deref()
+        .filter(|id| NAV_ITEMS.iter().any(|(known, _, _)| known == id))
+        .unwrap_or("home");
+    ctx.switch_page(start_page);
+    // 持有 SettingsCtx 强引用直到窗口销毁，避免所有 Weak 回调失效。
+    let ctx_holder = RefCell::new(Some(Rc::clone(&ctx)));
+    window.connect_destroy(move |_| {
+        ctx_holder.borrow_mut().take();
+    });
     window.present();
 }
 
@@ -1853,6 +2468,22 @@ fn clear_box(container: &gtk::Box) {
     while let Some(child) = container.first_child() {
         container.remove(&child);
     }
+}
+
+fn run_bg_action<F, D>(work: F, on_done: D)
+where
+    F: FnOnce() + Send + 'static,
+    D: FnOnce() + 'static,
+{
+    let (tx, rx) = async_channel::bounded::<()>(1);
+    std::thread::spawn(move || {
+        work();
+        let _ = tx.send_blocking(());
+    });
+    glib::spawn_future_local(async move {
+        let _ = rx.recv().await;
+        on_done();
+    });
 }
 
 fn run_cmd(program: &str, args: &[&str]) -> Option<String> {

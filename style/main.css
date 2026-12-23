@@ -794,6 +794,51 @@ window.desktop-window {
   color: #000000;
 }
 
+.cc-subpage-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .cc-subpage-title {
+  color: @papapad_f2_text_dark;
+}
+
+.cc-subpage-row {
+  padding: 7px 10px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.03);
+}
+
+.theme-dark .cc-subpage-row {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.cc-subpage-item-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .cc-subpage-item-title {
+  color: @papapad_f2_text_dark;
+}
+
+.cc-subpage-desc {
+  font-size: 11px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .cc-subpage-desc {
+  color: @papapad_f2_sub_dark;
+}
+
+.cc-subpage-more {
+  font-size: 12px;
+  color: @papapad_accent;
+  padding: 4px 6px;
+}
+
 .cc-slider trough {
   min-height: 4px;
   border-radius: 999px;
@@ -1344,6 +1389,33 @@ window.settings-window.theme-dark {
 
 .settings-sidebar {
   padding: 14px 10px;
+}
+
+.settings-sidebar.is-collapsed {
+  padding: 14px 6px;
+}
+
+.settings-sidebar.is-collapsed .settings-nav-btn {
+  padding: 7px 6px;
+}
+
+.settings-sidebar.is-collapsed .settings-profile {
+  padding: 4px 2px;
+}
+
+.settings-paned > separator {
+  min-width: 1px;
+  background-color: @papapad_f2_border_light;
+  transition: background-color 140ms ease;
+}
+
+.theme-dark .settings-paned > separator {
+  background-color: @papapad_f2_border_dark;
+}
+
+.settings-paned > separator:hover {
+  min-width: 3px;
+  background-color: @papapad_accent;
 }
 
 .settings-profile {

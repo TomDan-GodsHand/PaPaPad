@@ -37,7 +37,14 @@ fn main() {
         return;
     }
     if std::env::args().skip(1).any(|arg| arg == "--settings") {
-        ui::settings::run();
+        let mut args = std::env::args().skip(1);
+        let mut initial_page: Option<String> = None;
+        while let Some(arg) = args.next() {
+            if arg == "--page" {
+                initial_page = args.next();
+            }
+        }
+        ui::settings::run(initial_page);
         return;
     }
     if std::env::args().skip(1).any(|arg| arg == "--calendar") {

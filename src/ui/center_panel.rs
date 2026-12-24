@@ -1283,6 +1283,7 @@ impl CenterPanelUi {
             close_btn.add_css_class("f2-btn-subtle");
             close_btn.add_css_class("notif-card-close");
             close_btn.set_tooltip_text(Some("清除此通知"));
+            close_btn.set_valign(gtk::Align::Start);
             {
                 let id = notification.id;
                 let commands = self.commands.clone();
@@ -1293,7 +1294,6 @@ impl CenterPanelUi {
                 });
             }
             top_row.append(&summary);
-            top_row.append(&close_btn);
             texts.append(&top_row);
 
             let body_text = notification.body.trim();
@@ -1317,22 +1317,69 @@ impl CenterPanelUi {
             meta_row.append(&meta);
             texts.append(&meta_row);
 
-            card.append(&badge);
-            card.append(&texts);
+            // 滑动/点击区域只包含徽标与文本，关闭按钮放在卡片右侧作为兄弟节点，
+            // 避免卡片手势吞掉 ✕ 的点击。
+            let swipe_area = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            swipe_area.set_hexpand(true);
+            swipe_area.append(&badge);
+            swipe_area.append(&texts);
+
+            card.append(&swipe_area);
+            card.append(&close_btn);
             track.put(&card, 0.0, 0.0);
 
             // 单条通知左右滑动清除 + 点击跳转/打开应用
             let drag = gtk::GestureDrag::new();
             let swiping_x = Rc::new(Cell::new(false));
+            let moved = Rc::new(Cell::new(false));
+            // 点击手势与拖拽手势共存：拖拽超过阈值后必须抑制同一次按压产生的
+            // clicked，否则滑动松手会误触发“激活通知/关闭面板”。
+            {
+                let moved_press = Rc::clone(&moved);
+                let click = gtk::GestureClick::new();
+                click.set_button(gtk::gdk::BUTTON_PRIMARY);
+                click.connect_pressed(move |_, _, _, _| {
+                    moved_press.set(false);
+                });
+                let moved_release = Rc::clone(&moved);
+                let weak = Rc::downgrade(self);
+                let entry = notification.clone();
+                click.connect_released(move |_, _, _, _| {
+                    if moved_release.get() {
+                        return;
+                    }
+                    if let Some(ui) = weak.upgrade() {
+                        ui.activate_notification(&entry);
+                    }
+                });
+                swipe_area.add_controller(click);
+            }
             {
                 let swiping_x = Rc::clone(&swiping_x);
+                let moved = Rc::clone(&moved);
+                let track = track.clone();
+                let card = card.clone();
+                drag.connect_drag_begin(move |_, _, _| {
+                    moved.set(false);
+                    swiping_x.set(false);
+                    track.move_(&card, 0.0, 0.0);
+                    card.set_opacity(1.0);
+                });
+            }
+            {
+                let swiping_x = Rc::clone(&swiping_x);
+                let moved = Rc::clone(&moved);
                 let track = track.clone();
                 let card = card.clone();
                 drag.connect_drag_update(move |_, dx, dy| {
-                    if !swiping_x.get() && dx.abs() > 8.0 && dx.abs() >= dy.abs() {
+                    if dx.abs() > 6.0 || dy.abs() > 6.0 {
+                        moved.set(true);
+                    }
+                    if !swiping_x.get() && dx.abs() > 8.0 && dx.abs() > dy.abs() {
                         swiping_x.set(true);
                     }
                     if swiping_x.get() {
+                        let dx = dx.clamp(-f64::from(card_width), f64::from(card_width));
                         track.move_(&card, dx, 0.0);
                         let opacity = (1.0 - (dx.abs() / 160.0) * 0.6).clamp(0.3, 1.0);
                         card.set_opacity(opacity);
@@ -1341,11 +1388,21 @@ impl CenterPanelUi {
             }
             {
                 let swiping_x = Rc::clone(&swiping_x);
+                let track = track.clone();
+                let card = card.clone();
+                drag.connect_cancel(move |_, _| {
+                    swiping_x.set(false);
+                    track.move_(&card, 0.0, 0.0);
+                    card.set_opacity(1.0);
+                });
+            }
+            {
+                let swiping_x = Rc::clone(&swiping_x);
                 let weak = Rc::downgrade(self);
                 let track = track.clone();
                 let card = card.clone();
                 let entry = notification.clone();
-                drag.connect_drag_end(move |_, dx, dy| {
+                drag.connect_drag_end(move |_, dx, _| {
                     let was_swiping = swiping_x.replace(false);
                     if was_swiping && dx.abs() >= SWIPE_DISMISS_THRESHOLD {
                         if let Some(ui) = weak.upgrade() {
@@ -1356,19 +1413,17 @@ impl CenterPanelUi {
                                 warn!(%error, id = entry.id, "滑动清除通知发送失败");
                             }
                         }
-                    } else if dx.abs() < 8.0 && dy.abs() < 8.0 {
-                        track.move_(&card, 0.0, 0.0);
-                        card.set_opacity(1.0);
-                        if let Some(ui) = weak.upgrade() {
-                            ui.activate_notification(&entry);
-                        }
                     } else {
+                        // 未达阈值或手势被滚动手势取消：回弹，不做任何激活。
                         track.move_(&card, 0.0, 0.0);
                         card.set_opacity(1.0);
                     }
                 });
             }
-            card.add_controller(drag);
+            // 关键：拖拽控制器挂在固定的 track 上而不是会随手指移动的卡片上。
+            // GtkGestureDrag 的偏移量在控制器所属控件的本地坐标系中计算，
+            // 若挂在移动中的卡片上，偏移量会被自身位移抵消并来回振荡（“抽搐”）。
+            track.add_controller(drag);
 
             self.notif_list.append(&track);
         }

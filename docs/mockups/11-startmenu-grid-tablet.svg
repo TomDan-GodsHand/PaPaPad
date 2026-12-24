@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1040" viewBox="0 0 1560 1040" font-family="Noto Sans CJK SC, Noto Sans SC, sans-serif">
+<defs>
+  <linearGradient id="wp" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#E4EFFB"/>
+    <stop offset="0.55" stop-color="#F3F3F3"/>
+    <stop offset="1" stop-color="#E9F2FA"/>
+  </linearGradient>
+  <radialGradient id="bloomA" cx="0.68" cy="0.16" r="0.85">
+    <stop offset="0" stop-color="#0078D4" stop-opacity="0.20"/>
+    <stop offset="1" stop-color="#0078D4" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="bloomB" cx="0.12" cy="0.9" r="0.8">
+    <stop offset="0" stop-color="#3AA6F0" stop-opacity="0.16"/>
+    <stop offset="1" stop-color="#3AA6F0" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="acrylicTop" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="rgba(255,255,255,0.45)"/>
+    <stop offset="1" stop-color="rgba(255,255,255,0)"/>
+  </linearGradient>
+  <filter id="shSm" x="-60%" y="-60%" width="220%" height="220%">
+    <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.10"/>
+  </filter>
+</defs>
+<rect width="1560" height="1040" fill="url(#wp)"/><circle cx="1060.8000000000002" cy="145.60000000000002" r="620" fill="url(#bloomA)"/><circle cx="187.2" cy="956.8000000000001" r="560" fill="url(#bloomB)"/>
+<rect x="0" y="34" width="1560" height="1006" fill="rgba(249,249,249,0.85)"/><rect x="0" y="34" width="1560" height="140" fill="url(#acrylicTop)"/>
+<rect x="540.0" y="64" width="480" height="46" rx="4" fill="#FFFFFF" stroke="rgba(0,0,0,0.12)" stroke-width="1" filter="url(#shSm)"/>
+<g transform="translate(554.0,79.0)"><circle cx="5" cy="5" r="4.4" fill="none" stroke="#5D5D5D" stroke-width="2"/><path d="M8.4 8.4 L13 13" fill="none" stroke="#5D5D5D" stroke-width="2" stroke-linecap="round"/></g>
+<text x="576.0" y="87.0" font-size="15" fill="#8A8A8A" dominant-baseline="central">搜索应用…</text>
+<g transform="translate(992.0,80.0)"><circle cx="7" cy="7" r="5.6" fill="none" stroke="#5D5D5D" stroke-width="1.8"/><path d="M7 4.4 V7 L9 8.6" fill="none" stroke="#5D5D5D" stroke-width="1.8" stroke-linecap="round"/></g>
+<rect x="465.0" y="138" width="110" height="110" rx="10" fill="#FF6B1A"/><text x="520.0" y="193.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">火</text><text x="520.0" y="266" font-size="12" fill="#1C1C1C" text-anchor="middle">火狐浏览器</text>
+<rect x="595.0" y="138" width="110" height="110" rx="10" fill="#2EA3F2"/><text x="650.0" y="193.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">文</text><text x="650.0" y="266" font-size="12" fill="#1C1C1C" text-anchor="middle">文件</text>
+<rect x="725.0" y="138" width="110" height="110" rx="10" fill="#20232E"/><text x="780.0" y="193.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">&gt;_</text><text x="780.0" y="266" font-size="12" fill="#1C1C1C" text-anchor="middle">终端</text>
+<rect x="855.0" y="138" width="110" height="110" rx="10" fill="#3AA757"/><text x="910.0" y="193.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">签</text><text x="910.0" y="266" font-size="12" fill="#1C1C1C" text-anchor="middle">便签</text>
+<rect x="985.0" y="138" width="110" height="110" rx="10" fill="#7C4DFF"/><text x="1040.0" y="193.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">乐</text><text x="1040.0" y="266" font-size="12" fill="#1C1C1C" text-anchor="middle">音乐</text>
+<rect x="465.0" y="282" width="110" height="110" rx="10" fill="#E91E8C"/><text x="520.0" y="337.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">照</text><text x="520.0" y="410" font-size="12" fill="#1C1C1C" text-anchor="middle">照片</text>
+<rect x="595.0" y="282" width="110" height="110" rx="10" fill="#64748B"/><text x="650.0" y="337.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">设</text><text x="650.0" y="410" font-size="12" fill="#1C1C1C" text-anchor="middle">系统设置</text>
+<rect x="725.0" y="282" width="110" height="110" rx="10" fill="#E53935"/><text x="780.0" y="337.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">视</text><text x="780.0" y="410" font-size="12" fill="#1C1C1C" text-anchor="middle">视频</text>
+<rect x="855.0" y="282" width="110" height="110" rx="10" fill="#1E88E5"/><text x="910.0" y="337.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">邮</text><text x="910.0" y="410" font-size="12" fill="#1C1C1C" text-anchor="middle">邮件</text>
+<rect x="985.0" y="282" width="110" height="110" rx="10" fill="#34A853"/><text x="1040.0" y="337.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">图</text><text x="1040.0" y="410" font-size="12" fill="#1C1C1C" text-anchor="middle">地图</text>
+<rect x="465.0" y="426" width="110" height="110" rx="10" fill="#03A9F4"/><text x="520.0" y="481.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">天</text><text x="520.0" y="554" font-size="12" fill="#1C1C1C" text-anchor="middle">天气</text>
+<rect x="595.0" y="426" width="110" height="110" rx="10" fill="#607D8B"/><text x="650.0" y="481.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">钟</text><text x="650.0" y="554" font-size="12" fill="#1C1C1C" text-anchor="middle">时钟</text>
+<rect x="725.0" y="426" width="110" height="110" rx="10" fill="#795548"/><text x="780.0" y="481.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">计</text><text x="780.0" y="554" font-size="12" fill="#1C1C1C" text-anchor="middle">计算器</text>
+<rect x="855.0" y="426" width="110" height="110" rx="10" fill="#F4511E"/><text x="910.0" y="481.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">录</text><text x="910.0" y="554" font-size="12" fill="#1C1C1C" text-anchor="middle">录音</text>
+<rect x="985.0" y="426" width="110" height="110" rx="10" fill="#00897B"/><text x="1040.0" y="481.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">相</text><text x="1040.0" y="554" font-size="12" fill="#1C1C1C" text-anchor="middle">相机</text>
+<rect x="465.0" y="570" width="110" height="110" rx="10" fill="#1565C0"/><text x="520.0" y="625.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">档</text><text x="520.0" y="698" font-size="12" fill="#1C1C1C" text-anchor="middle">文档</text>
+<rect x="595.0" y="570" width="110" height="110" rx="10" fill="#2E7D32"/><text x="650.0" y="625.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">表</text><text x="650.0" y="698" font-size="12" fill="#1C1C1C" text-anchor="middle">表格</text>
+<rect x="725.0" y="570" width="110" height="110" rx="10" fill="#C2185B"/><text x="780.0" y="625.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">演</text><text x="780.0" y="698" font-size="12" fill="#1C1C1C" text-anchor="middle">演示</text>
+<rect x="855.0" y="570" width="110" height="110" rx="10" fill="#455A64"/><text x="910.0" y="625.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">下</text><text x="910.0" y="698" font-size="12" fill="#1C1C1C" text-anchor="middle">下载</text>
+<rect x="985.0" y="570" width="110" height="110" rx="10" fill="#8E24AA"/><text x="1040.0" y="625.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">回</text><text x="1040.0" y="698" font-size="12" fill="#1C1C1C" text-anchor="middle">回收站</text>
+<rect x="465.0" y="714" width="110" height="110" rx="10" fill="#00ACC1"/><text x="520.0" y="769.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">助</text><text x="520.0" y="842" font-size="12" fill="#1C1C1C" text-anchor="middle">帮助</text>
+<rect x="595.0" y="714" width="110" height="110" rx="10" fill="#5E35B1"/><text x="650.0" y="769.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">反</text><text x="650.0" y="842" font-size="12" fill="#1C1C1C" text-anchor="middle">反馈</text>
+<rect x="725.0" y="714" width="110" height="110" rx="10" fill="#0D47A1"/><text x="780.0" y="769.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">店</text><text x="780.0" y="842" font-size="12" fill="#1C1C1C" text-anchor="middle">应用中心</text>
+<rect x="855.0" y="714" width="110" height="110" rx="10" fill="#0078D4"/><text x="910.0" y="769.0" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">历</text><text x="910.0" y="842" font-size="12" fill="#1C1C1C" text-anchor="middle">日历</text>
+<g transform="translate(31.52,895.52) scale(1.04)"><path d="M10.2 3.2 L13.8 2.8 L14.4 5.6 L17.0 6.8 L19.4 5.2 L21.0 8.4 L18.6 10.6 L19.0 13.4 L21.4 15.2 L19.4 18.4 L16.8 17.0 L14.2 18.6 L13.6 21.4 L9.8 21.0 L9.4 18.2 L6.8 16.8 L4.4 18.4 L2.8 15.0 L5.4 13.0 L5.0 10.0 L2.6 8.2 L4.8 5.0 L7.2 6.6 L9.6 5.2 Z" fill="none" stroke="#0078D4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11.6" cy="12.2" r="3.0" fill="none" stroke="#0078D4" stroke-width="2.6"/><circle cx="12.4" cy="11.6" r="0.9" fill="#0078D4" opacity="0.65"/></g>
+<g transform="translate(31.52,941.52) scale(1.04)"><path d="M3.8 6.4 L20.2 4.6 L19.0 20.0 L3.4 19.2 Z" fill="none" stroke="#0078D4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><line x1="3.8" y1="9.8" x2="19.8" y2="8.2" stroke="#0078D4" stroke-width="2.7"/><circle cx="7.8" cy="13.2" r="1.2" fill="#0078D4" opacity="0.58"/><circle cx="12.2" cy="12.8" r="1.2" fill="#0078D4" opacity="0.58"/><circle cx="16.0" cy="12.2" r="1.2" fill="#0078D4" opacity="0.58"/><circle cx="8.2" cy="16.6" r="1.2" fill="#0078D4" opacity="0.58"/><circle cx="13.2" cy="16.0" r="2.1" fill="#0078D4"/></g>
+<g transform="translate(31.52,987.52) scale(1.04)"><path d="M15.6 7.4 L10.6 12.2 L16.2 16.4 C14.6 19.6 10.6 21.0 6.8 19.8 C3.4 18.6 1.9 14.8 2.8 10.8 C3.6 6.4 7.4 3.6 11.4 4.2 C13.2 4.5 14.8 5.8 15.6 7.4 Z" fill="none" stroke="#0078D4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.6" cy="7.8" r="1.15" fill="#0078D4"/><circle cx="15.8" cy="12.0" r="1.1" fill="#0078D4" opacity="0.62"/><circle cx="18.8" cy="11.6" r="1.45" fill="#0078D4" opacity="0.72"/><circle cx="21.6" cy="12.2" r="1.75" fill="#0078D4"/></g>
+<g filter="url(#shSm)"><rect x="1496" y="976" width="40" height="40" rx="8" fill="#FFFFFF" stroke="rgba(0,0,0,0.06)"/></g>
+<g transform="translate(1508,988)"><path d="M8 1.6 V7.6" stroke="#1C1C1C" stroke-width="2.4" stroke-linecap="round"/><path d="M12 4 A6.5 6.5 0 1 0 16 8.2" fill="none" stroke="#1C1C1C" stroke-width="2.2" stroke-linecap="round"/></g>
+<g filter="url(#shSm)"><rect x="18" y="42" width="280" height="52" rx="8" fill="#FFFFFF" stroke="rgba(0,0,0,0.06)"/><rect x="18" y="42" width="4" height="52" rx="2" fill="#0078D4"/><text x="34" y="64" font-size="14" font-weight="700" fill="#1C1C1C">Fullscreen · 平板</text><text x="34" y="84" font-size="11" fill="#5D5D5D">顶栏 34 · Dock 隐藏 · 5 列网格</text></g>
+
+<g>
+  <text x="18" y="26" font-size="12.5" font-weight="700" fill="#1C1C1C">12月24日 周四 11:14</text>
+  <g transform="translate(1344,7.0)">
+    <path d="M0 8 A18 18 0 0 1 36 8" fill="none" stroke="#1C1C1C" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M8 14 A12 12 0 0 1 28 14" fill="none" stroke="#1C1C1C" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="18" cy="19" r="2.4" fill="#1C1C1C"/>
+    <g transform="translate(50,1)">
+      <rect x="0" y="0" width="24" height="11" rx="3" fill="none" stroke="#1C1C1C" stroke-width="1.8"/>
+      <rect x="2.4" y="2.4" width="15.5" height="6.2" rx="1.4" fill="#1C1C1C"/>
+      <rect x="25" y="3.6" width="2.4" height="3.8" rx="1.2" fill="#1C1C1C"/>
+    </g>
+    <text x="104" y="12" font-size="12.5" font-weight="700" fill="#1C1C1C">86%</text>
+  </g>
+</g>
+</svg>

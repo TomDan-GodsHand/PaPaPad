@@ -110,7 +110,7 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
   - 顶栏 `30px` 紧凑常驻，中央灵动岛展示后台 MPRIS 音乐律动胶囊。
   - `niri` 工作区默认 `proportion 0.5` 双列并排，保留应用原生 CSD 标题栏（方便鼠标拖拽、最大化与点关闭）。
   - 底部 `SmartDock` 常驻并预留 `exclusive_zone = 58px`；同列上下堆叠的两个窗口（Firefox + Nautilus）在 Dock 中自动聚合为带 **`×2`** 角标的列项；已暂存窗口（Papers）在右侧虚线槽位半透明显示。
-  - 开始菜单贴近开始按钮弹出，自动聚焦搜索框，全程支持拼音首字母过滤与方向键回车启动。
+  - 开始菜单全屏展开，内容区为 Acrylic 亚克力，但动态留出顶栏 / Dock（不遮挡、仍可点）；打开不自动聚焦搜索框；`Enter` 启动首个匹配，支持搜索历史与联想。
 
 ---
 
@@ -121,7 +121,7 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
 - **核心视觉特征**：
   - 切入平板模式瞬间，灵动岛弹出 `📱 已切换至平板模式` 胶囊，`niri` 热重载启用 `prefer-no-csd` + `proportion 1.0` 满宽沉浸画布。
   - Dock 默认缩回屏幕外（`exclusive_zone = 0`），从停靠边向内滑呼出为 `Layer::Overlay` 悬浮条，右侧附带平板专属 **`📌 固定`** 锁定键。
-  - 开始菜单变形为屏幕中央、宽 `540px` 的 `5×4` 大图标网格抽屉（高度按内容自适应，最大 `520px`，超出滚动），默认不抢焦点避免软键盘遮挡图标。
+  - 开始菜单全屏展开，顶部留出顶栏（`margin_top = tablet_height`），Dock 隐藏故底部不留白；打开不自动聚焦搜索框，避免软键盘遮挡图标。
   - 竖屏旋转（`90°`）后点击任意输入框，底部 `340px` 软键盘 `<10ms` 瞬时滑出，`niri` 视口自动上缩避让，同时 `fcitx5` 中文候选框原生浮动在光标旁。
 
 ---
@@ -213,6 +213,8 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 
 > **[2026-12-17 用户反馈修订] 开始菜单不区分双态，始终全屏**（不再区分桌面紧凑浮窗 / 平板大图标网格）；Desktop 模式可以用更密集的网格（当前原型 6 列），Tablet 模式 4 列。Dock 仍随双态显示/隐藏。
 
+> **[2026-12-24 开始菜单重设计]** 保持全屏，但通过 layer-shell 四边 `margin` 动态留出顶栏 / Dock（平板露顶栏、桌面露 Dock，互不遮挡）；继承 `Column`（单列 A–Z）/ `Fullscreen`（图标网格）两种应用形态；打开**不**自动聚焦搜索框，重开清空搜索；搜索历史 + 联想；左下角竖排三个 papapad 应用（纯图标、无底色、悬停 tooltip、点击直达）。设计稿见 [09](mockups/09-startmenu-column-desktop.svg)–[12](mockups/12-startmenu-column-dock-left.svg)。
+
 > **[2026-12-17 Dock 内容修订 · 当前样式基线]** Dock 不显示工作区名称；不显示 Overview 按钮；居中、透明无整条背景，与 TopBar 一致。内容只保留：开始菜单按钮、用户手动固定的快捷方式、当前开启的软件。开启的软件只显示图标不显示名称；同一应用多窗口折叠为一个图标（现阶段用数字角标占位）。Dock 外层仍随双态显示/隐藏。**用户已确认当前图标版 Dock 作为现阶段样式基线（提交 `be97164`，截图见 `docs/acceptance/phase-2.md` §6）；后续只做已列出的功能项，样式细化在之后再改。**
 
 > **[2026-12-18 面板入口修订]** 通知中心/控制中心**不通过点击 TopBar 调用**（iPadOS/Android 形式）：从屏幕顶部边缘左半单指向下滑 → 通知中心，右半下滑 → 控制中心；面板内左右滑互切。TopBar 时钟/状态簇只作展示（原点击打开回调已移除）。触发由 evdev 顶部 6% 起手、800ms 内下移 10% 的滑动手势实现。
@@ -233,10 +235,17 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
   - `Left` / `Right` → `Orientation::Vertical`，内部文字标签自动收起为纯图标 + Tooltip / 长按气泡，工作区指示器同步变为纵向胶囊条，与 `niri` 上下工作区方向完美一致。
 - **手势绑定**：每个运行中窗口按钮同时挂载 `GtkGestureClick`（左键点击、右键菜单）和 `GtkGestureLongPress`（触屏按住 `450ms` 触发震动/微缩放反馈并弹出 `WindowActionPopover`）。
 
-#### 2. `StartMenuSurface` 双态栈变形
-内部使用 `gtk4::Stack` 承载两套针对性交互视图，随 `FormFactor` 自动切换：
-- **`page "desktop"`（`344 × 380 px`）**：贴近开始按钮所在角弹出；顶部 `GtkSearchEntry` 打开即自动 `grab_focus()`；支持 `↑ / ↓ / Tab` 选应用、`Enter` 启动并立即关闭面板、`Esc` 退出。
-- **`page "tablet"`（宽 `540px`，高度按内容自适应，最大 `520px`）**：屏幕居中弹出；顶部搜索框**不自动获焦**，右侧并列分类筛选胶囊（`常用` / `全部` / `办公与创作` / `系统工具`）；主体为 `5 列 × 4 行` 大间距图标网格（`GtkFlowBox` + `GtkScrolledWindow` 支持手指上下惯性滑动）。
+#### 2. `StartMenuSurface` 全屏 + 动态留白（继承两种应用形态）
+- **全屏层 + 动态留给系统 chrome**：`Layer::Overlay`、四边锚定，按当前形态与 Dock 位置动态设置 layer-shell 四边 `margin`，让顶栏 / Dock 不被遮挡且保持可点击：
+  - 材质：内容区为 **Acrylic**（亮 `rgba(249,249,249,0.85)` / 暗 `rgba(44,44,44,0.82)` + 顶部轻微高光），**不是 Smoke 暗化遮罩**（Smoke 仅用于模态弹窗背景）。
+  - 顶栏仅在平板形态可见 → `margin_top = config.topbar.tablet_height`；桌面形态顶栏隐藏 → `0`。
+  - Dock 仅在桌面形态可见 → 在其停靠边留 `DOCK_HEIGHT (56)`；平板形态隐藏 → `0`。
+  - `FormFactorChanged` / 配置热更新时实时重算。
+- **两种应用展现形态**（`dock.start_menu_layout` 切换）：
+  - `Column`：居中单列 A–Z 分组（宽 400 桌面 / 440 平板）；
+  - `Fullscreen`：全屏图标网格（桌面 7 列 / 平板 5 列），按 A–Z 排序。
+- **搜索**：打开**不自动聚焦**；但未聚焦时直接键入可打印字符会**立即聚焦搜索框并输入**（type-to-search）；关闭再打开**清空**；支持**搜索历史**（落盘 `~/.local/share/papapad/search_history.txt`，最多 8 条，聚焦且空查询时展开，点击填入）+ **联想**（查询非空时在搜索框下方展开匹配应用下拉，最多 6 条，点击直接启动）；`Enter` 启动首个匹配。
+- **左下角常驻**：竖排三个 papapad 应用（设置 / 日历 / 应用中心），纯图标、无背景底色、悬停 tooltip、点击直达。
 
 #### 3. `WifiAuthModal` 与 `SessionConfirmModal`
 - 统一采用居中模态布局（宽度 `400px`），映射时将 `BackdropCatcherSurface` 加上 `.modal-dim` 类（`rgba(15, 23, 42, 0.42)` 半透明暗化遮罩），明确视觉焦点。
@@ -272,8 +281,11 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 - 溢出：窗口数超过可用宽度时窗口区横向滚动（触屏拖动/滚轮），pinned 区不滚动；竖排 Dock 同理。
 
 **`StartMenuSurface` 状态清单**
-- Desktop：打开即聚焦搜索框；空查询显示常用/固定网格；输入变化即时过滤；无结果显示「无匹配应用」空态；`↑ / ↓ / Tab` 选择、`Enter` 启动并关闭、`Esc` 关闭并恢复原焦点。
-- Tablet：打开**不**自动聚焦；分类胶囊切换不得整页重载闪烁；点搜索框才聚焦（经 fcitx5 插件触发 VKBD，并把菜单底部额外上移 `≥8px` 避让）；关闭后清空搜索文本。
+- 打开**不**自动聚焦搜索框；关闭后清空搜索文本与历史下拉。
+- 空查询显示应用网格/列表（默认视图不重复展示左下角三个 papapad 应用）；输入变化即时过滤，无结果显示「无匹配应用」空态；`Enter` 启动首个匹配并关闭、`Esc` 关闭。
+- 搜索历史：聚焦且查询为空时展开最近搜索，点击填入；历史落盘 `~/.local/share/papapad/search_history.txt`（最多 8 条）。
+- 联想：查询非空时在搜索框下方展开匹配应用下拉（最多 6 条，含图标与名称），点击直接启动并记录历史；未聚焦时直接键入字母会立即聚焦搜索框并输入。
+- 动态留白：切片随 `FormFactor` 与 Dock 位置/可见性实时重算；左下角三应用纯图标无底色 + tooltip。
 - 两侧共同：启动失败以气泡/内联提示展示 `CommandFailed`；`launching` 态在收到 Niri 窗口出现或 2s 超时后结束。
 
 **`ControlCenterSurface` / `NotifyCenterSurface` 状态补充**

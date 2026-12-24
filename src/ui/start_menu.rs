@@ -1,12 +1,16 @@
-//! PaPaPad 开始菜单：支持两种无框极简布局（设置项实时热切换）：
-//! - `Column`：无背景框居中单列，按 A–Z 字母分组，隐藏右侧滚动条
-//! - `Fullscreen`：全屏铺满 Launchpad 图标网格，按 A–Z 排序，隐藏右侧滚动条
+//! PaPaPad 开始菜单（Fluent 2 重设计）。
 //!
-//! 极简交互：无「已固定」筛选栏，左下角悬浮齿轮设置按钮；
-//! 左键/轻触启动应用，右键 / 平板长按弹出上下文菜单（防松手误触）。
+//! 结构：全屏 `Layer::Overlay` 表面，但按当前形态与 Dock 位置**动态留出**顶栏 / Dock 区域
+//! （用 layer-shell 四边 margin 收缩表面），保证顶栏与 Dock 始终露出、可点击。
+//! 继承两种应用展现形态（`dock.start_menu_layout` 实时切换）：
+//! - `Column`：居中单列 A–Z 分组；
+//! - `Fullscreen`：全屏图标网格。
+//!
+//! 交互：打开**不自动聚焦**搜索框；关闭再打开**清空**搜索；搜索历史 + 联想；
+//! 左下角竖排三个 papapad 应用（设置 / 日历 / 应用中心）纯图标，悬停 tooltip，点击直达。
 
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -15,22 +19,45 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
-use crate::core::config::StartMenuLayout;
+use crate::core::config::{DockPosition, StartMenuLayout};
 use crate::core::state::{AppEntry, FormFactor};
 use crate::protocol::AppCommand;
 use crate::ui::dock::papapad_builtin_icon;
+use crate::ui::metrics::DOCK_HEIGHT;
+
+/// 搜索历史最多保留条数。
+const MAX_HISTORY: usize = 8;
+
+/// 搜索联想下拉最多展示条数。
+const MAX_SUGGESTIONS: usize = 6;
+
+/// 左下角常驻的三个 papapad 应用（按从上到下顺序）。
+const PAPAPAD_APPS: &[(&str, &str)] = &[
+    ("papapad-settings.desktop", "PaPaPad 设置"),
+    ("papapad-calendar.desktop", "PaPaPad 日历"),
+    ("papapad-store.desktop", "PaPaPad 应用中心"),
+];
 
 pub struct StartMenuUi {
     window: gtk::ApplicationWindow,
     container: gtk::Box,
     header: gtk::Box,
     search: gtk::SearchEntry,
+    history_box: gtk::Box,
+    suggest_box: gtk::Box,
     content_box: gtk::Box,
     apps: RefCell<Vec<AppEntry>>,
     pinned: RefCell<Vec<String>>,
+    history: RefCell<Vec<String>>,
     layout: Cell<StartMenuLayout>,
     open: Cell<bool>,
     form: Cell<FormFactor>,
+    /// 顶栏在桌面 / 平板形态下的高度（来自 `config.topbar`）。
+    topbar_desktop_h: Cell<i32>,
+    topbar_tablet_h: Cell<i32>,
+    dock_position: Cell<DockPosition>,
+    /// 搜索历史下拉是否展开。
+    history_open: Cell<bool>,
     commands: Sender<AppCommand>,
 }
 
@@ -54,6 +81,7 @@ impl StartMenuUi {
             window.init_layer_shell();
             window.set_namespace(Some("papapad-start-menu"));
             window.set_layer(Layer::Overlay);
+            // 四边锚定后，通过 margin 精确收缩出「内容区」，把顶栏 / Dock 留出来。
             for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
                 window.set_anchor(edge, true);
             }
@@ -66,23 +94,22 @@ impl StartMenuUi {
         root.set_hexpand(true);
         root.set_vexpand(true);
 
-        // 全屏通透背景层（无外框盒子），点击空白处关闭
+        // 内容区遮罩（只覆盖收缩后的内容区，不含顶栏 / Dock 两条）
         let backdrop = gtk::Box::new(gtk::Orientation::Vertical, 0);
         backdrop.add_css_class("start-menu-backdrop");
         backdrop.set_hexpand(true);
         backdrop.set_vexpand(true);
 
-        let container = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 12);
         container.add_css_class("start-menu-container");
         container.set_halign(gtk::Align::Fill);
         container.set_hexpand(true);
         container.set_valign(gtk::Align::Fill);
         container.set_vexpand(true);
-        container.set_margin_top(38);
-        container.set_margin_bottom(28);
 
-        // ── 极简顶栏：胶囊搜索框 + 圆形关闭按钮 ───────────────────────────────
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        // ── 顶栏：搜索框 + 关闭 ─────────────────────────────────────────────
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        header.add_css_class("start-header");
         let search = gtk::SearchEntry::new();
         search.add_css_class("start-search");
         search.set_placeholder_text(Some("搜索应用…"));
@@ -94,7 +121,17 @@ impl StartMenuUi {
         header.append(&search);
         header.append(&close);
 
-        // ── 滚动区（隐藏右侧滚动条，开启平板惯性触控滚动） ─────────────────────
+        // ── 搜索历史下拉（默认隐藏，聚焦搜索框且查询为空时展开） ────────────────
+        let history_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        history_box.add_css_class("start-history");
+        history_box.set_visible(false);
+
+        // ── 搜索联想下拉（查询非空时展示匹配应用，点击直接启动） ──────────────────
+        let suggest_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        suggest_box.add_css_class("start-suggest");
+        suggest_box.set_visible(false);
+
+        // ── 滚动区（隐藏滚动条，平板惯性触控） ───────────────────────────────
         let scrolled = gtk::ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         scrolled.set_kinetic_scrolling(true);
@@ -103,7 +140,6 @@ impl StartMenuUi {
         scrolled.set_hexpand(true);
         scrolled.add_css_class("start-scroll");
 
-        // 全宽透明滚动容器：Column 模式下在屏幕左右空白处上下滑动也能流畅滚动中间列
         let scroll_canvas = gtk::Box::new(gtk::Orientation::Vertical, 0);
         scroll_canvas.set_hexpand(true);
         scroll_canvas.set_vexpand(true);
@@ -116,21 +152,36 @@ impl StartMenuUi {
         scrolled.set_child(Some(&scroll_canvas));
 
         container.append(&header);
+        container.append(&history_box);
+        container.append(&suggest_box);
         container.append(&scrolled);
 
-        // ── 屏幕左下角固定悬浮齿轮设置按钮（单列与全屏布局统一位置） ───────────
-        let settings_btn = gtk::Button::new();
-        settings_btn.add_css_class("start-settings-fab");
-        settings_btn.set_tooltip_text(Some("设置"));
-        settings_btn.set_child(Some(&build_gear_icon()));
-        settings_btn.set_halign(gtk::Align::Start);
-        settings_btn.set_valign(gtk::Align::End);
-        settings_btn.set_margin_start(28);
-        settings_btn.set_margin_bottom(28);
+        // ── 左下角竖排三个 papapad 应用（纯图标 / 无底色 / tooltip） ──────────
+        let corner_rail = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        corner_rail.add_css_class("start-corner-rail");
+        corner_rail.set_halign(gtk::Align::Start);
+        corner_rail.set_valign(gtk::Align::End);
+        corner_rail.set_margin_start(24);
+        corner_rail.set_margin_bottom(24);
+
+        let mut corner_buttons = Vec::new();
+        for &(desktop_id, title) in PAPAPAD_APPS {
+            let btn = gtk::Button::new();
+            btn.add_css_class("start-corner-btn");
+            btn.set_tooltip_text(Some(title));
+            if let Some(icon) = papapad_builtin_icon(desktop_id, 26) {
+                btn.set_child(Some(&icon));
+            } else {
+                let label = gtk::Label::new(Some(title));
+                btn.set_child(Some(&label));
+            }
+            corner_rail.append(&btn);
+            corner_buttons.push(btn);
+        }
 
         root.set_child(Some(&backdrop));
         root.add_overlay(&container);
-        root.add_overlay(&settings_btn);
+        root.add_overlay(&corner_rail);
         window.set_child(Some(&root));
 
         let ui = Rc::new(Self {
@@ -138,31 +189,47 @@ impl StartMenuUi {
             container,
             header,
             search,
+            history_box,
+            suggest_box,
             content_box,
             apps: RefCell::new(Vec::new()),
             pinned: RefCell::new(initial_pinned),
+            history: RefCell::new(Self::load_history()),
             layout: Cell::new(initial_layout),
             open: Cell::new(false),
             form: Cell::new(FormFactor::Desktop),
+            topbar_desktop_h: Cell::new(30),
+            topbar_tablet_h: Cell::new(34),
+            dock_position: Cell::new(DockPosition::Bottom),
+            history_open: Cell::new(false),
             commands,
         });
         ui.apply_container_geometry();
+        ui.apply_insets();
 
+        // ── 搜索：先接线，后重绘 ─────────────────────────────────────────────
         let weak = Rc::downgrade(&ui);
         ui.search.connect_changed(move |_| {
             if let Some(ui) = weak.upgrade() {
+                if ui.search.text().trim().is_empty() {
+                    if ui.search.has_focus() {
+                        ui.history_open.set(true);
+                    }
+                } else {
+                    ui.history_open.set(false);
+                }
                 ui.rebuild();
+                ui.rebuild_history_ui();
             }
         });
 
         let weak = Rc::downgrade(&ui);
         ui.search.connect_activate(move |_| {
             if let Some(ui) = weak.upgrade() {
-                ui.launch_first_match();
+                ui.commit_query();
             }
         });
 
-        // SearchEntry 在 Esc 时会发出 stop-search 信号，顺手同步关闭菜单
         let weak = Rc::downgrade(&ui);
         ui.search.connect_stop_search(move |_| {
             if let Some(ui) = weak.upgrade() {
@@ -170,17 +237,17 @@ impl StartMenuUi {
             }
         });
 
+        // 搜索框获焦且为空时展开搜索历史
+        let focus_controller = gtk::EventControllerFocus::new();
         let weak = Rc::downgrade(&ui);
-        settings_btn.connect_clicked(move |_| {
+        focus_controller.connect_enter(move |_| {
             if let Some(ui) = weak.upgrade() {
-                if let Err(error) = ui.commands.try_send(AppCommand::LaunchApp {
-                    desktop_id: "papapad-settings.desktop".to_string(),
-                }) {
-                    warn!(%error, "打开设置失败");
+                if ui.search.text().trim().is_empty() {
+                    ui.show_history();
                 }
-                ui.close();
             }
         });
+        ui.search.add_controller(focus_controller);
 
         let weak = Rc::downgrade(&ui);
         close.connect_clicked(move |_| {
@@ -189,21 +256,60 @@ impl StartMenuUi {
             }
         });
 
+        // 左下角三个图标：点击直达
+        for (index, button) in corner_buttons.iter().enumerate() {
+            let (desktop_id, _title) = PAPAPAD_APPS[index];
+            let desktop_id = desktop_id.to_string();
+            let commands = ui.commands.clone();
+            let weak = Rc::downgrade(&ui);
+            let button = button.clone();
+            button.connect_clicked(move |_| {
+                if let Err(error) = commands.try_send(AppCommand::LaunchApp {
+                    desktop_id: desktop_id.clone(),
+                }) {
+                    warn!(%error, desktop_id = %desktop_id, "从开始菜单左下角启动 papapad 应用失败");
+                }
+                if let Some(ui) = weak.upgrade() {
+                    ui.close();
+                }
+            });
+        }
+
         let key_controller = gtk::EventControllerKey::new();
-        // 使用 Capture 阶段优先截获 Escape，避免被 SearchEntry 吞掉
         key_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&ui);
-        key_controller.connect_key_pressed(move |_, keyval, _, _| {
+        key_controller.connect_key_pressed(move |_, keyval, _, state| {
             if keyval == gtk::gdk::Key::Escape {
                 if let Some(ui) = weak.upgrade() {
                     ui.close();
                     return gtk::glib::Propagation::Stop;
+                }
+                return gtk::glib::Propagation::Proceed;
+            }
+            // 未主动聚焦搜索框时，直接敲字母/数字等可打印字符 → 立即聚焦搜索框并输入。
+            if let Some(ui) = weak.upgrade() {
+                if !ui.search.has_focus() {
+                    let blocked = state.intersects(
+                        gtk::gdk::ModifierType::CONTROL_MASK
+                            | gtk::gdk::ModifierType::ALT_MASK
+                            | gtk::gdk::ModifierType::SUPER_MASK
+                            | gtk::gdk::ModifierType::META_MASK,
+                    );
+                    if !blocked {
+                        if let Some(ch) = keyval.to_unicode() {
+                            if !ch.is_control() {
+                                ui.focus_search_and_type(ch);
+                                return gtk::glib::Propagation::Stop;
+                            }
+                        }
+                    }
                 }
             }
             gtk::glib::Propagation::Proceed
         });
         ui.window.add_controller(key_controller);
 
+        // Column 形态下点击列左右空白关闭
         let weak = Rc::downgrade(&ui);
         let canvas_for_click = scroll_canvas.clone();
         let canvas_click = gtk::GestureClick::new();
@@ -244,10 +350,15 @@ impl StartMenuUi {
         } else {
             self.open.set(true);
             resize_to_monitor(&self.window);
+            self.apply_insets();
             self.apply_container_geometry();
+            // 打开时不自动聚焦搜索框；确保搜索内容与历史下拉是干净的。
+            self.search.set_text("");
+            self.hide_history();
+            self.suggest_box.set_visible(false);
             self.window.set_keyboard_mode(KeyboardMode::Exclusive);
             self.window.present();
-            self.search.grab_focus();
+            gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
             self.rebuild();
             info!("开始菜单打开");
         }
@@ -255,6 +366,11 @@ impl StartMenuUi {
 
     pub fn close(&self) {
         if self.open.replace(false) {
+            // 关闭后清空搜索文本，下次打开不保留。
+            self.search.set_text("");
+            self.hide_history();
+            self.suggest_box.set_visible(false);
+            gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
             self.window.set_visible(false);
             self.window.set_keyboard_mode(KeyboardMode::None);
             info!("开始菜单关闭");
@@ -275,6 +391,19 @@ impl StartMenuUi {
 
     pub fn queue_draw(&self) {
         self.window.queue_draw();
+    }
+
+    /// 顶栏高度（桌面 / 平板）与 Dock 停靠位置。配置热更新或形态切换时调用。
+    pub fn set_reserved(
+        self: &Rc<Self>,
+        topbar_desktop: i32,
+        topbar_tablet: i32,
+        dock_position: DockPosition,
+    ) {
+        self.topbar_desktop_h.set(topbar_desktop.max(0));
+        self.topbar_tablet_h.set(topbar_tablet.max(0));
+        self.dock_position.set(dock_position);
+        self.apply_insets();
     }
 
     pub fn update_apps(self: &Rc<Self>, apps: &[AppEntry]) {
@@ -301,8 +430,25 @@ impl StartMenuUi {
         self.window.remove_css_class("mode-desktop");
         self.window.remove_css_class("mode-tablet");
         self.window.add_css_class(form.css_class());
+        self.apply_insets();
         self.apply_container_geometry();
         self.rebuild();
+    }
+
+    /// 动态计算四边留白：顶栏只在平板形态可见（高度取 tablet_height），
+    /// Dock 只在桌面形态可见（厚度取 `DOCK_HEIGHT`），停靠边决定留哪条边。
+    fn apply_insets(&self) {
+        let form = self.form.get();
+        let insets = reserved_insets(
+            form,
+            self.topbar_desktop_h.get(),
+            self.topbar_tablet_h.get(),
+            self.dock_position.get(),
+        );
+        self.window.set_margin(Edge::Top, insets.top);
+        self.window.set_margin(Edge::Bottom, insets.bottom);
+        self.window.set_margin(Edge::Left, insets.left);
+        self.window.set_margin(Edge::Right, insets.right);
     }
 
     fn apply_container_geometry(&self) {
@@ -310,13 +456,19 @@ impl StartMenuUi {
         self.container.set_halign(gtk::Align::Fill);
         self.container.set_hexpand(true);
         self.container.set_size_request(-1, -1);
+        self.container.set_margin_top(if tablet { 16 } else { 18 });
         match self.layout.get() {
             StartMenuLayout::Column => {
                 let col_w = if tablet { 440 } else { 400 };
                 self.container.set_margin_start(0);
                 self.container.set_margin_end(0);
+                self.container.set_margin_bottom(24);
                 self.header.set_halign(gtk::Align::Center);
                 self.header.set_size_request(col_w, -1);
+                self.history_box.set_halign(gtk::Align::Center);
+                self.history_box.set_size_request(col_w, -1);
+                self.suggest_box.set_halign(gtk::Align::Center);
+                self.suggest_box.set_size_request(col_w, -1);
                 self.content_box.set_halign(gtk::Align::Center);
                 self.content_box.set_hexpand(false);
                 self.content_box.set_size_request(col_w, -1);
@@ -325,8 +477,14 @@ impl StartMenuUi {
                 let pad = if tablet { 32 } else { 64 };
                 self.container.set_margin_start(pad);
                 self.container.set_margin_end(pad);
+                // 留出左下角三个 papapad 图标（约 3×40 + 2×6 + 24）的高度
+                self.container.set_margin_bottom(150);
                 self.header.set_halign(gtk::Align::Center);
-                self.header.set_size_request(if tablet { 420 } else { 460 }, -1);
+                self.header.set_size_request(if tablet { 420 } else { 480 }, -1);
+                self.history_box.set_halign(gtk::Align::Center);
+                self.history_box.set_size_request(if tablet { 420 } else { 480 }, -1);
+                self.suggest_box.set_halign(gtk::Align::Center);
+                self.suggest_box.set_size_request(if tablet { 420 } else { 480 }, -1);
                 self.content_box.set_halign(gtk::Align::Fill);
                 self.content_box.set_hexpand(true);
                 self.content_box.set_size_request(-1, -1);
@@ -335,7 +493,7 @@ impl StartMenuUi {
     }
 
     fn filtered_sorted_apps(&self) -> Vec<AppEntry> {
-        let query = self.search.text().to_string().to_lowercase();
+        let query = self.search.text().to_string().trim().to_lowercase();
         let mut list: Vec<AppEntry> = self
             .apps
             .borrow()
@@ -351,14 +509,127 @@ impl StartMenuUi {
         list
     }
 
-    fn launch_first_match(self: &Rc<Self>) {
-        if let Some(app) = self.filtered_sorted_apps().first() {
-            if let Err(error) = self.commands.try_send(AppCommand::LaunchApp {
-                desktop_id: app.desktop_id.clone(),
-            }) {
-                warn!(%error, desktop_id = %app.desktop_id, "回车启动应用失败");
+    /// 回车提交搜索：记录历史并启动首个匹配。
+    fn commit_query(self: &Rc<Self>) {
+        let query = self.search.text().trim().to_string();
+        if query.is_empty() {
+            return;
+        }
+        let Some(app) = self.filtered_sorted_apps().first().cloned() else {
+            return;
+        };
+        self.push_history(&query);
+        if let Err(error) = self.commands.try_send(AppCommand::LaunchApp {
+            desktop_id: app.desktop_id.clone(),
+        }) {
+            warn!(%error, desktop_id = %app.desktop_id, "回车启动应用失败");
+        }
+        self.close();
+    }
+
+    /// 点击搜索结果启动前，把当前查询记入历史。
+    fn record_query(&self) {
+        let query = self.search.text().trim().to_string();
+        if !query.is_empty() {
+            self.push_history(&query);
+        }
+    }
+
+    fn push_history(&self, query: &str) {
+        let q = query.trim();
+        if q.is_empty() {
+            return;
+        }
+        {
+            let mut history = self.history.borrow_mut();
+            history.retain(|h| !h.eq_ignore_ascii_case(q));
+            history.insert(0, q.to_string());
+            history.truncate(MAX_HISTORY);
+        }
+        self.save_history();
+        self.rebuild_history_ui();
+    }
+
+    fn show_history(&self) {
+        self.history_open.set(true);
+        self.rebuild_history_ui();
+    }
+
+    fn hide_history(&self) {
+        self.history_open.set(false);
+        self.history_box.set_visible(false);
+    }
+
+    fn rebuild_history_ui(&self) {
+        while let Some(child) = self.history_box.first_child() {
+            self.history_box.remove(&child);
+        }
+        let query_empty = self.search.text().trim().is_empty();
+        let history = self.history.borrow().clone();
+        let visible = self.history_open.get() && query_empty && !history.is_empty();
+        self.history_box.set_visible(visible);
+        if !visible {
+            return;
+        }
+        let title = gtk::Label::new(Some("最近搜索"));
+        title.add_css_class("start-history-title");
+        title.set_halign(gtk::Align::Start);
+        self.history_box.append(&title);
+        for entry in history {
+            let row = gtk::Button::new();
+            row.add_css_class("start-history-row");
+            row.set_tooltip_text(Some("填入搜索"));
+            let label = gtk::Label::new(Some(&entry));
+            label.add_css_class("start-history-label");
+            label.set_halign(gtk::Align::Start);
+            label.set_hexpand(true);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            row.set_child(Some(&label));
+            let search = self.search.clone();
+            let entry_for_click = entry.clone();
+            row.connect_clicked(move |_| {
+                search.set_text(&entry_for_click);
+                search.set_position(-1);
+            });
+            self.history_box.append(&row);
+        }
+    }
+
+    fn history_path() -> PathBuf {
+        if let Some(dir) = std::env::var_os("XDG_DATA_HOME") {
+            if !dir.is_empty() {
+                return PathBuf::from(dir).join("papapad").join("search_history.txt");
             }
-            self.close();
+        }
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        home.join(".local")
+            .join("share")
+            .join("papapad")
+            .join("search_history.txt")
+    }
+
+    fn load_history() -> Vec<String> {
+        let path = Self::history_path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Vec::new();
+        };
+        text.lines()
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty())
+            .take(MAX_HISTORY)
+            .collect()
+    }
+
+    fn save_history(&self) {
+        let history = self.history.borrow().clone();
+        let path = Self::history_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(error) = std::fs::write(&path, history.join("\n")) {
+            warn!(path = %path.display(), %error, "保存搜索历史失败");
         }
     }
 
@@ -367,13 +638,94 @@ impl StartMenuUi {
             self.content_box.remove(&child);
         }
 
-        let list = self.filtered_sorted_apps();
+        let query_empty = self.search.text().trim().is_empty();
+        let mut list = self.filtered_sorted_apps();
+        if query_empty {
+            // 默认视图不重复展示左下角常驻的三个 papapad 应用（搜索时仍可命中）。
+            list.retain(|app| !is_papapad_corner(&app.desktop_id));
+        }
         let pinned_snapshot = self.pinned.borrow().clone();
 
         match self.layout.get() {
             StartMenuLayout::Column => self.build_column_list(&list, &pinned_snapshot),
             StartMenuLayout::Fullscreen => self.build_fullscreen_grid(&list, &pinned_snapshot),
         }
+
+        if list.is_empty() {
+            let text = if query_empty {
+                "没有找到应用"
+            } else {
+                "无匹配应用"
+            };
+            let empty = gtk::Label::new(Some(text));
+            empty.add_css_class("start-empty");
+            empty.set_halign(gtk::Align::Center);
+            self.content_box.append(&empty);
+        }
+        self.rebuild_suggestions();
+    }
+
+    /// 未主动聚焦搜索框时，直接键入字符：聚焦搜索框并把该字符追加进查询。
+    fn focus_search_and_type(&self, ch: char) {
+        let mut text = self.search.text().to_string();
+        text.push(ch);
+        self.search.set_text(&text);
+        self.search.set_position(-1);
+        self.search.grab_focus();
+    }
+
+    /// 重建搜索框下方的联想下拉：查询为空时隐藏；否则列出最多 N 个匹配应用。
+    fn rebuild_suggestions(self: &Rc<Self>) {
+        while let Some(child) = self.suggest_box.first_child() {
+            self.suggest_box.remove(&child);
+        }
+        let query = self.search.text().trim().to_string();
+        if query.is_empty() {
+            self.suggest_box.set_visible(false);
+            return;
+        }
+        let matches = self.filtered_sorted_apps();
+        if matches.is_empty() {
+            self.suggest_box.set_visible(false);
+            return;
+        }
+        for app in matches.iter().take(MAX_SUGGESTIONS) {
+            let row = gtk::Button::new();
+            row.add_css_class("start-suggest-row");
+            row.set_tooltip_text(Some(&app.name));
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            line.set_valign(gtk::Align::Center);
+            line.set_hexpand(true);
+            let icon = papapad_builtin_icon(&app.desktop_id, 24).unwrap_or_else(|| {
+                app_icon_widget(app.icon.as_deref(), &app.name, 24, "start-app-fallback-sm")
+            });
+            let name = gtk::Label::new(Some(&app.name));
+            name.add_css_class("start-suggest-label");
+            name.set_halign(gtk::Align::Start);
+            name.set_hexpand(true);
+            name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            line.append(&icon);
+            line.append(&name);
+            row.set_child(Some(&line));
+
+            let commands = self.commands.clone();
+            let desktop_id = app.desktop_id.clone();
+            let query_for_history = query.clone();
+            let weak = Rc::downgrade(self);
+            row.connect_clicked(move |_| {
+                if let Err(error) = commands.try_send(AppCommand::LaunchApp {
+                    desktop_id: desktop_id.clone(),
+                }) {
+                    warn!(%error, desktop_id = %desktop_id, "从搜索联想启动应用失败");
+                }
+                if let Some(ui) = weak.upgrade() {
+                    ui.push_history(&query_for_history);
+                    ui.close();
+                }
+            });
+            self.suggest_box.append(&row);
+        }
+        self.suggest_box.set_visible(true);
     }
 
     fn build_column_list(self: &Rc<Self>, list: &[AppEntry], pinned_snapshot: &[String]) {
@@ -397,8 +749,8 @@ impl StartMenuUi {
             row.set_valign(gtk::Align::Center);
             row.set_hexpand(true);
 
-            let icon = papapad_builtin_icon(&app.desktop_id, 36).unwrap_or_else(|| {
-                app_icon_widget(app.icon.as_deref(), &app.name, 36, "start-app-fallback-sm")
+            let icon = papapad_builtin_icon(&app.desktop_id, 32).unwrap_or_else(|| {
+                app_icon_widget(app.icon.as_deref(), &app.name, 32, "start-app-fallback-sm")
             });
             let name = gtk::Label::new(Some(&app.name));
             name.add_css_class("start-row-name");
@@ -451,8 +803,8 @@ impl StartMenuUi {
             let icon_overlay = gtk::Overlay::new();
             icon_overlay.set_halign(gtk::Align::Center);
             icon_overlay.set_child(Some(
-                &papapad_builtin_icon(&app.desktop_id, 52).unwrap_or_else(|| {
-                    app_icon_widget(app.icon.as_deref(), &app.name, 52, "start-app-fallback")
+                &papapad_builtin_icon(&app.desktop_id, 48).unwrap_or_else(|| {
+                    app_icon_widget(app.icon.as_deref(), &app.name, 48, "start-app-fallback")
                 }),
             ));
             if is_pinned {
@@ -503,6 +855,7 @@ impl StartMenuUi {
                 warn!(%error, desktop_id = %id_click, "发送 LaunchApp 失败");
             }
             if let Some(ui) = weak.upgrade() {
+                ui.record_query();
                 ui.close();
             }
         });
@@ -544,87 +897,89 @@ impl StartMenuUi {
     }
 }
 
-/// Cairo 绘制「2 · 圆角六角螺母」设置图标（实时跟随 CSS `.start-settings-fab { color }` 适配亮/暗双色）。
-fn build_gear_icon() -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::new();
-    area.set_content_width(22);
-    area.set_content_height(22);
-    area.set_halign(gtk::Align::Center);
-    area.set_valign(gtk::Align::Center);
-    area.set_draw_func(|area, cr, width, height| {
-        let color = area.color();
-        let size = width.min(height) as f64;
-        if size <= 0.0 {
-            return;
-        }
-        let scale = size / 24.0;
-        let ox = (width as f64 - size) * 0.5;
-        let oy = (height as f64 - size) * 0.5;
-        let _ = cr.save();
-        cr.translate(ox, oy);
-        cr.scale(scale, scale);
-        cr.set_source_rgba(
-            color.red() as f64,
-            color.green() as f64,
-            color.blue() as f64,
-            color.alpha() as f64,
-        );
-        cr.set_line_width(2.0);
-        cr.set_line_cap(gtk::cairo::LineCap::Round);
-        cr.set_line_join(gtk::cairo::LineJoin::Round);
-
-        // 圆角正六边形（顶部与底部顶点分别位于 -90° / +90°）
-        let cx = 12.0;
-        let cy = 12.0;
-        let radius = 9.7;
-        let trim = 2.4; // 每个顶点沿相邻边回退的距离，以贝塞尔圆角平滑过渡
-        let mut pts = [(0.0f64, 0.0f64); 6];
-        for (i, slot) in pts.iter_mut().enumerate() {
-            let angle = -std::f64::consts::FRAC_PI_2 + (i as f64) * (std::f64::consts::TAU / 6.0);
-            *slot = (cx + radius * angle.cos(), cy + radius * angle.sin());
-        }
-
-        let unit = |a: (f64, f64), b: (f64, f64)| -> (f64, f64) {
-            let dx = b.0 - a.0;
-            let dy = b.1 - a.1;
-            let len = (dx * dx + dy * dy).sqrt().max(1e-6);
-            (dx / len, dy / len)
-        };
-
-        cr.new_path();
-        for i in 0..6 {
-            let prev = pts[(i + 5) % 6];
-            let curr = pts[i];
-            let next = pts[(i + 1) % 6];
-            let u_prev = unit(curr, prev);
-            let u_next = unit(curr, next);
-            let p1 = (curr.0 + u_prev.0 * trim, curr.1 + u_prev.1 * trim);
-            let p2 = (curr.0 + u_next.0 * trim, curr.1 + u_next.1 * trim);
-            if i == 0 {
-                cr.move_to(p1.0, p1.1);
-            } else {
-                cr.line_to(p1.0, p1.1);
-            }
-            cr.curve_to(curr.0, curr.1, curr.0, curr.1, p2.0, p2.1);
-        }
-        cr.close_path();
-        let _ = cr.stroke();
-
-        // 中心圆孔
-        cr.new_sub_path();
-        cr.arc(cx, cy, 3.4, 0.0, std::f64::consts::TAU);
-        let _ = cr.stroke();
-        let _ = cr.restore();
-    });
-    area
+fn is_papapad_corner(desktop_id: &str) -> bool {
+    PAPAPAD_APPS.iter().any(|(id, _)| *id == desktop_id)
 }
 
-fn group_letter(name: &str) -> char {
-    let ch = name.chars().find(|c| !c.is_whitespace()).unwrap_or('#');
-    if ch.is_ascii_alphabetic() {
-        ch.to_ascii_uppercase()
-    } else {
-        '#'
+/// 开始菜单表面四边留白（px）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Insets {
+    top: i32,
+    bottom: i32,
+    left: i32,
+    right: i32,
+}
+
+/// 动态留白：平板形态露出顶栏（高度取 `tablet_height`），桌面形态露出 Dock
+/// （厚度取 `DOCK_HEIGHT`，停在哪个边就留哪个边）。桌面形态顶栏隐藏、平板形态
+/// Dock 隐藏，因此两者互不叠加。
+fn reserved_insets(
+    form: FormFactor,
+    topbar_desktop: i32,
+    topbar_tablet: i32,
+    dock_position: DockPosition,
+) -> Insets {
+    let topbar_h = match form {
+        FormFactor::Desktop => topbar_desktop.max(0),
+        FormFactor::Tablet => topbar_tablet.max(0),
+    };
+    let mut insets = Insets {
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+    };
+    if form == FormFactor::Tablet {
+        insets.top = topbar_h;
+    }
+    if form == FormFactor::Desktop {
+        match dock_position {
+            DockPosition::Bottom => insets.bottom = DOCK_HEIGHT,
+            DockPosition::Top => insets.top += DOCK_HEIGHT,
+            DockPosition::Left => insets.left = DOCK_HEIGHT,
+            DockPosition::Right => insets.right = DOCK_HEIGHT,
+        }
+    }
+    insets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_reserves_visible_dock_on_its_edge() {
+        assert_eq!(
+            reserved_insets(FormFactor::Desktop, 30, 34, DockPosition::Bottom),
+            Insets { top: 0, bottom: DOCK_HEIGHT, left: 0, right: 0 }
+        );
+        assert_eq!(
+            reserved_insets(FormFactor::Desktop, 30, 34, DockPosition::Top),
+            Insets { top: DOCK_HEIGHT, bottom: 0, left: 0, right: 0 }
+        );
+        assert_eq!(
+            reserved_insets(FormFactor::Desktop, 30, 34, DockPosition::Left),
+            Insets { top: 0, bottom: 0, left: DOCK_HEIGHT, right: 0 }
+        );
+        assert_eq!(
+            reserved_insets(FormFactor::Desktop, 30, 34, DockPosition::Right),
+            Insets { top: 0, bottom: 0, left: 0, right: DOCK_HEIGHT }
+        );
+    }
+
+    #[test]
+    fn tablet_reserves_only_topbar_and_ignores_dock_position() {
+        for position in [
+            DockPosition::Bottom,
+            DockPosition::Top,
+            DockPosition::Left,
+            DockPosition::Right,
+        ] {
+            assert_eq!(
+                reserved_insets(FormFactor::Tablet, 30, 34, position),
+                Insets { top: 34, bottom: 0, left: 0, right: 0 }
+            );
+        }
     }
 }
 
@@ -723,6 +1078,15 @@ fn app_icon_widget(
         badge.set_xalign(0.5);
         badge.set_yalign(0.5);
         badge.upcast::<gtk::Widget>()
+    }
+}
+
+fn group_letter(name: &str) -> char {
+    let ch = name.chars().find(|c| !c.is_whitespace()).unwrap_or('#');
+    if ch.is_ascii_alphabetic() {
+        ch.to_ascii_uppercase()
+    } else {
+        '#'
     }
 }
 

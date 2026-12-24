@@ -124,6 +124,11 @@ pub fn present(
         config.dock.start_menu_layout,
         theme_class,
     );
+    start_menu.set_reserved(
+        config.topbar.desktop_height as i32,
+        config.topbar.tablet_height as i32,
+        config.dock.position,
+    );
     let power_menu = PowerMenuUi::new(app, commands.clone(), theme_class);
     let desktop_menu = DesktopMenuUi::new(
         app,
@@ -657,6 +662,11 @@ impl TopBarUi {
                 self.accent_provider
                     .load_from_string(&build_accent_css(&cfg.theme.accent));
                 self.start_menu.set_layout(cfg.dock.start_menu_layout);
+                self.start_menu.set_reserved(
+                    cfg.topbar.desktop_height as i32,
+                    cfg.topbar.tablet_height as i32,
+                    cfg.dock.position,
+                );
                 self.show_battery_percentage
                     .set(cfg.topbar.show_battery_percentage);
                 *self.tray_hidden_ids.borrow_mut() = cfg.topbar.tray_hidden_ids.clone();

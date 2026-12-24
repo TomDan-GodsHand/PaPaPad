@@ -244,7 +244,7 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 - **两种应用展现形态**（`dock.start_menu_layout` 切换）：
   - `Column`：居中单列 A–Z 分组（宽 400 桌面 / 440 平板）；
   - `Fullscreen`：全屏图标网格（桌面 7 列 / 平板 5 列），按 A–Z 排序。
-- **搜索**：打开**不自动聚焦**；但未聚焦时直接键入可打印字符会**立即聚焦搜索框并输入**（type-to-search）；关闭再打开**清空**；支持**搜索历史**（落盘 `~/.local/share/papapad/search_history.txt`，最多 8 条，聚焦且空查询时展开，点击填入）+ **联想**（查询非空时在搜索框下方展开匹配应用下拉，最多 6 条，点击直接启动）；`Enter` 启动首个匹配。
+- **搜索**：打开**不自动聚焦**；但未聚焦时直接键入可打印字符会**立即聚焦搜索框并输入**（type-to-search）；关闭再打开**清空**；**查询为空时不弹出任何下拉**；查询非空时在搜索框下方展开下拉，先列**搜索历史**中匹配的记录（最多 3 条，点击填入），再列**联想**匹配应用（最多 6 条，点击直接启动）；历史落盘 `~/.local/share/papapad/search_history.txt`，最多 8 条；`Enter` 启动首个匹配。
 - **左下角常驻**：竖排三个 papapad 应用（设置 / 日历 / 应用中心），纯图标、无背景底色、悬停 tooltip、点击直达。
 
 #### 3. `WifiAuthModal` 与 `SessionConfirmModal`
@@ -283,7 +283,7 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 **`StartMenuSurface` 状态清单**
 - 打开**不**自动聚焦搜索框；关闭后清空搜索文本与历史下拉。
 - 空查询显示应用网格/列表（默认视图不重复展示左下角三个 papapad 应用）；输入变化即时过滤，无结果显示「无匹配应用」空态；`Enter` 启动首个匹配并关闭、`Esc` 关闭。
-- 搜索历史：聚焦且查询为空时展开最近搜索，点击填入；历史落盘 `~/.local/share/papapad/search_history.txt`（最多 8 条）。
+- 搜索历史：**打字后**才在联想下拉中展示（仅匹配当前查询的记录，最多 3 条，点击填入）；历史落盘 `~/.local/share/papapad/search_history.txt`（最多 8 条）；查询为空时不弹出下拉。
 - 联想：查询非空时在搜索框下方展开匹配应用下拉（最多 6 条，含图标与名称），点击直接启动并记录历史；未聚焦时直接键入字母会立即聚焦搜索框并输入。
 - 动态留白：切片随 `FormFactor` 与 Dock 位置/可见性实时重算；左下角三应用纯图标无底色 + tooltip。
 - 两侧共同：启动失败以气泡/内联提示展示 `CommandFailed`；`launching` 态在收到 Niri 窗口出现或 2s 超时后结束。

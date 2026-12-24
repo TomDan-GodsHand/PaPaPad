@@ -43,7 +43,6 @@ pub struct StartMenuUi {
     container: gtk::Box,
     header: gtk::Box,
     search: gtk::SearchEntry,
-    history_box: gtk::Box,
     suggest_box: gtk::Box,
     content_box: gtk::Box,
     apps: RefCell<Vec<AppEntry>>,
@@ -56,8 +55,6 @@ pub struct StartMenuUi {
     topbar_desktop_h: Cell<i32>,
     topbar_tablet_h: Cell<i32>,
     dock_position: Cell<DockPosition>,
-    /// 搜索历史下拉是否展开。
-    history_open: Cell<bool>,
     commands: Sender<AppCommand>,
 }
 
@@ -121,11 +118,6 @@ impl StartMenuUi {
         header.append(&search);
         header.append(&close);
 
-        // ── 搜索历史下拉（默认隐藏，聚焦搜索框且查询为空时展开） ────────────────
-        let history_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        history_box.add_css_class("start-history");
-        history_box.set_visible(false);
-
         // ── 搜索联想下拉（查询非空时展示匹配应用，点击直接启动） ──────────────────
         let suggest_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         suggest_box.add_css_class("start-suggest");
@@ -152,7 +144,6 @@ impl StartMenuUi {
         scrolled.set_child(Some(&scroll_canvas));
 
         container.append(&header);
-        container.append(&history_box);
         container.append(&suggest_box);
         container.append(&scrolled);
 
@@ -189,7 +180,6 @@ impl StartMenuUi {
             container,
             header,
             search,
-            history_box,
             suggest_box,
             content_box,
             apps: RefCell::new(Vec::new()),
@@ -201,7 +191,6 @@ impl StartMenuUi {
             topbar_desktop_h: Cell::new(30),
             topbar_tablet_h: Cell::new(34),
             dock_position: Cell::new(DockPosition::Bottom),
-            history_open: Cell::new(false),
             commands,
         });
         ui.apply_container_geometry();
@@ -211,15 +200,7 @@ impl StartMenuUi {
         let weak = Rc::downgrade(&ui);
         ui.search.connect_changed(move |_| {
             if let Some(ui) = weak.upgrade() {
-                if ui.search.text().trim().is_empty() {
-                    if ui.search.has_focus() {
-                        ui.history_open.set(true);
-                    }
-                } else {
-                    ui.history_open.set(false);
-                }
                 ui.rebuild();
-                ui.rebuild_history_ui();
             }
         });
 
@@ -236,18 +217,6 @@ impl StartMenuUi {
                 ui.close();
             }
         });
-
-        // 搜索框获焦且为空时展开搜索历史
-        let focus_controller = gtk::EventControllerFocus::new();
-        let weak = Rc::downgrade(&ui);
-        focus_controller.connect_enter(move |_| {
-            if let Some(ui) = weak.upgrade() {
-                if ui.search.text().trim().is_empty() {
-                    ui.show_history();
-                }
-            }
-        });
-        ui.search.add_controller(focus_controller);
 
         let weak = Rc::downgrade(&ui);
         close.connect_clicked(move |_| {
@@ -354,7 +323,6 @@ impl StartMenuUi {
             self.apply_container_geometry();
             // 打开时不自动聚焦搜索框；确保搜索内容与历史下拉是干净的。
             self.search.set_text("");
-            self.hide_history();
             self.suggest_box.set_visible(false);
             self.window.set_keyboard_mode(KeyboardMode::Exclusive);
             self.window.present();
@@ -368,7 +336,6 @@ impl StartMenuUi {
         if self.open.replace(false) {
             // 关闭后清空搜索文本，下次打开不保留。
             self.search.set_text("");
-            self.hide_history();
             self.suggest_box.set_visible(false);
             gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
             self.window.set_visible(false);
@@ -465,8 +432,6 @@ impl StartMenuUi {
                 self.container.set_margin_bottom(24);
                 self.header.set_halign(gtk::Align::Center);
                 self.header.set_size_request(col_w, -1);
-                self.history_box.set_halign(gtk::Align::Center);
-                self.history_box.set_size_request(col_w, -1);
                 self.suggest_box.set_halign(gtk::Align::Center);
                 self.suggest_box.set_size_request(col_w, -1);
                 self.content_box.set_halign(gtk::Align::Center);
@@ -481,8 +446,6 @@ impl StartMenuUi {
                 self.container.set_margin_bottom(150);
                 self.header.set_halign(gtk::Align::Center);
                 self.header.set_size_request(if tablet { 420 } else { 480 }, -1);
-                self.history_box.set_halign(gtk::Align::Center);
-                self.history_box.set_size_request(if tablet { 420 } else { 480 }, -1);
                 self.suggest_box.set_halign(gtk::Align::Center);
                 self.suggest_box.set_size_request(if tablet { 420 } else { 480 }, -1);
                 self.content_box.set_halign(gtk::Align::Fill);
@@ -547,52 +510,6 @@ impl StartMenuUi {
             history.truncate(MAX_HISTORY);
         }
         self.save_history();
-        self.rebuild_history_ui();
-    }
-
-    fn show_history(&self) {
-        self.history_open.set(true);
-        self.rebuild_history_ui();
-    }
-
-    fn hide_history(&self) {
-        self.history_open.set(false);
-        self.history_box.set_visible(false);
-    }
-
-    fn rebuild_history_ui(&self) {
-        while let Some(child) = self.history_box.first_child() {
-            self.history_box.remove(&child);
-        }
-        let query_empty = self.search.text().trim().is_empty();
-        let history = self.history.borrow().clone();
-        let visible = self.history_open.get() && query_empty && !history.is_empty();
-        self.history_box.set_visible(visible);
-        if !visible {
-            return;
-        }
-        let title = gtk::Label::new(Some("最近搜索"));
-        title.add_css_class("start-history-title");
-        title.set_halign(gtk::Align::Start);
-        self.history_box.append(&title);
-        for entry in history {
-            let row = gtk::Button::new();
-            row.add_css_class("start-history-row");
-            row.set_tooltip_text(Some("填入搜索"));
-            let label = gtk::Label::new(Some(&entry));
-            label.add_css_class("start-history-label");
-            label.set_halign(gtk::Align::Start);
-            label.set_hexpand(true);
-            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            row.set_child(Some(&label));
-            let search = self.search.clone();
-            let entry_for_click = entry.clone();
-            row.connect_clicked(move |_| {
-                search.set_text(&entry_for_click);
-                search.set_position(-1);
-            });
-            self.history_box.append(&row);
-        }
     }
 
     fn history_path() -> PathBuf {
@@ -674,7 +591,8 @@ impl StartMenuUi {
         self.search.grab_focus();
     }
 
-    /// 重建搜索框下方的联想下拉：查询为空时隐藏；否则列出最多 N 个匹配应用。
+    /// 重建搜索框下方的下拉：查询为空时隐藏；查询非空时先列匹配的搜索历史，
+    /// 再列最多 N 个匹配应用（联想），点击历史填入、点击应用直接启动。
     fn rebuild_suggestions(self: &Rc<Self>) {
         while let Some(child) = self.suggest_box.first_child() {
             self.suggest_box.remove(&child);
@@ -684,46 +602,88 @@ impl StartMenuUi {
             self.suggest_box.set_visible(false);
             return;
         }
+        let query_lower = query.to_lowercase();
+        let history_matches: Vec<String> = self
+            .history
+            .borrow()
+            .iter()
+            .filter(|entry| entry.to_lowercase().contains(&query_lower))
+            .take(3)
+            .cloned()
+            .collect();
         let matches = self.filtered_sorted_apps();
-        if matches.is_empty() {
+        let has_history = !history_matches.is_empty();
+        if !has_history && matches.is_empty() {
             self.suggest_box.set_visible(false);
             return;
         }
-        for app in matches.iter().take(MAX_SUGGESTIONS) {
-            let row = gtk::Button::new();
-            row.add_css_class("start-suggest-row");
-            row.set_tooltip_text(Some(&app.name));
-            let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-            line.set_valign(gtk::Align::Center);
-            line.set_hexpand(true);
-            let icon = papapad_builtin_icon(&app.desktop_id, 24).unwrap_or_else(|| {
-                app_icon_widget(app.icon.as_deref(), &app.name, 24, "start-app-fallback-sm")
-            });
-            let name = gtk::Label::new(Some(&app.name));
-            name.add_css_class("start-suggest-label");
-            name.set_halign(gtk::Align::Start);
-            name.set_hexpand(true);
-            name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            line.append(&icon);
-            line.append(&name);
-            row.set_child(Some(&line));
+        if has_history {
+            let title = gtk::Label::new(Some("搜索历史"));
+            title.add_css_class("start-history-title");
+            title.set_halign(gtk::Align::Start);
+            self.suggest_box.append(&title);
+            for entry in history_matches {
+                let row = gtk::Button::new();
+                row.add_css_class("start-history-row");
+                row.set_tooltip_text(Some("填入搜索"));
+                let label = gtk::Label::new(Some(&entry));
+                label.add_css_class("start-history-label");
+                label.set_halign(gtk::Align::Start);
+                label.set_hexpand(true);
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                row.set_child(Some(&label));
+                let search = self.search.clone();
+                let entry_for_click = entry.clone();
+                row.connect_clicked(move |_| {
+                    search.set_text(&entry_for_click);
+                    search.set_position(-1);
+                });
+                self.suggest_box.append(&row);
+            }
+        }
+        if !matches.is_empty() {
+            if has_history {
+                let title = gtk::Label::new(Some("应用"));
+                title.add_css_class("start-history-title");
+                title.set_halign(gtk::Align::Start);
+                self.suggest_box.append(&title);
+            }
+            for app in matches.iter().take(MAX_SUGGESTIONS) {
+                let row = gtk::Button::new();
+                row.add_css_class("start-suggest-row");
+                row.set_tooltip_text(Some(&app.name));
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                line.set_valign(gtk::Align::Center);
+                line.set_hexpand(true);
+                let icon = papapad_builtin_icon(&app.desktop_id, 24).unwrap_or_else(|| {
+                    app_icon_widget(app.icon.as_deref(), &app.name, 24, "start-app-fallback-sm")
+                });
+                let name = gtk::Label::new(Some(&app.name));
+                name.add_css_class("start-suggest-label");
+                name.set_halign(gtk::Align::Start);
+                name.set_hexpand(true);
+                name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                line.append(&icon);
+                line.append(&name);
+                row.set_child(Some(&line));
 
-            let commands = self.commands.clone();
-            let desktop_id = app.desktop_id.clone();
-            let query_for_history = query.clone();
-            let weak = Rc::downgrade(self);
-            row.connect_clicked(move |_| {
-                if let Err(error) = commands.try_send(AppCommand::LaunchApp {
-                    desktop_id: desktop_id.clone(),
-                }) {
-                    warn!(%error, desktop_id = %desktop_id, "从搜索联想启动应用失败");
-                }
-                if let Some(ui) = weak.upgrade() {
-                    ui.push_history(&query_for_history);
-                    ui.close();
-                }
-            });
-            self.suggest_box.append(&row);
+                let commands = self.commands.clone();
+                let desktop_id = app.desktop_id.clone();
+                let query_for_history = query.clone();
+                let weak = Rc::downgrade(self);
+                row.connect_clicked(move |_| {
+                    if let Err(error) = commands.try_send(AppCommand::LaunchApp {
+                        desktop_id: desktop_id.clone(),
+                    }) {
+                        warn!(%error, desktop_id = %desktop_id, "从搜索联想启动应用失败");
+                    }
+                    if let Some(ui) = weak.upgrade() {
+                        ui.push_history(&query_for_history);
+                        ui.close();
+                    }
+                });
+                self.suggest_box.append(&row);
+            }
         }
         self.suggest_box.set_visible(true);
     }

@@ -160,7 +160,7 @@ pub enum FormFactor {
 - **数据源**：扫描 XDG `.desktop` 文件（`/usr/share/applications`、`~/.local/share/applications`），读取图标、本地化中文名、分类与执行命令，支持按使用频率排序。
 - **全屏 + 动态留白**：全屏 `Layer::Overlay` 表面按当前形态与 Dock 位置动态设置四边 margin；内容区使用 **Acrylic 亚克力**材质、把顶栏 / Dock 留出来（平板露顶栏、桌面露 Dock，互不遮挡，仍可点）。
 - **两种应用形态**（`dock.start_menu_layout`）：`Column` 居中单列 A–Z / `Fullscreen` 全屏图标网格；打开**不**自动聚焦搜索框，关闭再打开**清空**搜索。
-- **搜索体验**：打开不自动聚焦，但未聚焦时直接键入可打印字符会立即聚焦搜索框并输入；输入后搜索框下方展开联想下拉（最多 6 条匹配应用，点击直接启动）；聚焦且为空时展开最近搜索（历史）并点击填入；历史落盘 `~/.local/share/papapad/search_history.txt`（最多 8 条）。
+- **搜索体验**：打开不自动聚焦，但未聚焦时直接键入可打印字符会立即聚焦搜索框并输入；查询为空时不弹出下拉；**输入后**搜索框下方展开下拉，先列匹配的搜索历史（最多 3 条，点击填入）再列联想匹配应用（最多 6 条，点击直接启动）；历史落盘 `~/.local/share/papapad/search_history.txt`（最多 8 条）。
 - **左下角常驻**：竖排三个 papapad 应用（设置 / 日历 / 应用中心），纯图标、无背景底色、悬停 tooltip、点击直达。
 
 ### 模块 5：触控手势引擎（Touch Gesture Engine）

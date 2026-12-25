@@ -3,3 +3,6 @@
 *.pdb
 .DS_Store
 Thumbs.db
+
+# fcitx5 bridge CMake 构建产物
+fcitx-bridge/build/

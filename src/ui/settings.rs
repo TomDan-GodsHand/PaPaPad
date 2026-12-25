@@ -20,7 +20,7 @@ use gtk4::prelude::*;
 use tracing::warn;
 
 use crate::core::config::{
-    CLOCK_FORMAT_PRESETS, Config, DEFAULT_CLOCK_FORMAT, DockPosition, StartMenuLayout,
+    CLOCK_FORMAT_PRESETS, Config, DEFAULT_CLOCK_FORMAT, DockPosition, IdleProfile, StartMenuLayout,
     SurfaceMaterial, WindowScope, config_path, format_clock, style_path,
 };
 use crate::core::state::{ModePolicy, ThemeScheme};
@@ -217,8 +217,13 @@ impl SettingsCtx {
         let pct = read_battery_pct().unwrap_or(0);
         let status = read_battery_status().unwrap_or_else(|| "未知".into());
         let profile = run_cmd("powerprofilesctl", &["get"]).unwrap_or_else(|| "balanced".into());
+        let source = if crate::backend::battery::external_power_online() {
+            "已接通电源 · 应用「通电时」策略"
+        } else {
+            "使用电池 · 应用「不通电（电池）时」策略"
+        };
         self.power_status_label
-            .set_text(&format!("当前电量：{pct}% · 状态：{status}"));
+            .set_text(&format!("当前电量：{pct}% · 状态：{status} · {source}"));
         for (p, btn) in self.power_buttons.borrow().iter() {
             if p == profile.trim() {
                 btn.add_css_class("is-active");
@@ -1369,89 +1374,16 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
     power_card.append(&auto_hint);
     power.append(&power_card);
 
-    // 可折叠 SettingsExpander：空闲与锁屏超时
-    let idle_lock = spin(10.0, 3600.0, config.idle.lock_after_secs as f64);
-    let idle_off = spin(10.0, 7200.0, config.idle.display_off_after_secs as f64);
-    let idle_sleep = spin(0.0, 86400.0, config.idle.sleep_after_secs as f64);
-    let idle_hibernate = spin(0.0, 86400.0, config.idle.hibernate_after_secs as f64);
-    let idle_summary = Rc::new(RefCell::new(format!(
-        "锁屏 {}s · 息屏 {}s · 睡眠 {}s · 休眠 {}s",
-        config.idle.lock_after_secs,
-        config.idle.display_off_after_secs,
-        config.idle.sleep_after_secs,
-        config.idle.hibernate_after_secs
-    )));
-    let (idle_exp, idle_body, idle_sub_label) =
-        settings_expander("空闲锁屏与电源超时", &idle_summary.borrow());
-    let _ = idle_summary;
-    idle_body.append(&inline_row("空闲锁定（秒）", "超时启动自研锁屏", &idle_lock));
-    idle_body.append(&inline_row("关闭显示器（秒）", "必须 ≥ 锁定时间", &idle_off));
-    idle_body.append(&inline_row("睡眠 Modern Standby（秒）", "设为 0 关闭自动睡眠", &idle_sleep));
-    idle_body.append(&inline_row("睡眠后转休眠（秒）", "设为 0 不转休眠", &idle_hibernate));
-    {
-        let bind_idle = |sp: &gtk::SpinButton,
-                         ctx_w: std::rc::Weak<SettingsCtx>,
-                         lock_s: gtk::SpinButton,
-                         off_s: gtk::SpinButton,
-                         sleep_s: gtk::SpinButton,
-                         hib_s: gtk::SpinButton,
-                         sub_lbl: gtk::Label| {
-            sp.connect_value_changed(move |_| {
-                let l = lock_s.value().round() as u64;
-                let o = (off_s.value().round() as u64).max(l);
-                let sl = sleep_s.value().round() as u64;
-                let sl = if sl > 0 { sl.max(o) } else { 0 };
-                let h = if sl > 0 { hib_s.value().round() as u64 } else { 0 };
-                sub_lbl.set_text(&format!("锁屏 {l}s · 息屏 {o}s · 睡眠 {sl}s · 休眠 {h}s"));
-                if let Some(ctx) = ctx_w.upgrade() {
-                    let mut cfg = ctx.config.borrow_mut();
-                    cfg.idle.lock_after_secs = l;
-                    cfg.idle.display_off_after_secs = o;
-                    cfg.idle.sleep_after_secs = sl;
-                    cfg.idle.hibernate_after_secs = h;
-                    drop(cfg);
-                    ctx.mark_dirty();
-                }
-            });
-        };
-        bind_idle(
-            &idle_lock,
-            Rc::downgrade(&ctx),
-            idle_lock.clone(),
-            idle_off.clone(),
-            idle_sleep.clone(),
-            idle_hibernate.clone(),
-            idle_sub_label.clone(),
-        );
-        bind_idle(
-            &idle_off,
-            Rc::downgrade(&ctx),
-            idle_lock.clone(),
-            idle_off.clone(),
-            idle_sleep.clone(),
-            idle_hibernate.clone(),
-            idle_sub_label.clone(),
-        );
-        bind_idle(
-            &idle_sleep,
-            Rc::downgrade(&ctx),
-            idle_lock.clone(),
-            idle_off.clone(),
-            idle_sleep.clone(),
-            idle_hibernate.clone(),
-            idle_sub_label.clone(),
-        );
-        bind_idle(
-            &idle_hibernate,
-            Rc::downgrade(&ctx),
-            idle_lock.clone(),
-            idle_off.clone(),
-            idle_sleep.clone(),
-            idle_hibernate.clone(),
-            idle_sub_label.clone(),
-        );
-    }
-    power.append(&idle_exp);
+    // 可折叠 SettingsExpander：通电与不通电（电池）各一套空闲与锁屏超时
+    let idle_hint = gtk::Label::new(Some(
+        "两套策略按当前供电状态自动切换：通电可设为只锁屏息屏、不睡眠不休眠（适合长时间任务）；不通电时用更短的超时保续航。修改后点击右上角「应用」生效。",
+    ));
+    idle_hint.add_css_class("settings-row-desc");
+    idle_hint.set_xalign(0.0);
+    idle_hint.set_wrap(true);
+    power.append(&idle_hint);
+    power.append(&build_idle_profile_expander(&ctx, false));
+    power.append(&build_idle_profile_expander(&ctx, true));
     stack.add_named(&power, Some("power"));
 
     // ── 页面 4：网络和 Internet ────────────────────────────────────────
@@ -2462,6 +2394,97 @@ fn spin(min: f64, max: f64, val: f64) -> gtk::SpinButton {
     s.set_width_chars(6);
     s.set_value(val);
     s
+}
+
+fn idle_profile_summary(profile: &IdleProfile) -> String {
+    let off_text = |secs: u64| {
+        if secs == 0 {
+            "关闭".to_string()
+        } else {
+            format!("{secs}s")
+        }
+    };
+    format!(
+        "锁屏 {}s · 息屏 {}s · 睡眠 {} · 休眠 {}",
+        profile.lock_after_secs,
+        profile.display_off_after_secs,
+        off_text(profile.sleep_after_secs),
+        off_text(profile.hibernate_after_secs)
+    )
+}
+
+/// 构建一套空闲超时展开器：`battery == false` 对应 [idle.ac]，`true` 对应 [idle.battery]。
+fn build_idle_profile_expander(ctx: &Rc<SettingsCtx>, battery: bool) -> gtk::Box {
+    let (title, profile) = {
+        let cfg = ctx.config.borrow();
+        if battery {
+            ("不通电（电池）时", cfg.idle.battery.clone())
+        } else {
+            ("通电时", cfg.idle.ac.clone())
+        }
+    };
+    let lock_s = spin(10.0, 3600.0, profile.lock_after_secs as f64);
+    let off_s = spin(10.0, 7200.0, profile.display_off_after_secs as f64);
+    let sleep_s = spin(0.0, 86400.0, profile.sleep_after_secs as f64);
+    let hib_s = spin(0.0, 86400.0, profile.hibernate_after_secs as f64);
+    let (expander, body, sub_label) = settings_expander(title, &idle_profile_summary(&profile));
+    body.append(&inline_row("空闲锁定（秒）", "超时启动自研锁屏", &lock_s));
+    body.append(&inline_row("关闭显示器（秒）", "不早于锁定时间", &off_s));
+    body.append(&inline_row(
+        "睡眠 Modern Standby（秒）",
+        "0 = 不自动睡眠，适合长时间运行任务",
+        &sleep_s,
+    ));
+    body.append(&inline_row(
+        "睡眠后转休眠（秒）",
+        "0 = 不转休眠；仅在启用睡眠时生效",
+        &hib_s,
+    ));
+
+    let bind = |sp: &gtk::SpinButton| {
+        let weak = Rc::downgrade(ctx);
+        let lock = lock_s.clone();
+        let off = off_s.clone();
+        let sleep = sleep_s.clone();
+        let hib = hib_s.clone();
+        let sub = sub_label.clone();
+        sp.connect_value_changed(move |_| {
+            let profile = IdleProfile {
+                lock_after_secs: lock.value().round() as u64,
+                display_off_after_secs: off.value().round() as u64,
+                sleep_after_secs: sleep.value().round() as u64,
+                hibernate_after_secs: hib.value().round() as u64,
+            }
+            .normalized();
+            // 把约束修正写回控件（如息屏不得早于锁定），让界面与生效值一致。
+            for (widget, value) in [
+                (&lock, profile.lock_after_secs),
+                (&off, profile.display_off_after_secs),
+                (&sleep, profile.sleep_after_secs),
+                (&hib, profile.hibernate_after_secs),
+            ] {
+                if widget.value().round() as u64 != value {
+                    widget.set_value(value as f64);
+                }
+            }
+            sub.set_text(&idle_profile_summary(&profile));
+            if let Some(ctx) = weak.upgrade() {
+                let mut cfg = ctx.config.borrow_mut();
+                if battery {
+                    cfg.idle.battery = profile;
+                } else {
+                    cfg.idle.ac = profile;
+                }
+                drop(cfg);
+                ctx.mark_dirty();
+            }
+        });
+    };
+    bind(&lock_s);
+    bind(&off_s);
+    bind(&sleep_s);
+    bind(&hib_s);
+    expander
 }
 
 fn clear_box(container: &gtk::Box) {

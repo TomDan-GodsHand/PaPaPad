@@ -15,6 +15,8 @@ use evdev::{Device, EventSummary, KeyCode};
 use futures_util::StreamExt;
 use tracing::{info, warn};
 
+use crate::backend::battery::external_power_online;
+use crate::core::config::IdleConfig;
 use crate::protocol::AppEvent;
 
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
@@ -38,11 +40,9 @@ fn run_idle(
     events: Sender<AppEvent>,
     config_rx: tokio::sync::watch::Receiver<crate::core::config::Config>,
 ) {
-    let init_idle = config_rx.borrow().idle.clone();
-    let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", init_idle.lock_after_secs);
-    let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", init_idle.display_off_after_secs);
-    let sleep_after = env_secs_opt("PAPAPAD_IDLE_SLEEP_SECS", init_idle.sleep_after_secs);
-    let hibernate_after = env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", init_idle.hibernate_after_secs);
+    let mut external_power = external_power_online();
+    let (lock_after, off_after, sleep_after, hibernate_after) =
+        active_timeouts(&config_rx.borrow().idle, external_power);
     // 接管电源键：否则 logind 默认 HandlePowerKey=poweroff 会把“按电源键唤醒”变成关机，
     // 表现为屏幕亮一下又黑。抑制后由本进程 evdev idle 把电源键当普通活动唤醒显示器。
     let mut power_inhibitor = spawn_power_key_inhibitor();
@@ -50,6 +50,8 @@ fn run_idle(
     let mut devices = collect_devices();
     info!(
         count = devices.len(),
+        external_power,
+        profile = if external_power { "ac" } else { "battery" },
         lock_after_secs = lock_after.as_secs(),
         off_after_secs = off_after.as_secs(),
         sleep_after_secs = sleep_after.map(|d| d.as_secs()).unwrap_or(0),
@@ -275,12 +277,24 @@ fn run_idle(
             }
         }
 
+        // 供电状态实时切换空闲策略：通电用 [idle.ac]，拔电用 [idle.battery]。
+        let current_external_power = external_power_online();
+        if current_external_power != external_power {
+            external_power = current_external_power;
+            let switched = active_timeouts(&config_rx.borrow().idle, external_power);
+            info!(
+                external_power,
+                profile = if external_power { "ac" } else { "battery" },
+                lock_after_secs = switched.0.as_secs(),
+                off_after_secs = switched.1.as_secs(),
+                sleep_after_secs = switched.2.map(|d| d.as_secs()).unwrap_or(0),
+                hibernate_after_secs = switched.3.map(|d| d.as_secs()).unwrap_or(0),
+                "电源状态变化 → 切换空闲策略"
+            );
+        }
         let idle_cfg = config_rx.borrow().idle.clone();
-        let lock_after = env_secs("PAPAPAD_IDLE_LOCK_SECS", idle_cfg.lock_after_secs);
-        let off_after = env_secs("PAPAPAD_IDLE_OFF_SECS", idle_cfg.display_off_after_secs);
-        let sleep_after = env_secs_opt("PAPAPAD_IDLE_SLEEP_SECS", idle_cfg.sleep_after_secs);
-        let hibernate_after =
-            env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", idle_cfg.hibernate_after_secs);
+        let (lock_after, off_after, sleep_after, hibernate_after) =
+            active_timeouts(&idle_cfg, external_power);
         let idle = last_activity.elapsed();
         if idle >= lock_after && !lock_triggered {
             info!(idle_secs = idle.as_secs(), "空闲超时 → 启动自研锁屏");
@@ -318,6 +332,20 @@ fn run_idle(
             }
         }
     }
+}
+
+/// 当前电源来源对应的空闲阈值（先归一化，再应用调试环境变量覆盖）。
+fn active_timeouts(
+    idle: &IdleConfig,
+    external_power: bool,
+) -> (Duration, Duration, Option<Duration>, Option<Duration>) {
+    let profile = idle.profile(external_power).normalized();
+    (
+        env_secs("PAPAPAD_IDLE_LOCK_SECS", profile.lock_after_secs),
+        env_secs("PAPAPAD_IDLE_OFF_SECS", profile.display_off_after_secs),
+        env_secs_opt("PAPAPAD_IDLE_SLEEP_SECS", profile.sleep_after_secs),
+        env_secs_opt("PAPAPAD_IDLE_HIBERNATE_SECS", profile.hibernate_after_secs),
+    )
 }
 
 fn env_secs(name: &str, default: u64) -> Duration {

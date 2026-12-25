@@ -47,10 +47,16 @@ max_pct = 100
 hysteresis_pct = 3
 step_interval_ms = 40
 
-[idle]
+[idle.ac]
 lock_after_secs = 300
 display_off_after_secs = 480
-sleep_after_secs = 900
+sleep_after_secs = 0
+hibernate_after_secs = 0
+
+[idle.battery]
+lock_after_secs = 180
+display_off_after_secs = 300
+sleep_after_secs = 600
 hibernate_after_secs = 1800
 
 [wallpaper]

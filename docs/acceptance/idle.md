@@ -83,3 +83,16 @@
 - idle 逻辑：到点 `systemctl hibernate`（新线程，stdout/stderr 静默，成功/失败写日志）；`hibernate_triggered` 防重复，任何活动/电源键唤醒后清除重新武装；系统在睡眠前仍由 logind PrepareForSleep 触发自研锁屏。
 - **本机当前 hibernate 不可用**：`busctl ... CanHibernate` 返回 `s "na"`；只有 3.8G zram swap，无磁盘 swap/resume 参数（cmdline 无 `resume=`）。所以设了时间后到点会尝试 `systemctl hibernate` 并失败（日志会警告），不会真的休眠。要启用 Windows 式硬盘休眠需要 root 配置 btrfs swapfile（≥ RAM 大小）、`resume=UUID=... resume_offset=...`、resume hook / initramfs，再验证；尚未做。
 - 构建/测试状态：见后续提交日志。
+
+## 2026-12-24 空闲策略按通电/电池拆分
+
+- 需求：通电时只锁屏息屏、不睡眠不休眠（长时间运行任务）；不通电时用更短超时保续航。
+- `[idle]` 配置改为 `[idle.ac]` / `[idle.battery]` 两套，每套含 `lock_after_secs` / `display_off_after_secs` / `sleep_after_secs` / `hibernate_after_secs`。
+  - 通电默认：300 / 480 / 0 / 0（不自动睡眠、不自动休眠）。
+  - 电池默认：180 / 300 / 600 / 1800（保续航）。
+- 兼容：旧版扁平 `[idle]` 字段缺失项按旧默认 300/480/900/1800 补齐后同时迁移到 ac 和 battery，升级后原有行为不变；保存时写新结构。
+- `IdleProfile::normalized()` 统一约束：息屏 ≥ 锁定；睡眠为 0 或 ≥ 息屏；未启用睡眠时休眠归 0；设置控件与 idle 后端共用。
+- `src/backend/battery.rs` 暴露 `external_power_online()`；`idle.rs` 每轮循环读取外接电源在线状态，变化时记录“电源状态变化 → 切换空闲策略”并即时应用对应阈值，无需重启；`PAPAPAD_IDLE_*_SECS` 调试覆盖仍作用于当前生效档。
+- 设置页“电源与锁屏”拆为“通电时”和“不通电（电池）时”两个可折叠分组；电源状态文本显示当前供电来源与生效策略；修改非法值会回写纠正控件。
+- `scripts/install-hibernate.sh` 适配新结构（电池档非 0 → 通电档非 0 → 旧扁平 → 1800），HibernateDelaySec 仍是 systemd 全局单值，两套策略共用。
+- 待真机验证：插拔电源后自动切换阈值、通电长时间不休眠、电池到点唤醒/休眠链路。

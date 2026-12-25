@@ -127,7 +127,9 @@ fn external_power_online_in(root: &std::path::Path) -> bool {
     })
 }
 
-fn external_power_online() -> bool {
+/// 当前是否有外接电源在线（AC / USB 等非 BAT 节点的 `online == 1`）。
+/// idle 线程与设置页据此在“通电/电池”两套空闲策略间切换。
+pub(crate) fn external_power_online() -> bool {
     external_power_online_in(std::path::Path::new("/sys/class/power_supply"))
 }
 

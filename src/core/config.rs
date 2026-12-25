@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::core::state::{ModePolicy, ThemeScheme};
 
@@ -327,7 +327,7 @@ impl Default for BrightnessConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct IdleConfig {
+pub struct IdleProfile {
     pub lock_after_secs: u64,
     pub display_off_after_secs: u64,
     /// 空闲后进入 Modern Standby（Linux s2idle suspend）的秒数；0 = 关闭。
@@ -337,14 +337,165 @@ pub struct IdleConfig {
     pub hibernate_after_secs: u64,
 }
 
-impl Default for IdleConfig {
+impl Default for IdleProfile {
     fn default() -> Self {
         Self {
             lock_after_secs: 300,
             display_off_after_secs: 480,
-            sleep_after_secs: 900,
+            // 通电默认只锁屏息屏，不自动睡眠/休眠，方便长时间运行任务。
+            sleep_after_secs: 0,
+            hibernate_after_secs: 0,
+        }
+    }
+}
+
+impl IdleProfile {
+    /// 不通电时的保续航默认值：更快锁屏/息屏/睡眠，睡眠后按 Hibernate after 转休眠。
+    fn battery_default() -> Self {
+        Self {
+            lock_after_secs: 180,
+            display_off_after_secs: 300,
+            sleep_after_secs: 600,
             hibernate_after_secs: 1800,
         }
+    }
+
+    /// 归一化为合法时间链：息屏 ≥ 锁定；睡眠为 0 或 ≥ 息屏；未启用睡眠时休眠为 0。
+    pub fn normalized(&self) -> Self {
+        let lock = self.lock_after_secs.max(1);
+        let off = self.display_off_after_secs.max(lock);
+        let sleep = if self.sleep_after_secs > 0 {
+            self.sleep_after_secs.max(off)
+        } else {
+            0
+        };
+        let hibernate = if sleep > 0 {
+            self.hibernate_after_secs
+        } else {
+            0
+        };
+        Self {
+            lock_after_secs: lock,
+            display_off_after_secs: off,
+            sleep_after_secs: sleep,
+            hibernate_after_secs: hibernate,
+        }
+    }
+}
+
+/// 空闲锁屏与电源超时：通电（`ac`）与不通电（`battery`）各一套策略。
+///
+/// 兼容旧版扁平字段 `[idle] lock_after_secs = ...`：未出现新字段时，旧值同时
+/// 迁移到 `ac` 和 `battery`（缺失字段按旧默认值 300/480/900/1800 补齐），
+/// 因此升级后行为保持不变；新配置请使用 `[idle.ac]` / `[idle.battery]`。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct IdleConfig {
+    pub ac: IdleProfile,
+    pub battery: IdleProfile,
+}
+
+impl Default for IdleConfig {
+    fn default() -> Self {
+        Self {
+            ac: IdleProfile::default(),
+            battery: IdleProfile::battery_default(),
+        }
+    }
+}
+
+impl IdleConfig {
+    /// 当前供电状态下生效的空闲策略。
+    pub fn profile(&self, external_power: bool) -> &IdleProfile {
+        if external_power {
+            &self.ac
+        } else {
+            &self.battery
+        }
+    }
+}
+
+/// 旧版扁平 `[idle]` 的缺省值（升级迁移时保持原语义）。
+fn legacy_idle_profile() -> IdleProfile {
+    IdleProfile {
+        lock_after_secs: 300,
+        display_off_after_secs: 480,
+        sleep_after_secs: 900,
+        hibernate_after_secs: 1800,
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct IdleProfileDe {
+    lock_after_secs: Option<u64>,
+    display_off_after_secs: Option<u64>,
+    sleep_after_secs: Option<u64>,
+    hibernate_after_secs: Option<u64>,
+}
+
+impl IdleProfileDe {
+    /// 缺失字段按给定 base 补齐（ac 用通电默认，battery 用电池默认）。
+    fn resolve(&self, base: &IdleProfile) -> IdleProfile {
+        IdleProfile {
+            lock_after_secs: self.lock_after_secs.unwrap_or(base.lock_after_secs),
+            display_off_after_secs: self
+                .display_off_after_secs
+                .unwrap_or(base.display_off_after_secs),
+            sleep_after_secs: self.sleep_after_secs.unwrap_or(base.sleep_after_secs),
+            hibernate_after_secs: self
+                .hibernate_after_secs
+                .unwrap_or(base.hibernate_after_secs),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct IdleConfigDe {
+    ac: Option<IdleProfileDe>,
+    battery: Option<IdleProfileDe>,
+    lock_after_secs: Option<u64>,
+    display_off_after_secs: Option<u64>,
+    sleep_after_secs: Option<u64>,
+    hibernate_after_secs: Option<u64>,
+}
+
+impl<'de> Deserialize<'de> for IdleConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let de = IdleConfigDe::deserialize(deserializer)?;
+        let has_flat = de.lock_after_secs.is_some()
+            || de.display_off_after_secs.is_some()
+            || de.sleep_after_secs.is_some()
+            || de.hibernate_after_secs.is_some();
+        let legacy = has_flat.then(|| {
+            let fallback = legacy_idle_profile();
+            IdleProfile {
+                lock_after_secs: de.lock_after_secs.unwrap_or(fallback.lock_after_secs),
+                display_off_after_secs: de
+                    .display_off_after_secs
+                    .unwrap_or(fallback.display_off_after_secs),
+                sleep_after_secs: de.sleep_after_secs.unwrap_or(fallback.sleep_after_secs),
+                hibernate_after_secs: de
+                    .hibernate_after_secs
+                    .unwrap_or(fallback.hibernate_after_secs),
+            }
+        });
+        let ac = de
+            .ac
+            .map(|profile| profile.resolve(&IdleProfile::default()))
+            .or_else(|| legacy.clone())
+            .unwrap_or_default()
+            .normalized();
+        let battery = de
+            .battery
+            .map(|profile| profile.resolve(&IdleProfile::battery_default()))
+            .or(legacy)
+            .unwrap_or_else(IdleProfile::battery_default)
+            .normalized();
+        Ok(Self { ac, battery })
     }
 }
 
@@ -478,5 +629,108 @@ mod tests {
         assert_eq!(parsed.brightness.max_pct, 100);
         assert_eq!(parsed.brightness.hysteresis_pct, 3);
         assert_eq!(parsed.brightness.step_interval_ms, 40);
+    }
+
+    #[test]
+    fn idle_defaults_split_ac_and_battery() {
+        let cfg = IdleConfig::default();
+        assert_eq!(
+            cfg.ac,
+            IdleProfile {
+                lock_after_secs: 300,
+                display_off_after_secs: 480,
+                sleep_after_secs: 0,
+                hibernate_after_secs: 0,
+            }
+        );
+        assert_eq!(
+            cfg.battery,
+            IdleProfile {
+                lock_after_secs: 180,
+                display_off_after_secs: 300,
+                sleep_after_secs: 600,
+                hibernate_after_secs: 1800,
+            }
+        );
+        assert_eq!(cfg.profile(true), &cfg.ac);
+        assert_eq!(cfg.profile(false), &cfg.battery);
+    }
+
+    #[test]
+    fn legacy_flat_idle_fields_migrate_to_both_profiles() {
+        let parsed =
+            Config::parse("[idle]\nlock_after_secs = 111\nsleep_after_secs = 0\n").unwrap();
+        // 旧配置缺失字段按旧默认值补齐，并同时迁移到通电/电池两套策略。
+        for profile in [&parsed.idle.ac, &parsed.idle.battery] {
+            assert_eq!(profile.lock_after_secs, 111);
+            assert_eq!(profile.display_off_after_secs, 480);
+            assert_eq!(profile.sleep_after_secs, 0);
+            // 未启用睡眠时归一化掉休眠延迟。
+            assert_eq!(profile.hibernate_after_secs, 0);
+        }
+    }
+
+    #[test]
+    fn idle_ac_and_battery_profiles_parse_independently() {
+        let parsed = Config::parse(
+            "[idle.ac]\nlock_after_secs = 60\ndisplay_off_after_secs = 120\nsleep_after_secs = 0\nhibernate_after_secs = 600\n\
+             [idle.battery]\nlock_after_secs = 30\nsleep_after_secs = 300\n",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.idle.ac,
+            IdleProfile {
+                lock_after_secs: 60,
+                display_off_after_secs: 120,
+                sleep_after_secs: 0,
+                hibernate_after_secs: 0,
+            }
+        );
+        assert_eq!(
+            parsed.idle.battery,
+            IdleProfile {
+                lock_after_secs: 30,
+                display_off_after_secs: 300,
+                sleep_after_secs: 300,
+                hibernate_after_secs: 1800,
+            }
+        );
+    }
+
+    #[test]
+    fn idle_profile_normalization_enforces_ordering() {
+        let normalized = IdleProfile {
+            lock_after_secs: 300,
+            display_off_after_secs: 100,
+            sleep_after_secs: 200,
+            hibernate_after_secs: 600,
+        }
+        .normalized();
+        assert_eq!(
+            normalized,
+            IdleProfile {
+                lock_after_secs: 300,
+                display_off_after_secs: 300,
+                sleep_after_secs: 300,
+                hibernate_after_secs: 600,
+            }
+        );
+        let no_sleep = IdleProfile {
+            lock_after_secs: 1,
+            display_off_after_secs: 2,
+            sleep_after_secs: 0,
+            hibernate_after_secs: 999,
+        }
+        .normalized();
+        assert_eq!(no_sleep.hibernate_after_secs, 0);
+    }
+
+    #[test]
+    fn idle_config_serialization_roundtrips() {
+        let text = toml::to_string_pretty(&Config::default()).unwrap();
+        let reparsed = Config::parse(&text).unwrap();
+        assert_eq!(reparsed, Config::default());
+        assert!(text.contains("[idle.ac]"));
+        assert!(text.contains("[idle.battery]"));
     }
 }

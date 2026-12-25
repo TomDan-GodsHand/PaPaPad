@@ -148,9 +148,18 @@ try:
     import tomllib
     with open(path, "rb") as f:
         config = tomllib.load(f)
-    value = config.get("idle", {}).get("hibernate_after_secs", delay)
-    if isinstance(value, int) and value > 0:
-        delay = value
+    idle = config.get("idle", {})
+    # 新配置分通电/电池两套；HibernateDelaySec 是系统级单值，优先取电池档的非 0 值。
+    candidates = []
+    for profile in ("battery", "ac"):
+        section = idle.get(profile)
+        if isinstance(section, dict):
+            candidates.append(section.get("hibernate_after_secs"))
+    candidates.append(idle.get("hibernate_after_secs"))  # 旧版扁平字段
+    for value in candidates:
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            delay = value
+            break
 except Exception:
     pass
 print(delay)
@@ -159,7 +168,7 @@ PY
 mkdir -p /etc/systemd/sleep.conf.d
 printf '[Sleep]\nHibernateDelaySec=%ss\n' "$HIBERNATE_DELAY" > "$SLEEP_DROPIN"
 echo "HibernateDelaySec=${HIBERNATE_DELAY}s（Modern Standby 后转休眠）→ $SLEEP_DROPIN"
-echo "（PaPaPad 设置里改“睡眠后转休眠”后，需重新运行本脚本同步此值）"
+echo "（PaPaPad 设置里改“睡眠后转休眠”后，需重新运行本脚本同步此值；通电/电池共用此系统级延迟，脚本优先取电池档非 0 值）"
 
 mkinitcpio -P
 

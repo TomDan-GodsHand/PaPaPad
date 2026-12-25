@@ -24,17 +24,33 @@ use crate::core::state::{AppEntry, AppState, FormFactor, NiriWindow, TrayItem, T
 use crate::protocol::AppCommand;
 use crate::ui::calendar_popup::CalendarPopup;
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
-use crate::ui::metrics::DOCK_HEIGHT;
+use crate::ui::desktop_menu::build_context_menu_item;
+use crate::ui::metrics::{CONTEXT_MENU_LIST_SPACING, DOCK_HEIGHT};
 use crate::ui::start_menu::StartMenuUi;
 use crate::ui::topbar::{
     build_tray_button, draw_battery_icon, draw_bluetooth_icon, populate_dbusmenu_box,
     show_tray_popover, sort_tray_items, tray_item_is_hidden,
 };
 
+/// Dock 呼出 / 折叠的滑动动画时长。
+const DOCK_ANIM_MS: u64 = 200;
+/// 平板边缘呼出后临时显示的时长，超时自动折叠。
+const DOCK_TEMP_SHOW: Duration = Duration::from_secs(4);
+
+fn dock_transition_type(position: DockPosition) -> gtk::RevealerTransitionType {
+    match position {
+        DockPosition::Bottom => gtk::RevealerTransitionType::SlideUp,
+        DockPosition::Top => gtk::RevealerTransitionType::SlideDown,
+        DockPosition::Left => gtk::RevealerTransitionType::SlideRight,
+        DockPosition::Right => gtk::RevealerTransitionType::SlideLeft,
+    }
+}
+
 pub struct DockUi {
     window: gtk::ApplicationWindow,
     hint_window: gtk::ApplicationWindow,
     hint_btn: gtk::Button,
+    revealer: gtk::Revealer,
     center_box: gtk::CenterBox,
     content: gtk::Box,
     pinned_box: gtk::Box,
@@ -60,7 +76,10 @@ pub struct DockUi {
     vertical: Cell<bool>,
     exclusive_zone: i32,
     layer_shell: bool,
-    visible: Cell<bool>,
+    /// 当前是否桌面形态（桌面常驻显示）。
+    desktop: Cell<bool>,
+    /// 平板形态下是否处于临时呼出状态。
+    revealed: Cell<bool>,
     reveal_generation: Cell<u64>,
 }
 
@@ -302,7 +321,13 @@ impl DockUi {
         system_area.append(&status_btn);
         system_area.append(&clock_btn);
         center.set_end_widget(Some(&system_area));
-        window.set_child(Some(&center));
+        // Revealer 负责呼出 / 折叠滑动动画；折叠后窗口高度为 0，不遮挡触控。
+        let revealer = gtk::Revealer::new();
+        revealer.set_transition_type(dock_transition_type(position));
+        revealer.set_transition_duration(DOCK_ANIM_MS as u32);
+        revealer.set_reveal_child(true);
+        revealer.set_child(Some(&center));
+        window.set_child(Some(&revealer));
 
         // ── 平板模式隐藏 Dock 时的边缘提示条（点击也可直接呼出） ────────
         let hint_window = gtk::ApplicationWindow::new(app);
@@ -351,6 +376,7 @@ impl DockUi {
             window,
             hint_window,
             hint_btn: hint_btn.clone(),
+            revealer,
             center_box: center,
             content,
             pinned_box,
@@ -376,7 +402,8 @@ impl DockUi {
             vertical: Cell::new(vertical),
             exclusive_zone,
             layer_shell,
-            visible: Cell::new(true),
+            desktop: Cell::new(true),
+            revealed: Cell::new(false),
             reveal_generation: Cell::new(0),
         });
         ui.refresh_clock(&config.topbar.clock_format);
@@ -400,74 +427,147 @@ impl DockUi {
                 ui.reveal_temporarily();
             }
         });
+        {
+            let weak = Rc::downgrade(&ui);
+            ui.revealer.connect_child_revealed_notify(move |revealer| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.on_revealer_child_revealed(revealer.is_child_revealed());
+                }
+            });
+        }
         let _ = WindowScope::AllWorkspaces;
         ui
     }
 
-    pub fn set_form(&self, form: FormFactor) {
+    pub fn set_form(self: &Rc<Self>, form: FormFactor) {
         let desktop = form == FormFactor::Desktop;
-        self.visible.set(desktop);
+        self.desktop.set(desktop);
         self.window.remove_css_class("mode-desktop");
         self.window.remove_css_class("mode-tablet");
         self.window.add_css_class(form.css_class());
-        if self.layer_shell {
-            self.window
-                .set_exclusive_zone(if desktop { self.exclusive_zone } else { 0 });
-        }
+        self.bump_reveal_generation();
         if desktop {
             // 桌面模式：顶栏隐藏，Dock 内显示系统区（托盘 / 状态 / 时钟）。
+            self.revealed.set(false);
             self.system_area.set_visible(true);
-            self.hint_window.set_visible(false);
+            self.hide_hint();
             if !self.window.get_visible() {
                 self.window.present();
             }
+            if !self.revealer.reveals_child() {
+                self.revealer.set_reveal_child(true);
+            }
         } else {
-            // 平板模式：恢复顶栏，Dock 默认隐藏且不显示系统区。
+            // 平板模式：恢复顶栏，Dock 默认折叠且不显示系统区。
+            self.revealed.set(false);
             self.system_area.set_visible(false);
-            self.window.set_visible(false);
             self.start_menu.close();
-            if !self.hint_window.get_visible() {
-                self.hint_window.present();
+            if !self.window.get_visible() {
+                // 首次进入平板：直接以折叠态映射，避免启动时闪出 Dock。
+                self.revealer.set_reveal_child(false);
+                self.window.present();
+                self.show_hint();
+            } else {
+                self.collapse_visual();
             }
         }
+        self.sync_exclusive_zone();
         info!(
             ?form,
             desktop,
             window_visible = self.window.get_visible(),
             hint_visible = self.hint_window.get_visible(),
+            dock_revealed = self.revealer.is_child_revealed(),
             position = ?self.position.get(),
             "Dock 应用形态"
         );
     }
 
-    /// 桌面模式下确保 Dock 表面处于映射状态（自愈）。
+    /// 确保 Dock 表面处于映射状态（桌面自愈与显示器恢复都走这里）。
     pub fn ensure_visible(&self, reason: &str) {
-        if !self.visible.get() {
-            info!(reason, "Dock 当前为平板态，跳过自愈 present");
-            return;
-        }
         let was_visible = self.window.get_visible();
-        self.system_area.set_visible(true);
-        self.hint_window.set_visible(false);
-        self.window.present();
+        let desktop = self.desktop.get();
+        if desktop {
+            self.system_area.set_visible(true);
+            self.hide_hint();
+            self.window.present();
+            self.revealer.set_reveal_child(true);
+        } else {
+            // 平板下恢复被显示器休眠/系统恢复丢失的层表面：
+            // 已折叠的 Dock 表面恢复映射并补回提示条，已呼出的则保持提示条隐藏。
+            self.window.present();
+            if self.revealed.get() {
+                self.hide_hint();
+            } else {
+                self.show_hint();
+            }
+        }
+        self.sync_exclusive_zone();
         info!(
             reason,
             was_visible,
+            desktop,
             position = ?self.position.get(),
-            "Dock 自愈：已重新 present"
+            "Dock 表面已重新 present"
         );
     }
 
     fn self_heal_tick(&self) {
-        if !self.visible.get() {
+        if !self.desktop.get() {
             return;
         }
-        if !self.window.get_visible() {
+        if !self.window.get_visible() || !self.revealer.reveals_child() {
             warn!(
                 position = ?self.position.get(),
                 "检测到桌面模式下 Dock 不可见，执行自愈 present"
             );
             self.ensure_visible("周期自愈");
+        }
+    }
+
+    fn bump_reveal_generation(&self) -> u64 {
+        let generation = self.reveal_generation.get() + 1;
+        self.reveal_generation.set(generation);
+        generation
+    }
+
+    /// Dock 实际占据屏幕空间时预留 `exclusive_zone`，让 niri 中的窗口自动退让。
+    /// 桌面形态常驻预留；平板形态仅临时呼出期间预留，折叠后恢复 0。
+    fn sync_exclusive_zone(&self) {
+        if !self.layer_shell {
+            return;
+        }
+        let zone = if self.desktop.get() || self.revealed.get() {
+            self.exclusive_zone
+        } else {
+            0
+        };
+        self.window.set_exclusive_zone(zone);
+    }
+
+    fn show_hint(&self) {
+        self.hint_window.present();
+    }
+
+    fn hide_hint(&self) {
+        self.hint_window.set_visible(false);
+    }
+
+    /// Revealer 折叠完成后恢复边缘提示条；期间若重新呼出或切到桌面则跳过。
+    fn on_revealer_child_revealed(&self, child_revealed: bool) {
+        if !child_revealed && !self.desktop.get() && !self.revealed.get() {
+            self.show_hint();
+            info!("Dock 已折叠，恢复边缘提示条");
+        }
+    }
+
+    /// 执行折叠动画：提示条先隐藏，Revealer 完全折叠后再由 `child-revealed` 回调恢复。
+    fn collapse_visual(&self) {
+        self.hide_hint();
+        let animating = self.revealer.reveals_child() || self.revealer.is_child_revealed();
+        self.revealer.set_reveal_child(false);
+        if !animating {
+            self.show_hint();
         }
     }
 
@@ -539,6 +639,8 @@ impl DockUi {
             } else {
                 "dock-horizontal"
             });
+            self.revealer
+                .set_transition_type(dock_transition_type(pos));
 
             self.center_box.set_orientation(orient);
             if vertical {
@@ -745,11 +847,7 @@ impl DockUi {
         scroll.set_propagate_natural_height(true);
         scroll.set_max_content_height(460);
 
-        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        list.set_margin_top(4);
-        list.set_margin_bottom(4);
-        list.set_margin_start(4);
-        list.set_margin_end(4);
+        let list = gtk::Box::new(gtk::Orientation::Vertical, CONTEXT_MENU_LIST_SPACING);
         populate_dbusmenu_box(&list, items, bus_name, menu_path, &popover, &self.commands);
 
         scroll.set_child(Some(&list));
@@ -770,26 +868,43 @@ impl DockUi {
         *self.pinned.borrow_mut() = pinned;
     }
 
-    /// Tablet 下 Dock 默认隐藏；从底边向内滑时临时显示 4 秒（不占用 exclusive zone）。
+    /// 平板下 Dock 默认折叠；从停靠边缘向内滑时滑出显示 4 秒（不占用 exclusive zone）。
     pub fn reveal_temporarily(self: &Rc<Self>) {
-        if self.visible.get() {
+        if self.desktop.get() {
             return;
         }
-        let generation = self.reveal_generation.get() + 1;
-        self.reveal_generation.set(generation);
-        self.hint_window.set_visible(false);
+        let generation = self.bump_reveal_generation();
+        self.revealed.set(true);
+        self.sync_exclusive_zone();
+        self.hide_hint();
+        // 无条件 present：显示器恢复后 GTK 可能仍认为窗口可见但 layer-shell 表面已丢失。
         self.window.present();
-        info!("平板边缘呼出 Dock（临时显示 4 秒）");
+        if !self.revealer.reveals_child() {
+            self.revealer.set_reveal_child(true);
+            info!("平板边缘呼出 Dock（临时显示 4 秒）");
+        } else {
+            info!("平板 Dock 保持显示，临时显示延长 4 秒");
+        }
         let weak = Rc::downgrade(self);
-        let _ = gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
+        let _ = gtk::glib::timeout_add_local_once(DOCK_TEMP_SHOW, move || {
             if let Some(ui) = weak.upgrade() {
-                if ui.reveal_generation.get() == generation && !ui.visible.get() {
-                    ui.window.set_visible(false);
-                    ui.hint_window.present();
-                    info!("Dock 临时显示结束，已重新隐藏并恢复提示条");
+                if ui.reveal_generation.get() == generation && !ui.desktop.get() {
+                    ui.collapse_revealed();
                 }
             }
         });
+    }
+
+    /// 折叠平板临时呼出的 Dock（滑动动画结束后恢复边缘提示条）。
+    fn collapse_revealed(&self) {
+        if self.desktop.get() {
+            return;
+        }
+        self.revealed.set(false);
+        self.sync_exclusive_zone();
+        self.bump_reveal_generation();
+        info!("Dock 临时显示结束，开始折叠");
+        self.collapse_visual();
     }
 
     pub fn refresh(&self, state: &AppState) {
@@ -1017,15 +1132,11 @@ fn show_dock_context_menu(
     popover.set_autohide(true);
     popover.set_parent(anchor);
 
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    list.set_margin_top(4);
-    list.set_margin_bottom(4);
-    list.set_margin_start(4);
-    list.set_margin_end(4);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, CONTEXT_MENU_LIST_SPACING);
 
     if let Some(first_id) = window_ids.first().copied() {
-        let max_btn = gtk::Button::with_label("最大列宽 / 最大化 / 恢复");
-        max_btn.add_css_class("context-menu-item");
+        let max_btn =
+            build_context_menu_item(Some("window-maximize-symbolic"), "最大列宽 / 最大化 / 恢复");
         let cmds = commands.clone();
         let pop = popover.clone();
         max_btn.connect_clicked(move |_| {
@@ -1034,8 +1145,7 @@ fn show_dock_context_menu(
         });
         list.append(&max_btn);
 
-        let fs_btn = gtk::Button::with_label("全屏 / 退出全屏");
-        fs_btn.add_css_class("context-menu-item");
+        let fs_btn = build_context_menu_item(Some("view-fullscreen-symbolic"), "全屏 / 退出全屏");
         let cmds = commands.clone();
         let pop = popover.clone();
         fs_btn.connect_clicked(move |_| {
@@ -1044,8 +1154,7 @@ fn show_dock_context_menu(
         });
         list.append(&fs_btn);
 
-        let move_up_btn = gtk::Button::with_label("移至上一个工作区");
-        move_up_btn.add_css_class("context-menu-item");
+        let move_up_btn = build_context_menu_item(Some("go-up-symbolic"), "移至上一个工作区");
         let cmds = commands.clone();
         let pop = popover.clone();
         move_up_btn.connect_clicked(move |_| {
@@ -1054,8 +1163,7 @@ fn show_dock_context_menu(
         });
         list.append(&move_up_btn);
 
-        let move_down_btn = gtk::Button::with_label("移至下一个工作区");
-        move_down_btn.add_css_class("context-menu-item");
+        let move_down_btn = build_context_menu_item(Some("go-down-symbolic"), "移至下一个工作区");
         let cmds = commands.clone();
         let pop = popover.clone();
         move_down_btn.connect_clicked(move |_| {
@@ -1063,14 +1171,62 @@ fn show_dock_context_menu(
             pop.popdown();
         });
         list.append(&move_down_btn);
+    }
+
+    if has_windows && desktop_id.is_some() {
+        let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+        sep.add_css_class("context-menu-separator");
+        list.append(&sep);
+    }
+
+    if let Some(id) = desktop_id.clone() {
+        let open_label = if has_windows {
+            "打开新窗口"
+        } else {
+            "打开应用"
+        };
+        let open_btn = build_context_menu_item(Some("list-add-symbolic"), open_label);
+        let cmds = commands.clone();
+        let pop = popover.clone();
+        open_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::LaunchApp {
+                desktop_id: id.clone(),
+            });
+            pop.popdown();
+        });
+        list.append(&open_btn);
+
+        let pin_btn = build_context_menu_item(
+            Some("view-pin-symbolic"),
+            if is_pinned {
+                "从 Dock 取消固定"
+            } else {
+                "固定到 Dock"
+            },
+        );
+        let cmds = commands.clone();
+        let pin_id = desktop_id.clone().unwrap();
+        let pop = popover.clone();
+        pin_btn.connect_clicked(move |_| {
+            let _ = cmds.try_send(AppCommand::TogglePinApp {
+                desktop_id: pin_id.clone(),
+            });
+            pop.popdown();
+        });
+        list.append(&pin_btn);
+    }
+
+    if has_windows {
+        let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+        sep.add_css_class("context-menu-separator");
+        list.append(&sep);
 
         let close_label = if window_ids.len() > 1 {
             format!("关闭全部窗口 ({})", window_ids.len())
         } else {
             "关闭窗口".to_string()
         };
-        let close_btn = gtk::Button::with_label(&close_label);
-        close_btn.add_css_class("context-menu-item");
+        let close_btn = build_context_menu_item(Some("window-close-symbolic"), &close_label);
         close_btn.add_css_class("context-menu-danger");
         let cmds = commands.clone();
         let ids_to_close = window_ids.clone();
@@ -1082,42 +1238,6 @@ fn show_dock_context_menu(
             pop.popdown();
         });
         list.append(&close_btn);
-    }
-
-    if let Some(id) = desktop_id.clone() {
-        let open_label = if has_windows {
-            "打开新窗口"
-        } else {
-            "打开应用"
-        };
-        let open_btn = gtk::Button::with_label(open_label);
-        open_btn.add_css_class("context-menu-item");
-        let cmds = commands.clone();
-        let pop = popover.clone();
-        open_btn.connect_clicked(move |_| {
-            let _ = cmds.try_send(AppCommand::LaunchApp {
-                desktop_id: id.clone(),
-            });
-            pop.popdown();
-        });
-        list.append(&open_btn);
-
-        let pin_btn = gtk::Button::with_label(if is_pinned {
-            "从 Dock 取消固定"
-        } else {
-            "固定到 Dock"
-        });
-        pin_btn.add_css_class("context-menu-item");
-        let cmds = commands.clone();
-        let pin_id = desktop_id.clone().unwrap();
-        let pop = popover.clone();
-        pin_btn.connect_clicked(move |_| {
-            let _ = cmds.try_send(AppCommand::TogglePinApp {
-                desktop_id: pin_id.clone(),
-            });
-            pop.popdown();
-        });
-        list.append(&pin_btn);
     }
 
     if list.first_child().is_none() {

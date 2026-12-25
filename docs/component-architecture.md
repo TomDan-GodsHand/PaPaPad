@@ -100,7 +100,7 @@ flowchart TB
 |---|---|---|---|---|---|---|
 | `TopBarSurface` | `Layer::Top` | `Top + Left + Right` | Desktop: `30`<br>Tablet: `34` | `None` | `papapad-topbar` | 全程常驻可见 |
 | `SmartDockSurface` *(Desktop)* | `Layer::Top` | 依配置：`Bottom` / `Left` / `Right` / `Top` | `58`（含外边距安全区） | `None` | `papapad-dock` | 常驻可见 |
-| `SmartDockSurface` *(Tablet)* | `Layer::Overlay` | 同停靠边 | `0`（不挤压满屏窗口；图钉锁定时切回 `Layer::Top` + `64`） | `None` | `papapad-dock` | 默认 `set_visible(false)`；边缘手势呼出 |
+| `SmartDockSurface` *(Tablet)* | `Layer::Top` | 同停靠边 | 折叠时 `0`；临时呼出期间 `56`（让窗口自动退让），折叠后恢复 `0` | `None` | `papapad-dock` | 默认折叠（GtkRevealer 收起）；边缘手势呼出，4 秒后动画折叠 |
 | `BackdropCatcherSurface` | `Layer::Overlay` | `Top + Bottom + Left + Right` | `-1`（铺满全屏） | `None` | `papapad-backdrop` | 仅当任一浮层打开时映射，垫在浮层下方 |
 | `IslandCardSurface` | `Layer::Overlay` | `Top`（水平居中，`margin_top = 40`） | `0` | `None` | `papapad-island` | 点击灵动岛时弹出 |
 | `StartMenuSurface` *(Desktop)* | `Layer::Overlay` | 贴近 Dock 开始按钮所在角 | `0` | `OnDemand`（支持直接打字与方向键） | `papapad-launcher` | 按需显隐 |

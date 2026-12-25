@@ -26,8 +26,9 @@ use crate::core::theme::{ThemeManager, build_accent_css, resolve_theme_class};
 use crate::protocol::{AppCommand, AppEvent};
 use crate::ui::calendar_popup::CalendarPopup;
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
-use crate::ui::desktop_menu::DesktopMenuUi;
+use crate::ui::desktop_menu::{DesktopMenuUi, build_context_menu_item};
 use crate::ui::dock::DockUi;
+use crate::ui::metrics::CONTEXT_MENU_LIST_SPACING;
 use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::rotation_fade::RotationFade;
 use crate::ui::shutdown_splash::ShutdownSplashUi;
@@ -422,6 +423,24 @@ pub fn present(
     );
 }
 
+/// 顶栏与 Dock 是否需要实体底色：仅当前工作区存在最大化贴边窗口时为 true，
+/// 否则保持透明（桌面与平板一致；桌面模式下顶栏本身隐藏）。
+fn needs_solid_chrome(st: &AppState) -> bool {
+    let focused_ws = st
+        .niri
+        .workspaces
+        .iter()
+        .find(|ws| ws.is_focused)
+        .map(|ws| ws.id);
+    focused_ws.is_some_and(|ws_id| {
+        st.niri
+            .windows
+            .iter()
+            .filter(|window| window.workspace_id == Some(ws_id))
+            .any(|window| window.is_maximized)
+    })
+}
+
 struct TopBarUi {
     window: gtk::ApplicationWindow,
     root: gtk::CenterBox,
@@ -731,11 +750,13 @@ impl TopBarUi {
         self.refresh_notifications();
         let state = self.store.borrow().state().clone();
         self.dock.set_form(form);
+        self.desktop_menu.set_form(form);
         self.start_menu.set_form(form);
         self.power_menu.set_form(form);
         self.dock.refresh(&state);
         self.center_panel.refresh(&state);
         self.refresh_tablet_close_btn();
+        self.refresh_solid_chrome();
     }
 
     fn refresh_tablet_close_btn(&self) {
@@ -748,21 +769,7 @@ impl TopBarUi {
 
     fn refresh_solid_chrome(&self) {
         let state = self.store.borrow();
-        let st = state.state();
-        let focused_ws = st
-            .niri
-            .workspaces
-            .iter()
-            .find(|ws| ws.is_focused)
-            .map(|ws| ws.id);
-        let solid = focused_ws.is_some_and(|ws_id| {
-            let ws_windows = st.niri.windows.iter().filter(|w| w.workspace_id == Some(ws_id));
-            if st.form_factor == FormFactor::Tablet {
-                ws_windows.count() > 0
-            } else {
-                ws_windows.into_iter().any(|w| w.is_maximized)
-            }
-        });
+        let solid = needs_solid_chrome(state.state());
         if solid {
             self.window.add_css_class("has-solid-bg");
         } else {
@@ -1116,11 +1123,7 @@ impl TopBarUi {
         scroll.set_propagate_natural_height(true);
         scroll.set_max_content_height(460);
 
-        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        list.set_margin_top(4);
-        list.set_margin_bottom(4);
-        list.set_margin_start(4);
-        list.set_margin_end(4);
+        let list = gtk::Box::new(gtk::Orientation::Vertical, CONTEXT_MENU_LIST_SPACING);
         populate_dbusmenu_box(&list, items, bus_name, menu_path, &popover, &self.commands);
 
         scroll.set_child(Some(&list));
@@ -1272,13 +1275,12 @@ pub(crate) fn populate_dbusmenu_box(
         };
         if !entry.children.is_empty() {
             let text = format!("{prefix}{} ▸", entry.label);
-            let btn = gtk::Button::with_label(&text);
-            btn.add_css_class("context-menu-item");
+            let btn = build_context_menu_item(None, &text);
             btn.set_sensitive(entry.enabled);
             let revealer = gtk::Revealer::new();
             revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
             revealer.set_reveal_child(false);
-            let sub = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let sub = gtk::Box::new(gtk::Orientation::Vertical, CONTEXT_MENU_LIST_SPACING);
             sub.add_css_class("context-menu-submenu");
             populate_dbusmenu_box(&sub, &entry.children, bus_name, menu_path, popover, commands);
             revealer.set_child(Some(&sub));
@@ -1290,8 +1292,7 @@ pub(crate) fn populate_dbusmenu_box(
             container.append(&revealer);
         } else {
             let text = format!("{prefix}{}", entry.label);
-            let btn = gtk::Button::with_label(&text);
-            btn.add_css_class("context-menu-item");
+            let btn = build_context_menu_item(None, &text);
             btn.set_sensitive(entry.enabled);
             let cmds = commands.clone();
             let bus = bus_name.to_string();
@@ -1712,6 +1713,54 @@ fn clock_text(pattern: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::state::{ModePolicy, NiriState, NiriWindow, NiriWorkspace};
+
+    fn state_with_window(form: FormFactor, is_maximized: bool) -> AppState {
+        let mut st = AppState::new(ModePolicy::Auto, ThemeScheme::Auto);
+        st.form_factor = form;
+        st.niri = NiriState {
+            workspaces: vec![NiriWorkspace {
+                id: 1,
+                idx: 1,
+                name: None,
+                is_focused: true,
+            }],
+            windows: vec![NiriWindow {
+                id: 10,
+                title: "test".to_string(),
+                app_id: "test".to_string(),
+                workspace_id: Some(1),
+                is_focused: true,
+                is_maximized,
+                pos_in_layout: None,
+            }],
+        };
+        st
+    }
+
+    #[test]
+    fn topbar_and_dock_stay_transparent_for_unmaximized_window() {
+        assert!(!needs_solid_chrome(&state_with_window(
+            FormFactor::Tablet,
+            false
+        )));
+        assert!(!needs_solid_chrome(&state_with_window(
+            FormFactor::Desktop,
+            false
+        )));
+    }
+
+    #[test]
+    fn solid_chrome_requires_maximized_window() {
+        assert!(needs_solid_chrome(&state_with_window(
+            FormFactor::Tablet,
+            true
+        )));
+        assert!(needs_solid_chrome(&state_with_window(
+            FormFactor::Desktop,
+            true
+        )));
+    }
 
     #[test]
     fn tray_item_is_hidden_matches_trimmed_sni_ids_case_insensitively() {

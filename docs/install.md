@@ -219,6 +219,8 @@ sudo pacman -S niri xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-port
   ttf-cascadia-code-nerd
 ```
 
+> **GTK / niri 版本提示**：Acrylic 浮层的真实背景模糊依赖 `gtk4 ≥ 4.24`（CSS `backdrop-filter` → `ext-background-effect-v1`）与 `niri 26.04` 及以上；旧版本会自动退化为半透明底色，不影响功能。
+
 ### 2. 初始化 Rust 工具链、安装 `paru` 与虚拟键盘 `wvkbd`
 
 ```bash

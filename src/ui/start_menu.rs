@@ -22,8 +22,9 @@ use tracing::{info, warn};
 use crate::core::config::{DockPosition, StartMenuLayout};
 use crate::core::state::{AppEntry, FormFactor};
 use crate::protocol::AppCommand;
+use crate::ui::desktop_menu::build_context_menu_item;
 use crate::ui::dock::papapad_builtin_icon;
-use crate::ui::metrics::DOCK_HEIGHT;
+use crate::ui::metrics::{CONTEXT_MENU_LIST_SPACING, DOCK_HEIGHT};
 
 /// 搜索历史最多保留条数。
 const MAX_HISTORY: usize = 8;
@@ -957,14 +958,9 @@ fn show_app_context_menu(
     popover.set_cascade_popdown(true);
     popover.set_parent(anchor);
 
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    list.set_margin_top(4);
-    list.set_margin_bottom(4);
-    list.set_margin_start(4);
-    list.set_margin_end(4);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, CONTEXT_MENU_LIST_SPACING);
 
-    let open_btn = gtk::Button::with_label("打开应用");
-    open_btn.add_css_class("context-menu-item");
+    let open_btn = build_context_menu_item(Some("media-playback-start-symbolic"), "打开应用");
     {
         let cmds = commands.clone();
         let id = desktop_id.clone();
@@ -981,12 +977,14 @@ fn show_app_context_menu(
         });
     }
 
-    let pin_btn = gtk::Button::with_label(if is_pinned {
-        "从 Dock 取消固定"
-    } else {
-        "固定到 Dock"
-    });
-    pin_btn.add_css_class("context-menu-item");
+    let pin_btn = build_context_menu_item(
+        Some("view-pin-symbolic"),
+        if is_pinned {
+            "从 Dock 取消固定"
+        } else {
+            "固定到 Dock"
+        },
+    );
     {
         let cmds = commands.clone();
         let id = desktop_id.clone();

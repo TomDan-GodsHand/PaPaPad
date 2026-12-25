@@ -22,3 +22,8 @@ pub const TABLET_TOPBAR_GAP: i32 = 42;
 
 /// 单条通知左右滑动清除阈值（像素）。
 pub const SWIPE_DISMISS_THRESHOLD: f64 = 84.0;
+
+/// 右键菜单列表项间距、项内图标与文字间距、图标尺寸。
+pub const CONTEXT_MENU_LIST_SPACING: i32 = 2;
+pub const CONTEXT_MENU_ITEM_GAP: i32 = 10;
+pub const CONTEXT_MENU_ICON_SIZE: i32 = 15;

@@ -2,7 +2,7 @@
 //!
 //! 透明铺满整个屏幕位于壁纸（`awww-daemon`）之上、所有窗口之下：
 //! - 鼠标右键或触屏长按空白桌面弹出 PaPaPad 统一风格的 `.papapad-context-menu`；
-//! - 提供打开终端、所有应用、亮/暗主题切换、液态玻璃/云母材质切换、设置、锁屏、电源菜单。
+//! - 提供打开终端、所有应用、亮/暗主题切换、设置、锁屏、电源菜单。
 
 use std::cell::Cell;
 use std::process::Command;
@@ -15,15 +15,17 @@ use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
 use crate::core::config::SurfaceMaterial;
-use crate::core::state::ThemeScheme;
+use crate::core::state::{FormFactor, ThemeScheme};
 use crate::protocol::AppCommand;
+use crate::ui::metrics::{
+    CONTEXT_MENU_ICON_SIZE, CONTEXT_MENU_ITEM_GAP, CONTEXT_MENU_LIST_SPACING,
+};
 use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::start_menu::StartMenuUi;
 
 pub struct DesktopMenuUi {
     window: gtk::ApplicationWindow,
     theme_class: Cell<&'static str>,
-    material: Cell<SurfaceMaterial>,
 }
 
 impl DesktopMenuUi {
@@ -40,6 +42,7 @@ impl DesktopMenuUi {
         window.set_decorated(false);
         window.add_css_class("papapad-surface");
         window.add_css_class("desktop-window");
+        window.add_css_class(FormFactor::Desktop.css_class());
         window.add_css_class(theme_class);
         window.add_css_class(material.css_class());
 
@@ -64,7 +67,6 @@ impl DesktopMenuUi {
         let ui = Rc::new(Self {
             window: window.clone(),
             theme_class: Cell::new(theme_class),
-            material: Cell::new(material),
         });
 
         let right_click = gtk::GestureClick::new();
@@ -87,7 +89,6 @@ impl DesktopMenuUi {
                 Rc::clone(&start_rc),
                 Rc::clone(&power_rc),
                 ui_rc.theme_class.get(),
-                ui_rc.material.get(),
             );
         });
         canvas.add_controller(right_click);
@@ -108,7 +109,6 @@ impl DesktopMenuUi {
                 Rc::clone(&start_menu),
                 Rc::clone(&power_menu),
                 ui_lp.theme_class.get(),
-                ui_lp.material.get(),
             );
         });
         canvas.add_controller(long_press);
@@ -116,6 +116,12 @@ impl DesktopMenuUi {
         resize_to_monitor(&window, &canvas);
         window.present();
         ui
+    }
+
+    pub fn set_form(&self, form: FormFactor) {
+        self.window.remove_css_class("mode-desktop");
+        self.window.remove_css_class("mode-tablet");
+        self.window.add_css_class(form.css_class());
     }
 
     pub fn set_theme_class(&self, class: &'static str) {
@@ -126,7 +132,6 @@ impl DesktopMenuUi {
     }
 
     pub fn set_material_class(&self, material: SurfaceMaterial) {
-        self.material.set(material);
         self.window.remove_css_class("material-glass");
         self.window.remove_css_class("material-mica");
         self.window.add_css_class(material.css_class());
@@ -143,7 +148,6 @@ fn show_desktop_menu(
     start_menu: Rc<StartMenuUi>,
     power_menu: Rc<PowerMenuUi>,
     theme_class: &'static str,
-    material: SurfaceMaterial,
 ) {
     if gtk4_layer_shell::is_supported() {
         window.set_keyboard_mode(KeyboardMode::OnDemand);
@@ -160,18 +164,14 @@ fn show_desktop_menu(
         1,
     )));
 
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    list.set_margin_top(6);
-    list.set_margin_bottom(6);
-    list.set_margin_start(6);
-    list.set_margin_end(6);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, CONTEXT_MENU_LIST_SPACING);
 
-    add_action(&list, &popover, "打开终端", || {
+    add_action(&list, &popover, "utilities-terminal-symbolic", "打开终端", || {
         spawn_terminal();
     });
     {
         let start = Rc::clone(&start_menu);
-        add_action(&list, &popover, "所有应用", move || {
+        add_action(&list, &popover, "view-app-grid-symbolic", "所有应用", move || {
             start.toggle();
         });
     }
@@ -179,10 +179,10 @@ fn show_desktop_menu(
     add_separator(&list);
 
     let is_dark = theme_class == "theme-dark";
-    let theme_label = if is_dark {
-        "切换为亮色模式"
+    let (theme_icon, theme_label) = if is_dark {
+        ("weather-clear-symbolic", "切换为亮色模式")
     } else {
-        "切换为暗色模式"
+        ("weather-clear-night-symbolic", "切换为暗色模式")
     };
     {
         let cmds = commands.clone();
@@ -191,27 +191,12 @@ fn show_desktop_menu(
         } else {
             ThemeScheme::Dark
         };
-        add_action(&list, &popover, theme_label, move || {
+        add_action(&list, &popover, theme_icon, theme_label, move || {
             let _ = cmds.try_send(AppCommand::SetThemeScheme(next));
         });
     }
 
-    let mat_label = match material {
-        SurfaceMaterial::LiquidGlass => "切换为云母 (Mica)",
-        SurfaceMaterial::Mica => "切换为液态玻璃",
-    };
-    {
-        let cmds = commands.clone();
-        let next = match material {
-            SurfaceMaterial::LiquidGlass => SurfaceMaterial::Mica,
-            SurfaceMaterial::Mica => SurfaceMaterial::LiquidGlass,
-        };
-        add_action(&list, &popover, mat_label, move || {
-            let _ = cmds.try_send(AppCommand::SetSurfaceMaterial(next));
-        });
-    }
-
-    add_action(&list, &popover, "PaPaPad 设置", || {
+    add_action(&list, &popover, "emblem-system-symbolic", "PaPaPad 设置", || {
         spawn_settings();
     });
 
@@ -219,13 +204,13 @@ fn show_desktop_menu(
 
     {
         let cmds = commands.clone();
-        add_action(&list, &popover, "锁定屏幕", move || {
+        add_action(&list, &popover, "system-lock-screen-symbolic", "锁定屏幕", move || {
             let _ = cmds.try_send(AppCommand::LockSession);
         });
     }
     {
         let power = Rc::clone(&power_menu);
-        add_action(&list, &popover, "电源菜单", move || {
+        add_action(&list, &popover, "system-shutdown-symbolic", "电源菜单", move || {
             power.open();
         });
     }
@@ -262,9 +247,33 @@ fn resize_to_monitor(window: &gtk::ApplicationWindow, canvas: &gtk::Box) {
     );
 }
 
-fn add_action<F: Fn() + 'static>(list: &gtk::Box, popover: &gtk::Popover, label: &str, f: F) {
-    let btn = gtk::Button::with_label(label);
+/// 统一构造 Fluent 2 左对齐上下文菜单项（可选前导 symbolic 图标）。
+pub(crate) fn build_context_menu_item(icon_name: Option<&str>, text: &str) -> gtk::Button {
+    let btn = gtk::Button::new();
     btn.add_css_class("context-menu-item");
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, CONTEXT_MENU_ITEM_GAP);
+    if let Some(name) = icon_name {
+        let icon = gtk::Image::from_icon_name(name);
+        icon.set_pixel_size(CONTEXT_MENU_ICON_SIZE);
+        icon.add_css_class("context-menu-icon");
+        row.append(&icon);
+    }
+    let label = gtk::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&label);
+    btn.set_child(Some(&row));
+    btn
+}
+
+fn add_action<F: Fn() + 'static>(
+    list: &gtk::Box,
+    popover: &gtk::Popover,
+    icon_name: &str,
+    label: &str,
+    f: F,
+) {
+    let btn = build_context_menu_item(Some(icon_name), label);
     let pop = popover.clone();
     btn.connect_clicked(move |_| {
         pop.popdown();

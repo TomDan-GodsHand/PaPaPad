@@ -96,7 +96,7 @@ Surface Pro 7+ 配备 `12.3"` `2736 × 1824`（`3:2` 黄金平板比例，`267 P
 ### 5. GTK4 CSS 关键工程约束（避坑必读）
 
 1. **窗口透明底色初始化**：所有 Layer Shell `ApplicationWindow` 必须在 CSS 中设置 `window.papapad-surface { background-color: transparent; }`，由内部根容器绘制圆角与 Acrylic/Mica 背景，避免圆角外出现直角底块。
-2. **Wayland 背景模糊说明**：GTK4 CSS 引擎自身不支持 `backdrop-filter: blur()` 跨窗口模糊底层其它应用。**Mica** 在 GTK4 中天然是不透明低开销实色底板（完美还原 WinUI 3）；**Acrylic** 瞬态浮层采用 `82%–88%` 微透底色 + `1px` 高光描边 + 柔和阴影模拟，若后续 `niri` 开启 Layer Surface 背景模糊可无缝叠加。
+2. **Wayland 背景模糊**：GTK 4.24+ 支持 CSS `backdrop-filter: blur()`，会通过 Wayland `ext-background-effect-v1` 请求合成器模糊底层内容；`niri 26.04` 已实现该协议。因此 **Acrylic** 瞬态浮层（右键菜单、托盘浮层、控制中心/通知中心、日历弹窗、开始菜单底板）在 `style/main.css` 中统一叠加 `backdrop-filter: blur(24px)`，底色保持 `82%–88%`（token：亮 `0.85` / 暗 `0.82`）+ `1px` 高光描边 + 柔和阴影，由合成器执行真实磨砂（`niri` 的模糊强度由全局 `blur` 配置控制，CSS 的 `blur(24px)` 半径仅作回退/语义参数）。若环境为 GTK < 4.24 或合成器不支持 `ext-background-effect-v1`（或 niri 配置了 `blur { off }`），会自动退化为无模糊的半透明底板，无需改 CSS。**限制**：GTK 根据渲染节点树计算模糊区域，带 `backdrop-filter` 的控件其祖先不得设置 `opacity < 1`，否则模糊不生效。**Mica** 仍是不透明低开销实色底板（完美还原 WinUI 3）。
 
 ---
 

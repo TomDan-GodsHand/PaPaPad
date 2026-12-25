@@ -153,3 +153,26 @@ Phase 4 的 `org.freedesktop.Notifications` 服务已接入（见 `phase-4.md`�
 - **“清空全部”点不了**：排查后移除挂在 `panel` 整个外层的 `GtkGestureDrag`；父级拖拽会抢走子控件的触摸/点击手势，导致面板内按钮收不到点击。现在关闭上滑拖拽只挂在遮罩 backdrop（仍从任意位置向上拖，不要求从底部开始）；面板内容里的关闭按钮、×、清空全部、磁贴、滑杆不再被拖拽控制器竞争。`AppCommand::ClearNotifications` 处理增加 `info!(count, "收到 ClearNotifications")` 便于复测。**修复还未点测，待用户点“清空全部”确认。**
 - **桌面模式入口**：之前只有 evdev 触屏顶部下滑，鼠标/触控板用户无法在桌面模式打开面板。`topbar.rs` 新增一个 Capture `GtkGestureDrag`：只接受 Mouse/Touchpad/Pen（Touchscreen 忽略，仍走 evdev）；从顶栏按下向下拖，按起点左右半进入通知中心/控制中心，跟手、回拖取消、松手确认（阈值与 evdev 相同：0.5% 开始跟手、1% 松手展开、回拖 ≥2% 取消）。顶栏左右半仍分别对应通知/控制。`cargo build` exit 0 无 warning、`cargo test` 27 passed。**鼠标拖动实际体验待用户确认**。
 - **鼠标便利入口（11:15 追加）**：用户反馈鼠标拖顶栏不方便；`clock_button` / `control_button` 各加 Capture `GtkGestureClick`，仅 Mouse/Touchpad/Pen 触发（Touchscreen 仍只走下拉，不响应点击）：鼠标点左侧时钟 → 通知中心；点右侧状态簇 → 控制中心。顶栏鼠标拖动入口保留；tooltip 已更新。构建无 warning、27 tests passed，**鼠标点击实际待用户验证**。
+
+## 12. 平板 Dock 呼出灵敏化与呼出/折叠动画（2026-12-25）
+
+用户反馈：平板模式下从边缘滑动叫出 Dock 不灵敏，且呼出和折叠回去都没有动画。
+
+- **手势阈值放宽**（`src/backend/gesture.rs`）：
+  - 停靠边缘触发带 6% → **8%**（底部/左侧/右侧按对应方向屏长；Top 停靠仍限中间 40% 区域，避免与顶栏中心冲突）。
+  - 向内滑动触发距离 8% → **3%**（1920 高时约 58px、2880 宽时约 86px），并取消原来的 800ms 时间上限（按住后再滑也能触发，触点抬起/两秒无事件清理槽位时才重置）。
+  - 边缘滑动改为按 evdev 触点槽位跟踪起点：**仅单指起手**（双指同时在边缘带内起手不认领，避免缩放/滚动误触），滑动途中才出现的第二触点（手掌/误触）不打断；顶边拖拽进行中不抢起点；四指及以上仍交给 Overview 捏合；同一次触摸只触发一次，抬手后可再次触发。
+  - 新增 6 个单测覆盖新的触发带/距离、短距离不触发、第二触点不打断、双指起手不误触、顶边起点互斥、单次触摸只触发一次；`cargo test` **72 passed**。
+- **呼出/折叠动画**（`src/ui/dock.rs`）：
+  - Dock 内容改为包在 `GtkRevealer` 中，按当前停靠位置自动选择 `SlideUp` / `SlideDown` / `SlideRight` / `SlideLeft` 方向，过渡时长 200ms；平板边缘呼出时滑出，4 秒后自动滑回折叠。
+  - 折叠后 Revealer 沿停靠方向的尺寸为 0，不遮挡触控；边缘提示条在 `child-revealed` 通知确认折叠完成后才恢复显示（不依赖固定定时器）；重新呼出会取消旧的自动折叠定时。
+  - 平板态每次呼出都无条件 `present()` Dock，且 `DisplayResumed` 在平板态也会重新 present Dock 与提示条，避免休眠恢复后层表面丢失却因 GTK 仍认为窗口可见而永久呼不出。
+  - 桌面/平板形态切换复用同一 Revealer 过渡；`apply_config` 改变停靠位置时同步更新动画方向。
+- **验证**：`cargo check`、`cargo test`、`cargo build --release` 均通过；已重启 `papapad.service`（11:07:26）加载新 binary，启动日志确认 Dock 正常创建（`dock_revealed=true`）、手势引擎启动 `dock_position=Left`。真实触屏灵敏度与动画观感待用户复测。
+- **2026-12-25 13:04 追加修复**（用户反馈：未最大化时 Dock 背景应为透明；平板呼出 Dock 后窗口应自动退让）：
+  - **Dock 底色**：`refresh_solid_chrome` 拆出纯函数 `solid_backgrounds`，Dock 在桌面/平板两种形态下都只在当前工作区存在「最大化贴边」窗口时使用实体底色；平板不再因“有窗口”就实体化。顶栏保留原规则（平板压在任何窗口上时实体底色）。新增 2 个单测。
+  - **窗口退让**：平板临时呼出 Dock 时临时设置 `exclusive_zone = DOCK_HEIGHT`（56），niri 自动缩小窗口避让；折叠开始时恢复 `0`。`set_form`、`reveal_temporarily`、`collapse_revealed`、`ensure_visible` 统一通过 `sync_exclusive_zone` 更新。
+  - **验证**：`cargo test` **74 passed**、`cargo build --release` 通过；13:04:11 重启服务加载新 binary（MainPID 482630），启动日志确认 Dock 正常创建、手势引擎启动。真实触屏/窗口退让效果待用户复测。
+- **2026-12-25 13:07 顶栏底色统一**（用户反馈：顶栏在未最大化时也应透明）：
+  - `solid_backgrounds` 合并为 `needs_solid_chrome`：顶栏与 Dock 都只在当前工作区存在「最大化贴边」窗口时使用实体底色，否则保持透明（桌面模式下顶栏本身隐藏）；顶栏不再在平板模式下“有窗口即实体化”。
+  - 单测同步更新并覆盖平板/桌面未最大化时均透明、最大化时实体；`cargo test` **74 passed**、`cargo build --release` 通过；13:07:10 重启服务加载新 binary（MainPID 490280）。真实窗口观感待用户复测。

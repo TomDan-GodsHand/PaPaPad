@@ -17,6 +17,7 @@ use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
 use crate::core::config::{Config, SurfaceMaterial, format_clock};
+use crate::core::runtime_state::{self, SurfaceState};
 use crate::core::state::{
     AppEntry, AppState, FormFactor, NotificationEntry, ScreenOrientation, ThemeScheme, TrayItem,
     TrayMenuEntry,
@@ -349,6 +350,7 @@ pub fn present(
     ui.dock.apply_contrast(initial_state.use_light_text);
     ui.apply_material(config.theme.material);
     let _ = material_class;
+    ui.publish_surface_state();
     ui.dock.refresh(&initial_state);
     ui.start_menu.update_apps(&initial_state.apps);
     ui.center_panel.refresh(&initial_state);
@@ -513,6 +515,7 @@ impl TopBarUi {
                 let form = self.store.borrow().state().form_factor;
                 self.last_form.set(Some(form));
                 self.apply_form_factor(form);
+                self.publish_surface_state();
             }
             AppEvent::BatteryUpdated(_)
             | AppEvent::WifiUpdated(_)
@@ -639,16 +642,22 @@ impl TopBarUi {
                 self.shutdown_splash.show(action);
             }
             AppEvent::ThemeChanged { scheme } => {
+                self.config.borrow_mut().theme.scheme = scheme;
                 self.apply_theme(scheme);
+                self.publish_surface_state();
             }
             AppEvent::SurfaceMaterialChanged(material) => {
+                self.config.borrow_mut().theme.material = material;
                 self.apply_material(material);
+                self.publish_surface_state();
             }
             AppEvent::AccentColorChanged(accent) => {
+                self.config.borrow_mut().theme.accent = accent.clone();
                 self.accent_provider.load_from_string(&build_accent_css(&accent));
                 self.dock.queue_draw();
                 self.start_menu.queue_draw();
                 info!(accent = %accent, "主题强调色已切换");
+                self.publish_surface_state();
             }
             AppEvent::ShowBatteryPercentageChanged(show) => {
                 self.show_battery_percentage.set(show);
@@ -714,6 +723,7 @@ impl TopBarUi {
                 self.dock.refresh(&state);
                 self.refresh_status();
                 self.refresh_tray();
+                self.publish_surface_state();
                 info!("全量配置已实时热生效");
             }
             AppEvent::CommandFailed { command, message } => {
@@ -823,6 +833,18 @@ impl TopBarUi {
         self.desktop_menu.set_material_class(material);
         self.dock.set_material_class(class);
         info!(?material, class, "表面材质已切换");
+    }
+
+    /// 把当前双态 / 主题 / 强调色发布给同一用户的独立 PaPaPad 辅助进程。
+    fn publish_surface_state(&self) {
+        let form = self.store.borrow().state().form_factor;
+        let cfg = self.config.borrow();
+        runtime_state::publish(&SurfaceState::from_shell(
+            form,
+            cfg.theme.scheme,
+            cfg.theme.material,
+            &cfg.theme.accent,
+        ));
     }
 
     fn refresh_status(&self) {

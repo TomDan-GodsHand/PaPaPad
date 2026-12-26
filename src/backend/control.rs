@@ -4,6 +4,8 @@
 //! - `reload-config`：重读 config.toml，并实时应用「主题」「模式策略」两项；
 //!   其他结构项（Dock 位置 / 顶栏高度 / VKBD / 空闲时间等）在下一次重启 PaPaPad 时生效。
 //! - `lock`：立即启动自研锁屏。
+//! - `vkbd-auth-show` / `vkbd-auth-hide`：Polkit 验证弹窗在平板模式需要/结束文本输入时，
+//!   显式请求显示/隐藏 wvkbd（认证代理进程使用；不依赖 fcitx 焦点桥）。
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -65,6 +67,14 @@ pub fn spawn(command_tx: Sender<AppCommand>) {
                     "lock" => {
                         let _ = command_tx.try_send(AppCommand::LockSession);
                         "ok: lock requested\n"
+                    }
+                    "vkbd-auth-show" => {
+                        let _ = command_tx.try_send(AppCommand::SetAuthKeyboardVisible(true));
+                        "ok: auth keyboard show requested\n"
+                    }
+                    "vkbd-auth-hide" => {
+                        let _ = command_tx.try_send(AppCommand::SetAuthKeyboardVisible(false));
+                        "ok: auth keyboard hide requested\n"
                     }
                     _ => "error: unknown command\n",
                 };

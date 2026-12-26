@@ -1,0 +1,17 @@
+[Unit]
+Description=PaPaPad Polkit Authentication Agent
+Documentation=https://github.com/TomDan-GodsHand/PaPaPad
+After=graphical-session.target niri.service
+PartOf=niri.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/tomdan/PaPaPad
+ExecStart=/home/tomdan/PaPaPad/scripts/papapad-polkit-agent.sh
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical-session.target

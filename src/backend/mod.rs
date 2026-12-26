@@ -18,6 +18,7 @@ pub mod niri;
 pub mod niri_state;
 pub mod notify;
 pub mod pkg;
+pub mod polkit;
 pub mod sensor;
 pub mod tray;
 pub mod vkbd;
@@ -281,6 +282,14 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 Some(AppCommand::ToggleVkbd) => {
                     if let Err(error) = vkbd_tx.send(vkbd::VkbdCommand::Toggle).await {
                         send_failure(&events, "ToggleVkbd", &error).await;
+                    }
+                }
+                Some(AppCommand::SetAuthKeyboardVisible(visible)) => {
+                    if let Err(error) = vkbd_tx
+                        .send(vkbd::VkbdCommand::SetAuthVisible(visible))
+                        .await
+                    {
+                        send_failure(&events, "SetAuthKeyboardVisible", &error).await;
                     }
                 }
                 Some(AppCommand::LockSession) => {

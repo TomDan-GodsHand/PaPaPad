@@ -159,6 +159,8 @@ pub enum AppCommand {
     SetBluetoothEnabled { enabled: bool },
     SetPowerProfile { profile: String },
     ToggleVkbd,
+    /// Polkit 验证弹窗在平板模式需要输入：显式请求/收回 wvkbd（不依赖 fcitx 焦点桥）。
+    SetAuthKeyboardVisible(bool),
     LockSession,
     Suspend,
     Hibernate,

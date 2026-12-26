@@ -236,7 +236,7 @@ flowchart LR
     NIRI_SESS --> PAPA["papapad.service (核心桌面外壳)"]
     NIRI_SESS --> AWWW["awww-daemon (壁纸渲染 Layer::Background)"]
     NIRI_SESS --> FCITX["fcitx5 -d (中文输入法守护)"]
-    NIRI_SESS --> POLKIT["polkit-gnome-authentication-agent-1 (提权弹窗)"]
+    NIRI_SESS --> POLKIT["papapad --polkit-agent (自研 Polkit 认证代理)"]
     NIRI_SESS --> IDLE["swayidle (空闲熄屏 -> gtklock -> systemctl suspend)"]
     NIRI_SESS --> XWAY["xwayland-satellite (按需 X11 桥接)"]
 ```
@@ -248,7 +248,7 @@ flowchart LR
 | **桌面壁纸** | **`awww` / `awww-daemon`** *(Arch 新包名，替代旧 `swww`)* | 由 `SessionController`（组件 27）负责：读取 `config.toml` 的 `[wallpaper]`（`enabled` / `light` / `dark` / `transition`），在启动及主题亮/暗切换时调用 `awww img --transition-type fade`；`enabled = false` 或路径为空时不动壁纸 |
 | **锁屏界面** | **`gtklock`** + 自定义磨砂 CSS | `gtklock` 加载 `~/.config/gtklock/style.css`（与 `PaPaPad` 共用同一套中性磨砂玻璃 CSS Token，且平板锁屏支持屏幕软键盘解锁）；由控制中心锁屏键、`swayidle` 超时或 `logind` `PrepareForSleep` 触发 |
 | **空闲电源管理** | **`swayidle`** | `300s` 调暗背光 → `360s` `niri msg action power-off-monitors` 并启动 `gtklock` → `900s` `systemctl suspend`；播放媒体时由 `PipeWire`/`PaPaPad` 持 `logind` Inhibit 锁阻止自动息屏 |
-| **系统提权弹窗** | **`polkit-gnome`**（后期可内建 GTK4 Polkit Agent） | 挂载磁盘、修改系统网络等需要 `polkit` 授权时弹出原生 GTK 对话框 |
+| **系统提权弹窗** | **PaPaPad 自研 Polkit 认证代理**（`papapad --polkit-agent`，GTK4 UI + zbus + polkit-agent-helper socket） | 由 `papapad-polkit-agent.service`（systemd --user）承载，以当前用户显示会话向 polkitd 注册；凭据校验仍由系统 PAM helper 完成。详见 [polkit-agent.md](polkit-agent.md) |
 | **截图与录屏** | **`niri` 内置截图** (`niri msg action screenshot*`) + `xdg-desktop-portal-gnome` | 控制中心提供“区域截图 / 全屏截图”快捷入口（平板无物理 `Print` 键时的刚需！），触发后延迟 `250ms` 收起控制中心并调用 `niri-ipc` `Screenshot` 动作，完成后通过灵动岛弹出“已保存至剪贴板与图片目录”提示 |
 
 ---

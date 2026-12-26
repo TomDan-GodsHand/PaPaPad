@@ -27,3 +27,29 @@ pub const SWIPE_DISMISS_THRESHOLD: f64 = 84.0;
 pub const CONTEXT_MENU_LIST_SPACING: i32 = 2;
 pub const CONTEXT_MENU_ITEM_GAP: i32 = 10;
 pub const CONTEXT_MENU_ICON_SIZE: i32 = 15;
+
+/// Polkit 验证卡片内部横向间距（CSS 无法表达 `GtkBox` 的 `spacing`）。
+pub const POLKIT_HEADER_SPACING: i32 = 16;
+pub const POLKIT_ACCOUNT_SPACING: i32 = 10;
+pub const POLKIT_INLINE_SPACING: i32 = 8;
+pub const POLKIT_ACTIONS_SPACING: i32 = 12;
+pub const POLKIT_DETAILS_SPACING: i32 = 4;
+
+/// Polkit 卡片内可换行文本的最大字符数，避免标签的自然宽度把 400px 卡片撑宽。
+pub const POLKIT_TITLE_MAX_WIDTH_CHARS: i32 = 13;
+pub const POLKIT_SUBTITLE_MAX_WIDTH_CHARS: i32 = 20;
+pub const POLKIT_MESSAGE_MAX_WIDTH_CHARS: i32 = 26;
+pub const POLKIT_HINT_MAX_WIDTH_CHARS: i32 = 26;
+pub const POLKIT_DETAILS_MAX_WIDTH_CHARS: i32 = 28;
+pub const POLKIT_USERNAME_MAX_WIDTH_CHARS: i32 = 14;
+
+/// 详情区最大内容高度；超出后由 `GtkScrolledWindow` 滚动，避免平板模式遮挡键盘。
+pub const POLKIT_DETAILS_MAX_HEIGHT: i32 = 160;
+
+/// 平板形态下验证卡片距屏幕顶部的留白（桌面形态由合成器垂直居中）。
+/// 叠加 `.polkit-dialog-pad` 的 32px 后顶边位于 96px，为错误提示与详情区在 wvkbd 上方留出空间。
+pub const POLKIT_TABLET_TOP_MARGIN: i32 = 64;
+
+/// 无 layer-shell 会话中退化成的单个普通窗口尺寸，仅用于让 Smoke 遮罩可见。
+pub const POLKIT_FALLBACK_WINDOW_WIDTH: i32 = 560;
+pub const POLKIT_FALLBACK_WINDOW_HEIGHT: i32 = 680;

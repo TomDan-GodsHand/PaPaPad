@@ -18,6 +18,7 @@ use crate::protocol::AppEvent;
 
 pub enum VkbdCommand {
     Toggle,
+    SetAuthVisible(bool),
 }
 
 pub fn spawn(
@@ -39,6 +40,7 @@ pub fn spawn(
         let mut degraded = false;
         let mut override_visible: Option<bool> = None;
         let mut manual_hide_until: Option<tokio::time::Instant> = None;
+        let mut auth_visible = false;
         cleanup_stale_wvkbd();
 
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
@@ -72,6 +74,7 @@ pub fn spawn(
                 shown = false;
                 override_visible = None;
                 manual_hide_until = None;
+                auth_visible = false;
             } else {
                 if child.is_none() {
                     match spawn_wvkbd(landscape_height, portrait_height) {
@@ -105,7 +108,11 @@ pub fn spawn(
                 }
 
                 if let Some(running) = child.as_ref() {
-                    let want_visible = override_visible.unwrap_or(auto_popup && focused);
+                    let want_visible = if auth_visible && auto_popup {
+                        true
+                    } else {
+                        override_visible.unwrap_or(auto_popup && focused)
+                    };
                     if want_visible != shown {
                         match signal_wvkbd(running, want_visible) {
                             Ok(()) => {
@@ -166,12 +173,27 @@ pub fn spawn(
                             if show {
                                 manual_hide_until = None;
                             } else {
+                                auth_visible = false;
                                 manual_hide_until =
                                     Some(tokio::time::Instant::now() + Duration::from_millis(1500));
                             }
                             info!(show, "VKBD 手动切换");
                         } else {
                             info!("Desktop 忽略 VKBD 手动切换（桌面不会自动弹键盘）");
+                        }
+                    }
+                    Some(VkbdCommand::SetAuthVisible(visible)) => {
+                        if form == FormFactor::Tablet && auto_popup {
+                            auth_visible = visible;
+                            info!(visible, "VKBD 认证输入请求切换");
+                        } else {
+                            auth_visible = false;
+                            info!(
+                                visible,
+                                ?form,
+                                auto_popup,
+                                "忽略 VKBD 认证输入请求（非平板或未开启自动弹出）"
+                            );
                         }
                     }
                     None => break,

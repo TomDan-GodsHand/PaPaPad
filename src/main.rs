@@ -36,6 +36,13 @@ fn main() {
         ui::lock_screen::run();
         return;
     }
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--polkit-agent")
+    {
+        ui::polkit_agent::run();
+        return;
+    }
     if std::env::args().skip(1).any(|arg| arg == "--settings") {
         let mut args = std::env::args().skip(1);
         let mut initial_page: Option<String> = None;

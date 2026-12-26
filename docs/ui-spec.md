@@ -293,3 +293,10 @@ ApplicationWindow.papapad-surface#notify-center (Layer::Overlay, Anchor: Top+Lef
 - 滑块：本地拖动跟手，最终显示以 `AudioChanged` / `BrightnessChanged` 为准；`CommandFailed` 时回弹并提示。
 - 系统状态卡片：`AppState.degraded` 非空时显示在控制中心 header 之下，逐行列出模块与原因；为空时整卡隐藏。
 - 通知中心：空态「暂无通知」；DND chip 激活要有明确高亮；**打开通知中心即把 `unread_count` 清零**（历史保留）；清空全部为幂等操作。
+
+**`PolkitAuthAgent`（组件 28 · 独立进程 `papapad --polkit-agent`）**
+- 完整设计与设计稿见 [docs/polkit-agent.md](polkit-agent.md) 与 `docs/mockups/13..17-polkit-agent-*`。
+- 双 Layer Shell surface：全屏 Smoke 遮罩 `papapad-polkit-backdrop`（`Layer::Top`、`KeyboardMode::None`、点击不取消）+ 紧凑卡片 `papapad-polkit-dialog`（`Layer::Overlay`、`KeyboardMode::Exclusive` 仅显示时启用、无锚点居中 / 平板顶部锚定 `margin_top = 64px` 叠加 `32px` 阴影留白避开 `wvkbd`）。
+- 材质与圆角：固定 Fluent 2 **Acrylic** + `backdrop-filter: blur(24px)`（祖先不得设 `opacity < 1`）；卡片宽 `400px`、圆角 `12px`，账户行/徽章 `8px`，输入框/下拉/按钮 `4px`，角色胶囊 `999px`；输入框获焦仅底部 `2px` Accent 焦点线，错误态底边切换 `semantic-critical`（`.is-error`）。
+- 动态主题：监听 `$XDG_RUNTIME_DIR/papapad/surface-state.json` 父目录；`theme.accent` 变更仅热替换独立 CSS provider，不重建窗口/控件、不丢输入与焦点。
+- 交互与状态：单可用身份静态展示、多可用身份自动切换 `GtkDropDown` 选择器；标准英文 `Password:` 提示本地化为「密码」，自定义 PAM 提示（OTP/PIN）原样保留；惰性连接 `/run/polkit/agent-helper.socket`（用户提交前绝不连接 helper，避免取消/超时误计 `pam_faillock`）；`details` 过滤 `polkit.*` 保留键并清洗截断；支持 `QueueUpdated` 实时刷新剩余请求数、`SIGTERM`/`SIGINT` 优雅注销与平板 `wvkbd` 显式显隐/点击重唤。

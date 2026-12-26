@@ -21,12 +21,14 @@ libc = "0.2"
 niri-ipc = "26.4"
 notify = "9"
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "process", "fs"] }
+serde_json = "1"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "process", "fs", "io-util", "net", "signal"] }
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 udev = "0.9"
 zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy", "service"] }
+zeroize = "1"
 
 [lints.cargo]
 # niri-ipc / zbus 是设计文档锁定的核心依赖，Phase 1 起使用；Phase 0 先编译验证工具链。

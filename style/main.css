@@ -3364,3 +3364,563 @@ window.has-solid-bg.theme-dark .dock-center .status-icon.status-icon-accent {
   background-color: @papapad_f2_card_dark;
   border-color: @papapad_f2_border_dark;
 }
+
+/* ── Polkit 认证弹窗（Smoke + Acrylic，双 Layer Shell surface） ──────────
+ * 颜色 / 圆角 / 字号全部走 token；GtkBox spacing 等 CSS 不可表达的间距见
+ * src/ui/metrics.rs。带 backdrop-filter 的 .polkit-card 及其祖先不得设置
+ * opacity < 1，否则合成器背景模糊失效。
+ */
+@define-color papapad_smoke_light rgba(0, 0, 0, 0.30);
+@define-color papapad_smoke_dark rgba(0, 0, 0, 0.50);
+@define-color papapad_f2_critical_light #C42B1C;
+@define-color papapad_f2_critical_dark #FF99A4;
+@define-color papapad_f2_success_light #0F7B0F;
+@define-color papapad_f2_success_dark #6CCB5F;
+@define-color papapad_polkit_success_fg_light #FFFFFF;
+@define-color papapad_polkit_success_fg_dark #1C1C1C;
+@define-color papapad_polkit_row_light rgba(255, 255, 255, 0.50);
+@define-color papapad_polkit_row_dark rgba(255, 255, 255, 0.07);
+@define-color papapad_polkit_row_border_light rgba(0, 0, 0, 0.06);
+@define-color papapad_polkit_row_border_dark rgba(255, 255, 255, 0.08);
+@define-color papapad_polkit_field_light rgba(255, 255, 255, 0.70);
+@define-color papapad_polkit_field_dark rgba(255, 255, 255, 0.06);
+@define-color papapad_polkit_field_border_light rgba(0, 0, 0, 0.10);
+@define-color papapad_polkit_field_border_dark rgba(255, 255, 255, 0.12);
+@define-color papapad_polkit_field_bottom_light rgba(0, 0, 0, 0.16);
+@define-color papapad_polkit_field_bottom_dark rgba(255, 255, 255, 0.10);
+@define-color papapad_polkit_cancel_light rgba(255, 255, 255, 0.70);
+@define-color papapad_polkit_cancel_dark rgba(255, 255, 255, 0.06);
+@define-color papapad_polkit_cancel_border_light rgba(0, 0, 0, 0.14);
+@define-color papapad_polkit_cancel_border_dark rgba(255, 255, 255, 0.18);
+@define-color papapad_polkit_card_border_light rgba(255, 255, 255, 0.60);
+@define-color papapad_polkit_card_border_dark rgba(255, 255, 255, 0.14);
+@define-color papapad_polkit_shine_light rgba(255, 255, 255, 0.55);
+@define-color papapad_polkit_shine_dark rgba(255, 255, 255, 0.08);
+@define-color papapad_polkit_shadow_light rgba(0, 0, 0, 0.30);
+@define-color papapad_polkit_shadow_dark rgba(0, 0, 0, 0.55);
+
+/* 窗口透明；Smoke 遮罩在独立 backdrop surface（或退化窗口内）绘制。 */
+window.papapad-polkit-window {
+  background-color: transparent;
+  background-image: none;
+}
+
+.polkit-dialog-root,
+.polkit-dialog-pad,
+.polkit-backdrop-root,
+.polkit-backdrop {
+  background-color: transparent;
+  background-image: none;
+}
+
+.polkit-dialog-pad {
+  padding: 32px;
+}
+
+.theme-light .polkit-backdrop {
+  background-color: @papapad_smoke_light;
+}
+
+.theme-dark .polkit-backdrop {
+  background-color: @papapad_smoke_dark;
+}
+
+/* Acrylic 卡片：400px 宽（398px 内容 + 左右 1px 边框）、12px 圆角 */
+.polkit-card {
+  min-width: 398px;
+  padding: 0;
+  border: 1px solid @papapad_polkit_card_border_light;
+  border-radius: 12px;
+  background-color: @papapad_f2_acrylic_light;
+  background-image: none;
+  backdrop-filter: blur(24px);
+  box-shadow: 0 12px 20px @papapad_polkit_shadow_light,
+    inset 0 1px 0 @papapad_polkit_shine_light;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .polkit-card {
+  border-color: @papapad_polkit_card_border_dark;
+  background-color: @papapad_f2_acrylic_dark;
+  box-shadow: 0 12px 20px @papapad_polkit_shadow_dark,
+    inset 0 1px 0 @papapad_polkit_shine_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-card-body {
+  padding: 24px;
+}
+
+.polkit-badge {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 8px;
+  background-color: @papapad_accent_soft_light;
+}
+
+.theme-dark .polkit-badge {
+  background-color: @papapad_accent_soft_dark;
+}
+
+.polkit-badge image {
+  -gtk-icon-size: 28px;
+  color: @papapad_accent_light;
+}
+
+.theme-dark .polkit-badge image {
+  color: @papapad_accent_dark;
+}
+
+.polkit-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  color: @papapad_accent_light;
+}
+
+.theme-dark .polkit-eyebrow {
+  color: @papapad_accent_dark;
+}
+
+.polkit-title {
+  margin-top: 6px;
+  font-size: 20px;
+  font-weight: 700;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .polkit-title {
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-subtitle {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-subtitle {
+  color: @papapad_f2_sub_dark;
+}
+
+/* 账户行：8px 圆角半透明层 + 32px 头像 + 999px 角色胶囊 */
+.polkit-account-row {
+  margin-top: 18px;
+  min-height: 34px;
+  padding: 8px 12px;
+  border: 1px solid @papapad_polkit_row_border_light;
+  border-radius: 8px;
+  background-color: @papapad_polkit_row_light;
+}
+
+.theme-dark .polkit-account-row {
+  border-color: @papapad_polkit_row_border_dark;
+  background-color: @papapad_polkit_row_dark;
+}
+
+.polkit-avatar {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: @papapad_accent_light;
+  color: @papapad_accent_fg_light;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.theme-dark .polkit-avatar {
+  background-color: @papapad_accent_dark;
+  color: @papapad_accent_fg_dark;
+}
+
+.polkit-account-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .polkit-account-name {
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-account-desc {
+  font-size: 11.5px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-account-desc {
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-account-dropdown > button {
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid @papapad_polkit_field_border_light;
+  border-radius: 4px;
+  background-color: @papapad_polkit_field_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_text_light;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.theme-dark .polkit-account-dropdown > button {
+  border-color: @papapad_polkit_field_border_dark;
+  background-color: @papapad_polkit_field_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-account-dropdown > button:hover {
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .polkit-account-dropdown > button:hover {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.polkit-account-dropdown > button:focus,
+.polkit-account-dropdown > button:focus-visible {
+  outline: 2px solid @papapad_accent_light;
+  outline-offset: 2px;
+}
+
+.theme-dark .polkit-account-dropdown > button:focus,
+.theme-dark .polkit-account-dropdown > button:focus-visible {
+  outline-color: @papapad_accent_dark;
+}
+
+.mode-tablet .polkit-account-dropdown > button {
+  min-height: 44px;
+}
+
+.polkit-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: @papapad_accent_soft_light;
+  color: @papapad_accent_light;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.theme-dark .polkit-pill {
+  background-color: @papapad_accent_soft_dark;
+  color: @papapad_accent_dark;
+}
+
+/* 密码标签 + TextBox（4px 圆角，获焦仅底部 2px Accent 焦点线） */
+.polkit-field-label {
+  margin-top: 14px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-field-label {
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-entry {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid @papapad_polkit_field_border_light;
+  border-bottom: 2px solid @papapad_polkit_field_bottom_light;
+  border-radius: 4px;
+  background-color: @papapad_polkit_field_light;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_f2_text_light;
+  font-size: 13px;
+}
+
+.theme-dark .polkit-entry {
+  border-color: @papapad_polkit_field_border_dark;
+  border-bottom-color: @papapad_polkit_field_bottom_dark;
+  background-color: @papapad_polkit_field_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-entry:focus,
+.polkit-entry:focus-within {
+  outline: none;
+  outline-width: 0;
+  outline-style: none;
+  border-bottom-color: @papapad_accent_light;
+  box-shadow: none;
+}
+
+.theme-dark .polkit-entry:focus,
+.theme-dark .polkit-entry:focus-within {
+  border-bottom-color: @papapad_accent_dark;
+  box-shadow: none;
+}
+
+.polkit-entry.is-error {
+  border-bottom-color: @papapad_f2_critical_light;
+}
+
+.theme-dark .polkit-entry.is-error {
+  border-bottom-color: @papapad_f2_critical_dark;
+}
+
+.polkit-entry:disabled {
+  opacity: 0.55;
+}
+
+.polkit-entry image {
+  -gtk-icon-size: 18px;
+  margin: 0;
+  padding: 6px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-entry image {
+  color: @papapad_f2_sub_dark;
+}
+
+.mode-tablet .polkit-entry image {
+  /* 密码显示/隐藏眼睛按钮：平板最小触控热区 44×44（桌面保持紧凑的 30px） */
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+/* 错误 / 信息区（文字 + 颜色双通道），以及队列剩余数 */
+.polkit-message {
+  margin-top: 12px;
+}
+
+.polkit-message image {
+  -gtk-icon-size: 16px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-message image {
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-message-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-message-label {
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-message.is-critical .polkit-message-label,
+.polkit-message.is-critical image {
+  color: @papapad_f2_critical_light;
+}
+
+.theme-dark .polkit-message.is-critical .polkit-message-label,
+.theme-dark .polkit-message.is-critical image {
+  color: @papapad_f2_critical_dark;
+}
+
+.polkit-queued {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-queued {
+  color: @papapad_f2_sub_dark;
+}
+
+/* 安全提示 */
+.polkit-hint {
+  margin-top: 14px;
+}
+
+.polkit-hint image {
+  -gtk-icon-size: 14px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-hint image {
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-hint-text {
+  font-size: 11.5px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-hint-text {
+  color: @papapad_f2_sub_dark;
+}
+
+/* 查看详情（Accent 文字链接，平板触控高 44px） */
+.polkit-details-toggle {
+  margin-top: 10px;
+  min-height: 32px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: @papapad_accent_light;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.theme-dark .polkit-details-toggle {
+  color: @papapad_accent_dark;
+}
+
+.mode-tablet .polkit-details-toggle {
+  min-height: 44px;
+}
+
+.polkit-details-toggle:hover {
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .polkit-details-toggle:hover {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.polkit-details-toggle:focus,
+.polkit-details-toggle:focus-visible {
+  outline: 2px solid @papapad_accent_light;
+  outline-offset: 2px;
+}
+
+.theme-dark .polkit-details-toggle:focus,
+.theme-dark .polkit-details-toggle:focus-visible {
+  outline-color: @papapad_accent_dark;
+}
+
+.polkit-details-scroll {
+  margin-top: 8px;
+  background-color: transparent;
+  background-image: none;
+}
+
+.polkit-details-scroll viewport {
+  background-color: transparent;
+}
+
+.polkit-details {
+  padding: 10px 12px;
+  border: 1px solid @papapad_polkit_row_border_light;
+  border-radius: 4px;
+  background-color: @papapad_polkit_row_light;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-details {
+  border-color: @papapad_polkit_row_border_dark;
+  background-color: @papapad_polkit_row_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-details-key {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-details-key {
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-details-value {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+  font-size: 11px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-details-value {
+  color: @papapad_f2_sub_dark;
+}
+
+/* 底部操作区：取消（Standard）/ 验证（Accent），44px 高、4px 圆角 */
+.polkit-actions {
+  margin-top: 18px;
+}
+
+.polkit-button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.polkit-button:disabled {
+  opacity: 0.60;
+}
+
+.polkit-button:focus,
+.polkit-button:focus-visible {
+  outline: 2px solid @papapad_accent_light;
+  outline-offset: 2px;
+}
+
+.theme-dark .polkit-button:focus,
+.theme-dark .polkit-button:focus-visible {
+  outline-color: @papapad_accent_dark;
+}
+
+.polkit-cancel {
+  border-color: @papapad_polkit_cancel_border_light;
+  background-color: @papapad_polkit_cancel_light;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .polkit-cancel {
+  border-color: @papapad_polkit_cancel_border_dark;
+  background-color: @papapad_polkit_cancel_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-cancel:hover {
+  background-color: @papapad_polkit_row_light;
+}
+
+.theme-dark .polkit-cancel:hover {
+  background-color: @papapad_polkit_row_dark;
+}
+
+.polkit-primary {
+  border-color: transparent;
+  background-color: @papapad_accent_light;
+  color: @papapad_accent_fg_light;
+  font-weight: 700;
+}
+
+.theme-dark .polkit-primary {
+  background-color: @papapad_accent_dark;
+  color: @papapad_accent_fg_dark;
+}
+
+.polkit-primary:hover {
+  background-color: alpha(@papapad_accent_light, 0.85);
+}
+
+.theme-dark .polkit-primary:hover {
+  background-color: alpha(@papapad_accent_dark, 0.85);
+}
+
+.polkit-primary.is-success {
+  background-color: @papapad_f2_success_light;
+  color: @papapad_polkit_success_fg_light;
+}
+
+.theme-dark .polkit-primary.is-success {
+  background-color: @papapad_f2_success_dark;
+  color: @papapad_polkit_success_fg_dark;
+}
+
+.polkit-primary.is-success:disabled {
+  opacity: 1;
+}

@@ -10,6 +10,7 @@ pub mod greeter;
 pub mod lock_screen;
 pub mod metrics;
 pub mod power_menu;
+pub mod polkit_agent;
 pub mod rotation_fade;
 pub mod settings;
 pub mod shutdown_splash;

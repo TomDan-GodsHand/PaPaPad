@@ -8,7 +8,7 @@
 
 ## 一、全量组件全景与分级清单（Component Inventory）
 
-`PaPaPad` 单进程内共划分 **27 个高内聚组件**，分为 **四大子系统**：常驻与核心外壳表面（6 个）、系统辅助浮层与模态框（5 个）、状态内核与基础设施（4 个）、后台异步引擎与系统适配器（12 个）。
+`PaPaPad` Shell 单进程内共划分 **27 个高内聚组件**，分为 **四大子系统**：常驻与核心外壳表面（6 个）、系统辅助浮层与模态框（5 个）、状态内核与基础设施（4 个）、后台异步引擎与系统适配器（12 个）。另有 1 个**独立进程组件（28）**：`PolkitAuthAgent` 通过 `papapad --polkit-agent` 启动，避免 Polkit 认证弹窗的生命周期绑在 Shell 上；见 [polkit-agent.md](polkit-agent.md)。
 
 ```mermaid
 flowchart TB
@@ -78,7 +78,7 @@ flowchart TB
 | **16** | `FormFactorEngine` | `src/backend/mode.rs` | 融合 `SW_TABLET_MODE`、`udev` 键盘与手动策略，生成 `papapad-mode.kdl` 并通知全局 | Phase 1 |
 | **17** | `NiriAdapter` | `src/backend/niri.rs` | 维护 `niri` 工作区/窗口/列布局镜像，执行窗口聚焦、列宽切换、暂存最小化、输出旋转与截图 | Phase 1 / 2 |
 | **18** | `TouchGestureEngine` | `src/backend/gesture.rs` | 非抢占读取多点触控帧，识别五指捏合进 Overview、停靠边向内滑出 Dock、顶栏左右角下拉 | Phase 3 |
-| **19** | `VkbdBridge` | `src/backend/vkbd.rs` | 接收 `papapad-fcitx-bridge` fcitx5 插件转发的焦点状态，在平板模式下通过 `SIGUSR2`（显示）/ `SIGUSR1`（隐藏）显隐 `wvkbd-mobintl` | Phase 3（依赖 Spike V2） |
+| **19** | `VkbdBridge` | `src/backend/vkbd.rs` | 接收 `papapad-fcitx-bridge` fcitx5 插件转发的焦点状态，在平板模式下通过 `SIGUSR2`/`SIGUSR1` 显隐 `wvkbd-mobintl`；另接受 Polkit 认证弹窗经控制 socket 发出的 `vkbd-auth-show/hide` 显式请求（真机实测密码框未触发 fcitx 焦点桥事件） | Phase 3（依赖 Spike V2） |
 | **20** | `OrientationEngine` | `src/backend/sensor.rs` | 订阅 `iio-sensor-proxy`，平板且未锁旋转时 `400ms` 防抖旋转 `eDP-1` | Phase 1 |
 | **21** | `NetworkAdapter` | `src/backend/network.rs` | `NetworkManager` D-Bus：Wi-Fi 开关、当前 SSID 与信号格数、热点扫描与密码连接 | Phase 1 / 3 |
 | **22** | `BluetoothAdapter` | `src/backend/bluetooth.rs` | `BlueZ` D-Bus：蓝牙开关、已连接设备统计、已配对设备一键连断 | Phase 1 / 3 |
@@ -87,6 +87,7 @@ flowchart TB
 | **25** | `BrightnessAdapter` | `src/backend/brightness.rs` | `intel_backlight` 亮度监听与 `logind.SetBrightness` 免提权平滑调光 | Phase 1 |
 | **26** | `NotificationDaemon` | `src/backend/notifications.rs` | 实现 `org.freedesktop.Notifications` 服务端，管理横幅生命周期、动作回调与历史队列 | Phase 4 |
 | **27** | `SessionController` | `src/backend/session.rs` | `logind` 电源/锁屏动作（`Lock` / `Suspend` / `Reboot` / `PowerOff`）、`PrepareForSleep` 时通知 UI 收起浮层、媒体 Inhibit；按 `[wallpaper]` 配置调用 `awww img` 切换主题壁纸 | Phase 3 / 4 |
+| **28** | `PolkitAuthAgent` *(独立进程)* | `src/backend/polkit.rs`, `src/ui/polkit_agent.rs` | 自研 GTK4 Polkit 认证代理：显示会话注册、PAM helper socket 会话、请求队列、Smoke + Acrylic 验证弹窗、运行时主题/双态/动态 accent；由 `papapad-polkit-agent.service` 承载 | 已实现，待真机验收 |
 
 ---
 

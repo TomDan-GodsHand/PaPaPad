@@ -44,6 +44,7 @@ const NAV_ITEMS: &[(&str, &str, &str)] = &[
     ("personalize", "个性化", "preferences-desktop-theme-symbolic"),
     ("taskbar", "任务栏与顶栏", "preferences-desktop-display-symbolic"),
     ("input", "输入与手势", "input-keyboard-symbolic"),
+    ("keyring", "密码与密钥", "dialog-password-symbolic"),
     ("about", "关于", "dialog-information-symbolic"),
 ];
 
@@ -96,6 +97,7 @@ struct SettingsCtx {
     profile_text: gtk::Box,
     search_entry: gtk::SearchEntry,
     nav_labels: RefCell<Vec<gtk::Label>>,
+    keyring_page: RefCell<Option<Rc<crate::ui::keyring_page::KeyringPageUi>>>,
 }
 
 impl SettingsCtx {
@@ -156,6 +158,10 @@ impl SettingsCtx {
             self.refresh_devices_info();
         } else if page_id == "power" {
             self.refresh_power_info();
+        } else if page_id == "keyring" {
+            if let Some(kp) = self.keyring_page.borrow().as_ref() {
+                kp.refresh();
+            }
         }
     }
 
@@ -842,6 +848,7 @@ impl SettingsCtx {
             ("input", "平板边缘呼出阈值", "从停靠边向内滑动呼出 Dock"),
             ("input", "虚拟键盘", "自动弹出与横竖屏高度"),
             ("input", "触屏手势", "五指捏合、底边横滑切窗与边缘滑出开关"),
+            ("keyring", "密码与密钥", "管理 gnome-keyring 密钥环、查看/复制/新建/删除凭据与锁定解锁"),
         ];
 
         let mut matched = 0usize;
@@ -1078,6 +1085,7 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
         profile_text: profile_text.clone(),
         search_entry: search.clone(),
         nav_labels: RefCell::new(Vec::new()),
+        keyring_page: RefCell::new(None),
     });
 
     {
@@ -1187,6 +1195,7 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
         ("taskbar", "任务栏与顶栏", "Dock 四边可视化切换、顶栏高度与时间格式"),
         ("power", "电源与锁屏", "电源档位切换、空闲锁屏/息屏/睡眠/休眠超时"),
         ("devices", "蓝牙和设备", "蓝牙设备、Type Cover、触摸笔与打印机"),
+        ("keyring", "密码与密钥", "管理 gnome-keyring 密钥环、查看/复制/新建与锁定解锁"),
     ] {
         let btn = gtk::Button::with_label("打开");
         btn.add_css_class("w11-btn-std");
@@ -2212,7 +2221,20 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
     ));
     stack.add_named(&input, Some("input"));
 
-    // ── 页面 9：关于 ──────────────────────────────────────────────────
+    // ── 页面 9：密码与密钥（gnome-keyring · 方案 A 可展开卡片） ────────
+    let toast_weak = Rc::downgrade(&ctx);
+    let keyring_page = crate::ui::keyring_page::KeyringPageUi::new(
+        &window,
+        Rc::new(move |msg: &str| {
+            if let Some(ctx) = toast_weak.upgrade() {
+                ctx.show_applied(msg);
+            }
+        }),
+    );
+    stack.add_named(keyring_page.widget(), Some("keyring"));
+    *ctx.keyring_page.borrow_mut() = Some(keyring_page);
+
+    // ── 页面 10：关于 ─────────────────────────────────────────────────
     let about = page_box();
     let ver_lbl = gtk::Label::new(Some(env!("CARGO_PKG_VERSION")));
     ver_lbl.add_css_class("settings-row-desc");

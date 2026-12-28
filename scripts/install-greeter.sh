@@ -54,14 +54,14 @@ echo "== 5/7 PAM 服务 =="
 if [ ! -f /etc/pam.d/greetd ]; then
   cat > /etc/pam.d/greetd <<'EOF'
 #%PAM-1.0
-auth       include    system-auth
-account    include    system-auth
-password   include    system-auth
-session    optional   pam_keyinit.so revoke
-session    required   pam_limits.so
-session    include    system-auth
+auth       required     pam_securetty.so
+auth       requisite    pam_nologin.so
+auth       include      system-local-login
+account    include      system-local-login
+session    include      system-local-login
 EOF
 fi
+bash "$REPO/scripts/setup-keyring-pam.sh"
 
 echo "== 6/7 greetd 配置（cage 小亭 + 自研 greeter） =="
 mkdir -p /etc/greetd

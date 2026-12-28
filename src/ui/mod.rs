@@ -7,6 +7,7 @@ pub mod center_panel;
 pub mod desktop_menu;
 pub mod dock;
 pub mod greeter;
+pub mod keyring_page;
 pub mod lock_screen;
 pub mod metrics;
 pub mod power_menu;

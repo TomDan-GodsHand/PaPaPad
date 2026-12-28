@@ -12,6 +12,7 @@ pub mod control;
 pub mod focus;
 pub mod gesture;
 pub mod idle;
+pub mod keyring;
 pub mod mode;
 pub mod network;
 pub mod niri;

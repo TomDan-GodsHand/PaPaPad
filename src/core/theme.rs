@@ -278,6 +278,9 @@ pub fn resolve_theme_class(scheme: ThemeScheme) -> &'static str {
 }
 
 fn system_prefers_dark() -> bool {
+    if !gtk::is_initialized() {
+        return false;
+    }
     let Some(settings) = gtk::Settings::default() else {
         return false;
     };

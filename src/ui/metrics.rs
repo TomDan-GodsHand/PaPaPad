@@ -53,3 +53,14 @@ pub const POLKIT_TABLET_TOP_MARGIN: i32 = 64;
 /// 无 layer-shell 会话中退化成的单个普通窗口尺寸，仅用于让 Smoke 遮罩可见。
 pub const POLKIT_FALLBACK_WINDOW_WIDTH: i32 = 560;
 pub const POLKIT_FALLBACK_WINDOW_HEIGHT: i32 = 680;
+
+/// 统一认证界面（方案 A · Fluent Spotlight）布局间距（CSS 无法表达 `GtkBox` / `GtkGrid` 的 `spacing`）。
+pub const AUTH_TOPBAR_SPACING: i32 = 12;
+pub const AUTH_CURTAIN_SPACING: i32 = 8;
+pub const AUTH_CENTER_SPACING: i32 = 12;
+pub const AUTH_INPUT_ROW_SPACING: i32 = 6;
+pub const AUTH_KEYPAD_SPACING: u32 = 6;
+pub const AUTH_USER_LIST_SPACING: i32 = 4;
+pub const AUTH_USER_ROW_SPACING: i32 = 10;
+pub const AUTH_POWER_MENU_SPACING: i32 = 2;
+pub const AUTH_POWER_ITEM_SPACING: i32 = 10;

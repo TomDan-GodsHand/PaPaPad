@@ -10,6 +10,7 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4_session_lock::{Instance, is_supported};
 use tracing::{info, warn};
+use zeroize::Zeroize;
 
 use crate::ui::auth_screen::{self, AuthConfig, AuthUser};
 
@@ -59,9 +60,10 @@ fn build_lock_ui(app: &gtk::Application) {
     }
 
     let username = current_username();
+    let display = auth_screen::resolve_user_display(&username);
     let mut any = false;
-    if let Some(display) = gtk::gdk::Display::default() {
-        let monitors = display.monitors();
+    if let Some(display_obj) = gtk::gdk::Display::default() {
+        let monitors = display_obj.monitors();
         for i in 0..monitors.n_items() {
             let Some(monitor) = monitors.item(i).and_downcast::<gtk::gdk::Monitor>() else {
                 continue;
@@ -73,15 +75,14 @@ fn build_lock_ui(app: &gtk::Application) {
                     title: "PaPaPad 锁屏",
                     users: vec![AuthUser {
                         username: username.clone(),
-                        display: username.clone(),
+                        display: display.clone(),
                     }],
-                    curtain_hint: "轻触、上滑或按任意键以解锁",
                     authenticating_label: "正在解锁…",
                     error_label: "密码错误，请重试",
                     show_logout_action: true,
                     show_power_actions: true,
                 },
-                |user, password| authenticate(&user, &password),
+                |user, password| authenticate(user, password),
                 move || {
                     info!("PAM 验证成功，解锁");
                     inst_for_unlock.unlock();
@@ -208,7 +209,7 @@ unsafe extern "C" fn pam_conversation(
 fn authenticate(username: &str, password: &str) -> Result<(), String> {
     let service = CString::new("login").map_err(|_| "PAM 服务名无效".to_string())?;
     let user = CString::new(username).map_err(|_| "用户名无效".to_string())?;
-    let password_store = password.to_string();
+    let mut password_store = password.to_string();
     let conv = PamConv {
         conv: Some(pam_conversation),
         appdata_ptr: &password_store as *const String as *mut c_void,
@@ -216,6 +217,7 @@ fn authenticate(username: &str, password: &str) -> Result<(), String> {
     let mut handle: *mut c_void = std::ptr::null_mut();
     let status = unsafe { pam_start(service.as_ptr(), user.as_ptr(), &conv, &mut handle) };
     if status != PAM_SUCCESS {
+        password_store.zeroize();
         return Err(format!("pam_start 失败（PAM {status}）"));
     }
     let auth = unsafe { pam_authenticate(handle, 0) };
@@ -225,6 +227,7 @@ fn authenticate(username: &str, password: &str) -> Result<(), String> {
         auth
     };
     let _ = unsafe { pam_end(handle, result) };
+    password_store.zeroize();
     if result == PAM_SUCCESS {
         Ok(())
     } else {

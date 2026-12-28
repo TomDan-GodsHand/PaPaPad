@@ -835,16 +835,19 @@ impl TopBarUi {
         info!(?material, class, "表面材质已切换");
     }
 
-    /// 把当前双态 / 主题 / 强调色发布给同一用户的独立 PaPaPad 辅助进程。
+    /// 把当前双态 / 主题 / 强调色发布给同一用户的独立 PaPaPad 辅助进程，
+    /// 并异步镜像到系统级 greeter 共享目录（目录不存在或不可写时静默跳过）。
     fn publish_surface_state(&self) {
         let form = self.store.borrow().state().form_factor;
-        let cfg = self.config.borrow();
-        runtime_state::publish(&SurfaceState::from_shell(
+        let cfg = self.config.borrow().clone();
+        let surface_state = SurfaceState::from_shell(
             form,
             cfg.theme.scheme,
             cfg.theme.material,
             &cfg.theme.accent,
-        ));
+        );
+        runtime_state::publish(&surface_state);
+        runtime_state::sync_greeter_mirror_async(cfg, surface_state);
     }
 
     fn refresh_status(&self) {

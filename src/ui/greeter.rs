@@ -32,13 +32,12 @@ fn build_ui(app: &gtk::Application) {
         AuthConfig {
             title: "PaPaPad 登录",
             users: list_users(),
-            curtain_hint: "轻触、上滑或按任意键以登录",
             authenticating_label: "正在登录…",
             error_label: "密码错误，请重试",
             show_logout_action: false,
             show_power_actions: true,
         },
-        |username, password| greetd_login(&username, &password),
+        |username, password| greetd_login(username, password),
         move || {
             app_for_quit.quit();
         },
@@ -67,12 +66,7 @@ fn list_users() -> Vec<AuthUser> {
                 continue;
             }
             let username = parts[0].to_string();
-            let gecos = parts[4].split(',').next().unwrap_or("").trim();
-            let display = if gecos.is_empty() {
-                username.clone()
-            } else {
-                gecos.to_string()
-            };
+            let display = auth_screen::resolve_user_display(&username);
             users.push(AuthUser { username, display });
         }
     }

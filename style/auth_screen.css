@@ -1,44 +1,94 @@
-/* PaPaPad 统一认证界面（开机登录 Greeter + 锁屏 Lock Screen 共用，编译时嵌入）。
- * 支持两段式（信息展示幕布 ↔ 密码认证态）与亮/暗双色主题（.theme-light / .theme-dark）。
+/* PaPaPad 统一认证界面（方案 A · Windows 11 原生沉浸风 Fluent Spotlight）。
+ * 开机登录（Greeter）与锁屏（Lock Screen）共用同一份编译时嵌入样式。
+ * 严格遵循 docs/ui-spec.md：Fluent 2 / WinUI 3 亮/暗双色 Token、4 / 8px 圆角阶梯、
+ * 2px Accent 焦点底线、Acrylic 弹出菜单与 .mode-desktop / .mode-tablet 双态热区。
  */
 
-@define-color papapad_accent #EB762A;
-@define-color papapad_accent_hover rgba(235, 118, 42, 0.72);
-@define-color papapad_accent_soft rgba(235, 118, 42, 0.20);
-@define-color papapad_accent_tint rgba(235, 118, 42, 0.10);
-@define-color papapad_accent_glow rgba(235, 118, 42, 0.38);
+/* ── 默认 Fluent 2 Token（accent_* 会被 build_accent_css 的 USER 优先级动态覆盖） ─ */
+@define-color papapad_accent #0078D4;
+@define-color papapad_accent_light #0078D4;
+@define-color papapad_accent_dark #60CDFF;
+@define-color papapad_accent_fg_light #FFFFFF;
+@define-color papapad_accent_fg_dark #1C1C1C;
+@define-color papapad_accent_hover_light rgba(0, 120, 212, 0.88);
+@define-color papapad_accent_hover_dark rgba(96, 205, 255, 0.88);
+@define-color papapad_accent_soft_light rgba(0, 120, 212, 0.14);
+@define-color papapad_accent_soft_dark rgba(96, 205, 255, 0.18);
 
-@define-color auth_dark_bg #090a0e;
-@define-color auth_dark_card rgba(24, 26, 33, 0.78);
-@define-color auth_dark_border rgba(255, 255, 255, 0.14);
-@define-color auth_dark_field rgba(255, 255, 255, 0.10);
-@define-color auth_dark_field_border rgba(255, 255, 255, 0.20);
-@define-color auth_dark_text #ffffff;
-@define-color auth_dark_muted rgba(255, 255, 255, 0.68);
-@define-color auth_dark_error #ff9b9b;
+@define-color f2_base_light #F3F3F3;
+@define-color f2_base_dark #202020;
+@define-color f2_acrylic_light rgba(249, 249, 249, 0.88);
+@define-color f2_acrylic_dark rgba(44, 44, 44, 0.86);
+@define-color f2_acrylic_border_light rgba(0, 0, 0, 0.08);
+@define-color f2_acrylic_border_dark rgba(255, 255, 255, 0.12);
+@define-color f2_divider_light rgba(0, 0, 0, 0.08);
+@define-color f2_divider_dark rgba(255, 255, 255, 0.10);
+@define-color f2_text_light #1C1C1C;
+@define-color f2_text_dark #FFFFFF;
+@define-color f2_sub_light #5D5D5D;
+@define-color f2_sub_dark #C5C5C5;
+@define-color f2_placeholder_light #707070;
+@define-color f2_subtle_hover_light rgba(0, 0, 0, 0.05);
+@define-color f2_subtle_hover_dark rgba(255, 255, 255, 0.08);
+@define-color f2_subtle_active_light rgba(0, 0, 0, 0.09);
+@define-color f2_subtle_active_dark rgba(255, 255, 255, 0.12);
+@define-color f2_critical_light #C42B1C;
+@define-color f2_critical_dark #FF99A4;
+@define-color f2_critical_soft_light rgba(196, 43, 28, 0.10);
+@define-color f2_critical_soft_dark rgba(255, 153, 164, 0.14);
 
-@define-color auth_light_bg #f5f4f2;
-@define-color auth_light_card rgba(255, 255, 255, 0.82);
-@define-color auth_light_border rgba(15, 23, 42, 0.11);
-@define-color auth_light_field rgba(255, 255, 255, 0.88);
-@define-color auth_light_field_border rgba(15, 23, 42, 0.14);
-@define-color auth_light_text #18181b;
-@define-color auth_light_muted rgba(24, 24, 27, 0.62);
-@define-color auth_light_error #dc2626;
+@define-color f2_scrim_light rgba(243, 243, 243, 0.68);
+@define-color f2_scrim_dark rgba(0, 0, 0, 0.50);
 
-/* ── 窗口背景 ─────────────────────────────────────────────────────────────── */
+/* ── 亮色认证态控件 Token（Fluent 2 Standard / Control Fill） ───────────── */
+@define-color light_ctrl_bg rgba(255, 255, 255, 0.76);
+@define-color light_ctrl_hover rgba(255, 255, 255, 0.92);
+@define-color light_ctrl_active rgba(255, 255, 255, 0.98);
+@define-color light_ctrl_border rgba(0, 0, 0, 0.10);
+@define-color light_ctrl_bottom rgba(0, 0, 0, 0.16);
+@define-color light_field_bg rgba(255, 255, 255, 0.86);
+@define-color light_field_focus #FFFFFF;
+@define-color light_field_bottom rgba(0, 0, 0, 0.18);
+
+/* ── 暗色认证态控件 Token（Fluent Spotlight） ───────────────────────────── */
+@define-color dark_fg #FFFFFF;
+@define-color dark_fg_muted rgba(255, 255, 255, 0.80);
+@define-color dark_fg_subtle rgba(255, 255, 255, 0.64);
+@define-color dark_btn_bg rgba(255, 255, 255, 0.10);
+@define-color dark_btn_hover rgba(255, 255, 255, 0.18);
+@define-color dark_btn_active rgba(255, 255, 255, 0.24);
+@define-color dark_btn_border rgba(255, 255, 255, 0.16);
+@define-color dark_field_bg rgba(24, 24, 28, 0.58);
+@define-color dark_field_focus rgba(20, 20, 24, 0.78);
+@define-color dark_field_border rgba(255, 255, 255, 0.22);
+@define-color dark_field_bottom rgba(255, 255, 255, 0.44);
+
+/* ── 窗口底色与无壁纸回退背景 ────────────────────────────────────────────── */
+.auth-window {
+  font-family: "Segoe UI Variable", "Segoe UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+}
+
 .auth-window.theme-dark {
-  background-color: @auth_dark_bg;
-  background-image: linear-gradient(155deg, #090a0e 0%, #191418 52%, #090a0e 100%);
+  background-color: @f2_base_dark;
+  background-image: linear-gradient(145deg, #101A2B 0%, #16243B 50%, #0E1624 100%);
 }
 
 .auth-window.theme-light {
-  background-color: @auth_light_bg;
-  background-image: linear-gradient(155deg, #f9f8f6 0%, #efe9e3 52%, #f5f4f2 100%);
+  background-color: @f2_base_light;
+  background-image: linear-gradient(145deg, #E8F0FA 0%, #DCE8F6 52%, #F3F3F3 100%);
 }
 
-.auth-wallpaper {
-  opacity: 0.92;
+.auth-wallpaper-sharp {
+  opacity: 1;
+}
+
+.auth-wallpaper-blur {
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.auth-wallpaper-blur.is-active {
+  opacity: 1;
 }
 
 .auth-scrim {
@@ -47,343 +97,302 @@
 }
 
 .theme-dark .auth-scrim.auth-scrim-active {
-  background-color: rgba(8, 10, 15, 0.56);
+  background-color: @f2_scrim_dark;
 }
 
 .theme-light .auth-scrim.auth-scrim-active {
-  background-color: rgba(245, 244, 242, 0.52);
+  background-color: @f2_scrim_light;
 }
 
-/* ── 通用布局与顶栏 ──────────────────────────────────────────────────────── */
-.auth-shell {
-  padding: 22px 30px;
+/* ── 第一段：纯净幕布态（无 Wi-Fi/电量、无文字提示、仅极简向上箭头） ────── */
+.auth-curtain-page {
+  padding: 28px 32px 24px 32px;
 }
 
-.auth-topbar {
-  min-height: 38px;
-}
-
-.auth-logo {
-  opacity: 0.94;
-}
-
-.auth-back-btn {
-  padding: 5px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 500;
-  background-image: none;
-  box-shadow: none;
-}
-
-.theme-dark .auth-back-btn {
-  background-color: rgba(255, 255, 255, 0.10);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: @auth_dark_text;
-}
-
-.theme-dark .auth-back-btn:hover {
-  background-color: rgba(255, 255, 255, 0.18);
-}
-
-.theme-light .auth-back-btn {
-  background-color: rgba(255, 255, 255, 0.72);
-  border: 1px solid @auth_light_border;
-  color: @auth_light_text;
-}
-
-.theme-light .auth-back-btn:hover {
-  background-color: rgba(255, 255, 255, 0.94);
-}
-
-.auth-status-pill {
-  padding: 5px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.theme-dark .auth-status-pill {
-  background-color: rgba(255, 255, 255, 0.10);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: @auth_dark_text;
-}
-
-.theme-light .auth-status-pill {
-  background-color: rgba(255, 255, 255, 0.72);
-  border: 1px solid @auth_light_border;
-  color: @auth_light_text;
-}
-
-/* ── 第一段：信息展示幕布 ────────────────────────────────────────────────── */
 .auth-curtain-clock {
   font-size: 112px;
   font-weight: 200;
-}
-
-.theme-dark .auth-curtain-clock {
-  color: @auth_dark_text;
-}
-
-.theme-light .auth-curtain-clock {
-  color: @auth_light_text;
+  font-feature-settings: "tnum";
+  letter-spacing: -2px;
 }
 
 .auth-curtain-date {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 400;
+  margin-top: 4px;
 }
 
-.theme-dark .auth-curtain-date {
-  color: @auth_dark_muted;
+.curtain-on-dark .auth-curtain-clock {
+  color: @dark_fg;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.42);
 }
 
-.theme-light .auth-curtain-date {
-  color: @auth_light_muted;
+.curtain-on-dark .auth-curtain-date {
+  color: @dark_fg_muted;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.36);
 }
 
-.auth-curtain-hint {
-  padding: 7px 18px;
+.curtain-on-light .auth-curtain-clock {
+  color: @f2_text_light;
+  text-shadow: 0 1px 14px rgba(255, 255, 255, 0.65);
+}
+
+.curtain-on-light .auth-curtain-date {
+  color: rgba(28, 28, 28, 0.78);
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.55);
+}
+
+.auth-curtain-arrow {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin-bottom: 6px;
   border-radius: 999px;
-  font-size: 14px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.auth-curtain-arrow image {
+  -gtk-icon-size: 20px;
+}
+
+.curtain-on-dark .auth-curtain-arrow {
+  color: @dark_fg_muted;
+}
+
+.curtain-on-dark .auth-curtain-arrow:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: @dark_fg;
+}
+
+.curtain-on-light .auth-curtain-arrow {
+  color: rgba(28, 28, 28, 0.66);
+}
+
+.curtain-on-light .auth-curtain-arrow:hover {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: @f2_text_light;
+}
+
+/* ── 第二段：Fluent Spotlight 认证态（无卡片浮层，亮/暗双色完整适配） ──── */
+.auth-stage-box {
+  padding: 20px 24px 22px 24px;
+}
+
+.auth-topbar {
+  min-height: 36px;
+}
+
+.auth-corner-clock {
+  font-size: 13px;
   font-weight: 500;
+  font-feature-settings: "tnum";
+}
+
+.theme-light .auth-corner-clock {
+  color: @f2_sub_light;
+}
+
+.theme-dark .auth-corner-clock {
+  color: @dark_fg_muted;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.36);
+}
+
+/* ── 中央身份与密码输入区 ────────────────────────────────────────────────── */
+.auth-center-stack {
   margin-bottom: 18px;
 }
 
-.theme-dark .auth-curtain-hint {
-  background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: @auth_dark_muted;
-}
-
-.theme-light .auth-curtain-hint {
-  background-color: rgba(255, 255, 255, 0.65);
-  border: 1px solid @auth_light_border;
-  color: @auth_light_muted;
-}
-
-/* ── 第二段：密码认证态 ──────────────────────────────────────────────────── */
-.auth-compact-clock {
-  font-size: 48px;
-  font-weight: 200;
-}
-
-.theme-dark .auth-compact-clock {
-  color: @auth_dark_text;
-}
-
-.theme-light .auth-compact-clock {
-  color: @auth_light_text;
-}
-
-.auth-compact-date {
-  font-size: 15px;
-  font-weight: 400;
-  margin-bottom: 10px;
-}
-
-.theme-dark .auth-compact-date {
-  color: @auth_dark_muted;
-}
-
-.theme-light .auth-compact-date {
-  color: @auth_light_muted;
-}
-
-.auth-card {
-  min-width: 344px;
-  padding: 24px 28px 20px 28px;
-  border-radius: 28px;
-}
-
-.material-glass.theme-dark .auth-card {
-  background-color: rgba(255, 255, 255, 0.10);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.30);
-}
-
-.material-glass.theme-light .auth-card {
-  background-color: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.96);
-}
-
-.material-mica.theme-dark .auth-card {
-  background-image: linear-gradient(155deg, rgba(28, 30, 38, 0.90), @papapad_accent_tint);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.44);
-}
-
-.material-mica.theme-light .auth-card {
-  background-image: linear-gradient(155deg, rgba(252, 251, 249, 0.93), @papapad_accent_tint);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.10);
-}
-
-.material-glass.theme-dark .auth-status-pill,
-.material-glass.theme-dark .auth-back-btn,
-.material-glass.theme-dark .auth-power-btn {
-  background-color: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-
-.material-glass.theme-light .auth-status-pill,
-.material-glass.theme-light .auth-back-btn,
-.material-glass.theme-light .auth-power-btn {
-  background-color: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
-}
-
-.material-mica.theme-dark .auth-status-pill,
-.material-mica.theme-dark .auth-back-btn,
-.material-mica.theme-dark .auth-power-btn {
-  background-image: linear-gradient(145deg, rgba(30, 32, 40, 0.90), @papapad_accent_tint);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-}
-
-.material-mica.theme-light .auth-status-pill,
-.material-mica.theme-light .auth-back-btn,
-.material-mica.theme-light .auth-power-btn {
-  background-image: linear-gradient(145deg, rgba(250, 249, 246, 0.92), @papapad_accent_tint);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-.theme-dark .auth-card {
-  background-color: @auth_dark_card;
-  border: 1px solid @auth_dark_border;
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
-}
-
-.theme-light .auth-card {
-  background-color: @auth_light_card;
-  border: 1px solid @auth_light_border;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.10);
-}
-
 .auth-avatar {
-  min-width: 66px;
-  min-height: 66px;
+  min-width: 84px;
+  min-height: 84px;
   border-radius: 999px;
-  background-color: @papapad_accent;
-  background-image: linear-gradient(135deg, @papapad_accent, @papapad_accent_hover);
-  color: #ffffff;
-  font-size: 28px;
-  font-weight: 700;
-  box-shadow: 0 8px 22px @papapad_accent_glow;
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.mode-tablet .auth-avatar {
+  min-width: 92px;
+  min-height: 92px;
+  font-size: 38px;
+}
+
+.theme-light .auth-avatar {
+  background-color: @papapad_accent_light;
+  color: @papapad_accent_fg_light;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
+}
+
+.theme-dark .auth-avatar {
+  background-color: @papapad_accent_dark;
+  color: @papapad_accent_fg_dark;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
 }
 
 .auth-username {
-  font-size: 19px;
+  font-size: 24px;
   font-weight: 600;
-  margin-top: 2px;
-}
-
-.theme-dark .auth-username {
-  color: @auth_dark_text;
 }
 
 .theme-light .auth-username {
-  color: @auth_light_text;
+  color: @f2_text_light;
 }
 
-.auth-user-pill {
-  padding: 6px 15px;
-  border-radius: 999px;
-  background-image: none;
-  box-shadow: none;
-  font-size: 14px;
-  font-weight: 600;
+.theme-dark .auth-username {
+  color: @dark_fg;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38);
 }
 
-.theme-dark .auth-user-pill {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background-color: rgba(255, 255, 255, 0.08);
-  color: @auth_dark_muted;
-}
-
-.theme-light .auth-user-pill {
-  border: 1px solid @auth_light_border;
-  background-color: rgba(15, 23, 42, 0.05);
-  color: @auth_light_muted;
-}
-
-.auth-user-pill-selected,
-.theme-dark .auth-user-pill-selected,
-.theme-light .auth-user-pill-selected {
-  background-color: @papapad_accent;
-  border-color: rgba(255, 255, 255, 0.35);
-  color: #ffffff;
+.auth-input-row {
+  margin-top: 8px;
 }
 
 .auth-entry {
-  min-width: 240px;
-  min-height: 42px;
-  padding: 4px 14px;
-  border-radius: 14px;
-  font-size: 16px;
-  caret-color: @papapad_accent;
+  min-width: 268px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 13.5px;
 }
 
-.theme-dark .auth-entry {
-  background-color: @auth_dark_field;
-  border: 1px solid @auth_dark_field_border;
-  color: @auth_dark_text;
+.mode-tablet .auth-entry {
+  min-width: 288px;
+  min-height: 44px;
+  font-size: 14.5px;
 }
 
-.theme-dark .auth-entry:focus-within {
-  border-color: @papapad_accent;
-  background-color: rgba(255, 255, 255, 0.14);
+.auth-entry image {
+  -gtk-icon-size: 16px;
+  padding: 4px;
+}
+
+.mode-tablet .auth-entry image {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
 }
 
 .theme-light .auth-entry {
-  background-color: @auth_light_field;
-  border: 1px solid @auth_light_field_border;
-  color: @auth_light_text;
+  border: 1px solid @light_ctrl_border;
+  border-bottom: 2px solid @light_field_bottom;
+  background-color: @light_field_bg;
+  color: @f2_text_light;
+  caret-color: @f2_text_light;
 }
 
+.theme-light .auth-entry text placeholder,
+.theme-light .auth-entry placeholder {
+  color: @f2_placeholder_light;
+}
+
+.theme-light .auth-entry image {
+  color: @f2_sub_light;
+}
+
+.theme-light .auth-entry:focus,
 .theme-light .auth-entry:focus-within {
-  border-color: @papapad_accent;
-  background-color: #ffffff;
+  outline: none;
+  outline-width: 0;
+  outline-style: none;
+  background-color: @light_field_focus;
+  border-bottom-color: @papapad_accent_light;
+  box-shadow: none;
+}
+
+.theme-light .auth-entry.is-error {
+  border-bottom-color: @f2_critical_light;
+}
+
+.theme-dark .auth-entry {
+  border: 1px solid @dark_field_border;
+  border-bottom: 2px solid @dark_field_bottom;
+  background-color: @dark_field_bg;
+  color: @dark_fg;
+  caret-color: @dark_fg;
+}
+
+.theme-dark .auth-entry text placeholder,
+.theme-dark .auth-entry placeholder {
+  color: @dark_fg_subtle;
+}
+
+.theme-dark .auth-entry image {
+  color: @dark_fg_muted;
+}
+
+.theme-dark .auth-entry:focus,
+.theme-dark .auth-entry:focus-within {
+  outline: none;
+  outline-width: 0;
+  outline-style: none;
+  background-color: @dark_field_focus;
+  border-bottom-color: @papapad_accent_dark;
+  box-shadow: none;
+}
+
+.theme-dark .auth-entry.is-error {
+  border-bottom-color: @f2_critical_dark;
+}
+
+.auth-entry:disabled {
+  opacity: 0.60;
 }
 
 .auth-entry-shake-left {
-  margin-left: -10px;
-  margin-right: 10px;
+  margin-left: -8px;
+  margin-right: 8px;
 }
 
 .auth-entry-shake-right {
-  margin-left: 10px;
-  margin-right: -10px;
-}
-
-.theme-dark .auth-entry-shake-left,
-.theme-dark .auth-entry-shake-right {
-  border-color: @auth_dark_error;
-}
-
-.theme-light .auth-entry-shake-left,
-.theme-light .auth-entry-shake-right {
-  border-color: @auth_light_error;
+  margin-left: 8px;
+  margin-right: -8px;
 }
 
 .auth-submit {
-  min-width: 42px;
-  min-height: 42px;
-  padding: 0 14px;
-  border-radius: 14px;
-  border: none;
-  background-color: @papapad_accent;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-bottom-color: rgba(0, 0, 0, 0.24);
   background-image: none;
-  box-shadow: 0 6px 18px @papapad_accent_glow;
-  color: #ffffff;
-  font-size: 18px;
+  box-shadow: none;
+  font-size: 16px;
   font-weight: 700;
 }
 
-.auth-submit:hover {
-  background-color: @papapad_accent_hover;
+.mode-tablet .auth-submit {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.auth-submit image {
+  -gtk-icon-size: 16px;
+}
+
+.theme-light .auth-submit {
+  background-color: @papapad_accent_light;
+  color: @papapad_accent_fg_light;
+}
+
+.theme-light .auth-submit:hover {
+  background-color: @papapad_accent_hover_light;
+}
+
+.theme-dark .auth-submit {
+  background-color: @papapad_accent_dark;
+  color: @papapad_accent_fg_dark;
+}
+
+.theme-dark .auth-submit:hover {
+  background-color: @papapad_accent_hover_dark;
 }
 
 .auth-submit:disabled {
@@ -391,133 +400,414 @@
 }
 
 .auth-error {
-  font-size: 13px;
-  min-height: 18px;
-}
-
-.theme-dark .auth-error {
-  color: @auth_dark_error;
+  min-height: 20px;
+  font-size: 12.5px;
+  font-weight: 400;
 }
 
 .theme-light .auth-error {
-  color: @auth_light_error;
+  color: @f2_sub_light;
 }
 
-/* ── 折叠式平板数字键盘 ──────────────────────────────────────────────────── */
+.theme-light .auth-error.is-busy {
+  color: @f2_text_light;
+  font-weight: 500;
+}
+
+.theme-light .auth-error.is-error {
+  color: @f2_critical_light;
+  font-weight: 600;
+}
+
+.theme-dark .auth-error {
+  color: @dark_fg_muted;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.42);
+}
+
+.theme-dark .auth-error.is-busy {
+  color: @dark_fg;
+  font-weight: 500;
+}
+
+.theme-dark .auth-error.is-error {
+  color: @f2_critical_dark;
+  font-weight: 600;
+}
+
+/* ── 折叠式触控数字键盘 ──────────────────────────────────────────────────── */
 .auth-keypad-toggle {
-  padding: 5px 14px;
-  border-radius: 999px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 4px;
   background-image: none;
   box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mode-tablet .auth-keypad-toggle {
+  min-height: 44px;
+  padding: 0 16px;
   font-size: 13px;
 }
 
-.theme-dark .auth-keypad-toggle {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background-color: rgba(255, 255, 255, 0.06);
-  color: @auth_dark_muted;
-}
-
-.theme-dark .auth-keypad-toggle:hover {
-  background-color: rgba(255, 255, 255, 0.13);
-  color: @auth_dark_text;
+.auth-keypad-toggle image {
+  -gtk-icon-size: 15px;
 }
 
 .theme-light .auth-keypad-toggle {
-  border: 1px solid @auth_light_border;
-  background-color: rgba(15, 23, 42, 0.04);
-  color: @auth_light_muted;
+  border: 1px solid @light_ctrl_border;
+  border-bottom-color: @light_ctrl_bottom;
+  background-color: @light_ctrl_bg;
+  color: @f2_sub_light;
 }
 
 .theme-light .auth-keypad-toggle:hover {
-  background-color: rgba(15, 23, 42, 0.09);
-  color: @auth_light_text;
+  background-color: @light_ctrl_hover;
+  color: @f2_text_light;
+}
+
+.theme-light .auth-keypad-toggle image {
+  color: @f2_sub_light;
+}
+
+.theme-dark .auth-keypad-toggle {
+  border: 1px solid @dark_btn_border;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: @dark_fg_muted;
+}
+
+.theme-dark .auth-keypad-toggle:hover {
+  background-color: @dark_btn_hover;
+  color: @dark_fg;
+}
+
+.theme-dark .auth-keypad-toggle image {
+  color: @dark_fg_muted;
 }
 
 .auth-keypad {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .auth-key {
-  min-width: 64px;
-  min-height: 46px;
-  border-radius: 14px;
+  min-width: 72px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 4px;
   background-image: none;
   box-shadow: none;
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 500;
+  font-feature-settings: "tnum";
 }
 
-.theme-dark .auth-key {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background-color: rgba(255, 255, 255, 0.09);
-  color: @auth_dark_text;
-}
-
-.theme-dark .auth-key:hover {
-  background-color: rgba(255, 255, 255, 0.18);
+.mode-tablet .auth-key {
+  min-width: 82px;
+  min-height: 46px;
+  font-size: 18px;
 }
 
 .theme-light .auth-key {
-  border: 1px solid @auth_light_border;
-  background-color: rgba(255, 255, 255, 0.85);
-  color: @auth_light_text;
+  border: 1px solid @light_ctrl_border;
+  border-bottom-color: @light_ctrl_bottom;
+  background-color: @light_ctrl_bg;
+  color: @f2_text_light;
 }
 
 .theme-light .auth-key:hover {
-  background-color: #ffffff;
+  background-color: @light_ctrl_hover;
 }
 
-.auth-key:active {
-  background-color: @papapad_accent_soft;
+.theme-light .auth-key:active {
+  background-color: @light_ctrl_active;
 }
 
-.auth-key-confirm,
-.theme-dark .auth-key-confirm,
+.theme-dark .auth-key {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom-color: rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.12);
+  color: @dark_fg;
+}
+
+.theme-dark .auth-key:hover {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.theme-dark .auth-key:active {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
 .theme-light .auth-key-confirm {
-  background-color: @papapad_accent;
-  border-color: rgba(255, 255, 255, 0.25);
-  box-shadow: 0 6px 18px @papapad_accent_glow;
-  color: #ffffff;
+  background-color: @papapad_accent_light;
+  border-color: rgba(0, 0, 0, 0.10);
+  color: @papapad_accent_fg_light;
   font-weight: 700;
 }
 
-.auth-key-confirm:hover,
-.theme-dark .auth-key-confirm:hover,
 .theme-light .auth-key-confirm:hover {
-  background-color: @papapad_accent_hover;
+  background-color: @papapad_accent_hover_light;
 }
 
-/* ── 底部电源快捷操作 ────────────────────────────────────────────────────── */
-.auth-power-btn {
-  min-width: 42px;
+.theme-dark .auth-key-confirm {
+  background-color: @papapad_accent_dark;
+  border-color: rgba(0, 0, 0, 0.12);
+  color: @papapad_accent_fg_dark;
+  font-weight: 700;
+}
+
+.theme-dark .auth-key-confirm:hover {
+  background-color: @papapad_accent_hover_dark;
+}
+
+/* ── 左下角多用户列表（仅多用户 Greeter 显示） ──────────────────────────── */
+.auth-user-list {
+  margin-left: 24px;
+  margin-bottom: 22px;
+}
+
+.auth-user-row {
+  min-width: 156px;
   min-height: 40px;
-  padding: 0 14px;
-  border-radius: 999px;
+  padding: 5px 14px 5px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background-color: transparent;
   background-image: none;
   box-shadow: none;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.mode-tablet .auth-user-row {
+  min-height: 44px;
+}
+
+.theme-light .auth-user-row {
+  color: @f2_sub_light;
+}
+
+.theme-light .auth-user-row:hover {
+  background-color: @light_ctrl_bg;
+  color: @f2_text_light;
+}
+
+.theme-light .auth-user-row.is-selected {
+  background-color: rgba(255, 255, 255, 0.88);
+  border-color: @light_ctrl_border;
+  border-bottom-color: @light_ctrl_bottom;
+  color: @f2_text_light;
+  font-weight: 600;
+}
+
+.theme-dark .auth-user-row {
+  color: @dark_fg_muted;
+}
+
+.theme-dark .auth-user-row:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+  color: @dark_fg;
+}
+
+.theme-dark .auth-user-row.is-selected {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: @dark_fg;
+  font-weight: 600;
+}
+
+.auth-user-indicator {
+  min-width: 3px;
+  min-height: 18px;
+  border-radius: 999px;
+  background-color: transparent;
+}
+
+.theme-light .auth-user-row.is-selected .auth-user-indicator {
+  background-color: @papapad_accent_light;
+}
+
+.theme-dark .auth-user-row.is-selected .auth-user-indicator {
+  background-color: @papapad_accent_dark;
+}
+
+.auth-user-avatar {
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.theme-light .auth-user-avatar {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: @f2_text_light;
+}
+
+.theme-dark .auth-user-avatar {
+  background-color: rgba(255, 255, 255, 0.18);
+  color: @dark_fg;
+}
+
+.theme-light .auth-user-row.is-selected .auth-user-avatar {
+  background-color: @papapad_accent_light;
+  color: @papapad_accent_fg_light;
+}
+
+.theme-dark .auth-user-row.is-selected .auth-user-avatar {
+  background-color: @papapad_accent_dark;
+  color: @papapad_accent_fg_dark;
+}
+
+/* ── 右下角单一电源图标按钮 + Fluent 2 Acrylic 展开菜单 ─────────────────── */
+.auth-power-trigger {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin-right: 24px;
+  margin-bottom: 22px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.mode-tablet .auth-power-trigger {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.auth-power-trigger image {
+  -gtk-icon-size: 16px;
+}
+
+.theme-light .auth-power-trigger {
+  color: @f2_text_light;
+}
+
+.theme-light .auth-power-trigger:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.theme-light .auth-power-trigger:active,
+.theme-light .auth-power-trigger.is-open {
+  background-color: rgba(0, 0, 0, 0.10);
+}
+
+.theme-light .auth-power-trigger image {
+  color: @f2_text_light;
+}
+
+.theme-dark .auth-power-trigger {
+  color: @dark_fg;
+}
+
+.theme-dark .auth-power-trigger:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+
+.theme-dark .auth-power-trigger:active,
+.theme-dark .auth-power-trigger.is-open {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.theme-dark .auth-power-trigger image {
+  color: @dark_fg;
+}
+
+.auth-power-menu {
+  min-width: 156px;
+  padding: 5px;
+  margin-right: 24px;
+  margin-bottom: 66px;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(24px);
+}
+
+.mode-tablet .auth-power-menu {
+  min-width: 176px;
+  margin-bottom: 74px;
+}
+
+.theme-light .auth-power-menu {
+  background-color: @f2_acrylic_light;
+  border: 1px solid @f2_acrylic_border_light;
+}
+
+.theme-dark .auth-power-menu {
+  background-color: @f2_acrylic_dark;
+  border: 1px solid @f2_acrylic_border_dark;
+}
+
+.auth-power-item {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  font-size: 13px;
   font-weight: 500;
 }
 
-.theme-dark .auth-power-btn {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background-color: rgba(24, 26, 33, 0.65);
-  color: @auth_dark_muted;
+.mode-tablet .auth-power-item {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 13.5px;
 }
 
-.theme-dark .auth-power-btn:hover {
-  background-color: rgba(255, 255, 255, 0.16);
-  color: @auth_dark_text;
+.auth-power-item image {
+  -gtk-icon-size: 15px;
 }
 
-.theme-light .auth-power-btn {
-  border: 1px solid @auth_light_border;
-  background-color: rgba(255, 255, 255, 0.72);
-  color: @auth_light_muted;
+.theme-light .auth-power-item {
+  color: @f2_text_light;
 }
 
-.theme-light .auth-power-btn:hover {
-  background-color: rgba(255, 255, 255, 0.96);
-  color: @auth_light_text;
+.theme-light .auth-power-item:hover {
+  background-color: @f2_subtle_hover_light;
+}
+
+.theme-light .auth-power-item:active {
+  background-color: @f2_subtle_active_light;
+}
+
+.theme-dark .auth-power-item {
+  color: @f2_text_dark;
+}
+
+.theme-dark .auth-power-item:hover {
+  background-color: @f2_subtle_hover_dark;
+}
+
+.theme-dark .auth-power-item:active {
+  background-color: @f2_subtle_active_dark;
+}
+
+.theme-light .auth-power-item.is-armed {
+  background-color: @f2_critical_soft_light;
+  color: @f2_critical_light;
+  font-weight: 600;
+}
+
+.theme-dark .auth-power-item.is-armed {
+  background-color: @f2_critical_soft_dark;
+  color: @f2_critical_dark;
+  font-weight: 600;
+}
+
+.auth-power-sep {
+  min-height: 1px;
+  margin: 4px 6px;
+}
+
+.theme-light .auth-power-sep {
+  background-color: @f2_divider_light;
+}
+
+.theme-dark .auth-power-sep {
+  background-color: @f2_divider_dark;
 }

@@ -30,7 +30,7 @@ echo "== 2/6 安装 PaPaPad greeter 二进制 =="
 install -Dm755 "$BIN" "$DEST"
 install -Dm755 "$REPO/scripts/papapad-niri-session.sh" /usr/local/bin/papapad-niri-session
 
-echo "== 3/6 创建/准备 greeter 用户 =="
+echo "== 3/7 创建/准备 greeter 用户 =="
 if ! id greeter >/dev/null 2>&1; then
   useradd --system --create-home --home-dir /var/lib/greeter --shell /usr/bin/nologin greeter
 fi
@@ -38,7 +38,19 @@ for group in video render input; do
   getent group "$group" >/dev/null 2>&1 && usermod -aG "$group" greeter || true
 done
 
-echo "== 4/6 PAM 服务 =="
+echo "== 4/7 创建主题与壁纸共享镜像目录 =="
+SYNC_DIR=/var/lib/papapad/greeter-sync
+SYNC_OWNER="${SUDO_USER:-root}"
+mkdir -p "$SYNC_DIR"
+chown "$SYNC_OWNER:greeter" "$SYNC_DIR"
+chmod 755 "$SYNC_DIR"
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  if id "$SUDO_USER" >/dev/null 2>&1; then
+    su -s /bin/sh "$SUDO_USER" -c "\"$DEST\" --sync-greeter" || true
+  fi
+fi
+
+echo "== 5/7 PAM 服务 =="
 if [ ! -f /etc/pam.d/greetd ]; then
   cat > /etc/pam.d/greetd <<'EOF'
 #%PAM-1.0
@@ -51,7 +63,7 @@ session    include    system-auth
 EOF
 fi
 
-echo "== 5/6 greetd 配置（cage 小亭 + 自研 greeter） =="
+echo "== 6/7 greetd 配置（cage 小亭 + 自研 greeter） =="
 mkdir -p /etc/greetd
 if [ -f /etc/greetd/config.toml ]; then
   cp -a /etc/greetd/config.toml "/etc/greetd/config.toml.bak-papapad-$(date +%s)"
@@ -65,7 +77,7 @@ command = "cage -s -- /usr/local/bin/papapad-greeter --greeter"
 user = "greeter"
 EOF
 
-echo "== 6/6 启用 greetd，禁用 getty@tty1（下次启动生效；不停止当前会话） =="
+echo "== 7/7 启用 greetd，禁用 getty@tty1（下次启动生效；不停止当前会话） =="
 systemctl disable getty@tty1.service >/dev/null 2>&1 || true
 systemctl enable greetd.service
 

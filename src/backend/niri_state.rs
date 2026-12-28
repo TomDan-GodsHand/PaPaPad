@@ -23,7 +23,121 @@ pub enum NiriCommand {
     FocusWorkspace { index: u8 },
     MoveWindowToWorkspaceUp { id: u64 },
     MoveWindowToWorkspaceDown { id: u64 },
+    ReorderWindowsInWorkspace {
+        window_ids: Vec<u64>,
+        target_column: usize,
+        target_tile: Option<usize>,
+    },
+    MoveWindowsToWorkspace {
+        window_ids: Vec<u64>,
+        target_workspace_id: Option<u64>,
+        target_column: Option<usize>,
+    },
     ToggleOverview,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SameWorkspaceReorderPlan {
+    None,
+    MoveColumns {
+        moves: Vec<(u64, usize)>,
+        focus_id: u64,
+    },
+    MoveInColumn {
+        window_id: u64,
+        delta: isize,
+    },
+}
+
+fn resolve_new_workspace_ref(state: &NiriState) -> WorkspaceReferenceArg {
+    let occupied: std::collections::HashSet<u64> = state
+        .windows
+        .iter()
+        .filter_map(|w| w.workspace_id)
+        .collect();
+    if let Some(ws) = state
+        .workspaces
+        .iter()
+        .filter(|ws| !occupied.contains(&ws.id))
+        .max_by_key(|ws| (ws.idx, ws.id))
+    {
+        return WorkspaceReferenceArg::Id(ws.id);
+    }
+    let next_idx = state
+        .workspaces
+        .iter()
+        .map(|ws| ws.idx)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1)
+        .max(1);
+    WorkspaceReferenceArg::Index(next_idx)
+}
+
+fn plan_same_workspace_reorder(
+    state: &NiriState,
+    window_ids: &[u64],
+    target_column: usize,
+    target_tile: Option<usize>,
+) -> SameWorkspaceReorderPlan {
+    if target_column == 0 || window_ids.is_empty() {
+        return SameWorkspaceReorderPlan::None;
+    }
+
+    let mut positioned: Vec<(usize, usize, u64)> = state
+        .windows
+        .iter()
+        .filter(|w| window_ids.contains(&w.id))
+        .filter_map(|w| w.pos_in_layout.map(|(col, tile)| (col, tile, w.id)))
+        .collect();
+    positioned.sort_by_key(|&(col, tile, id)| (col, tile, id));
+
+    let mut cols: Vec<(usize, usize, u64)> = Vec::new();
+    for (col, tile, id) in positioned {
+        if cols.last().is_some_and(|&(prev_col, _, _)| prev_col == col) {
+            continue;
+        }
+        cols.push((col, tile, id));
+    }
+
+    let Some(&(first_col, first_tile, first_id)) = cols.first() else {
+        return SameWorkspaceReorderPlan::None;
+    };
+
+    if cols.len() == 1 && first_col == target_column {
+        if let Some(dst_tile) = target_tile {
+            if dst_tile != first_tile {
+                return SameWorkspaceReorderPlan::MoveInColumn {
+                    window_id: first_id,
+                    delta: dst_tile as isize - first_tile as isize,
+                };
+            }
+        }
+        return SameWorkspaceReorderPlan::None;
+    }
+
+    let moving_right = first_col < target_column;
+    let moves: Vec<(u64, usize)> = if moving_right {
+        cols.iter()
+            .filter(|&&(col, _, _)| col < target_column)
+            .map(|&(_, _, id)| (id, target_column))
+            .collect()
+    } else {
+        cols.iter()
+            .rev()
+            .filter(|&&(col, _, _)| col > target_column)
+            .map(|&(_, _, id)| (id, target_column))
+            .collect()
+    };
+
+    if moves.is_empty() {
+        SameWorkspaceReorderPlan::None
+    } else {
+        SameWorkspaceReorderPlan::MoveColumns {
+            moves,
+            focus_id: first_id,
+        }
+    }
 }
 
 pub fn spawn(events: Sender<AppEvent>, mut commands: mpsc::Receiver<NiriCommand>) {
@@ -339,6 +453,112 @@ async fn handle_command(
                 failed(events, "MoveWindowToWorkspaceDown", error).await;
             }
         }
+        NiriCommand::ReorderWindowsInWorkspace {
+            window_ids,
+            target_column,
+            target_tile,
+        } => {
+            let plan = latest
+                .lock()
+                .ok()
+                .map(|state| {
+                    plan_same_workspace_reorder(&state, &window_ids, target_column, target_tile)
+                })
+                .unwrap_or(SameWorkspaceReorderPlan::None);
+            match plan {
+                SameWorkspaceReorderPlan::None => {}
+                SameWorkspaceReorderPlan::MoveColumns { moves, focus_id } => {
+                    for (id, index) in moves {
+                        if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
+                            failed(events, "ReorderWindowsInWorkspace", error).await;
+                            return;
+                        }
+                        if let Err(error) =
+                            niri::perform_action(Action::MoveColumnToIndex { index }).await
+                        {
+                            failed(events, "ReorderWindowsInWorkspace", error).await;
+                            return;
+                        }
+                    }
+                    if let Err(error) =
+                        niri::perform_action(Action::FocusWindow { id: focus_id }).await
+                    {
+                        failed(events, "ReorderWindowsInWorkspace", error).await;
+                    }
+                }
+                SameWorkspaceReorderPlan::MoveInColumn { window_id, delta } => {
+                    if let Err(error) =
+                        niri::perform_action(Action::FocusWindow { id: window_id }).await
+                    {
+                        failed(events, "ReorderWindowsInWorkspace", error).await;
+                        return;
+                    }
+                    let steps = delta.unsigned_abs();
+                    for _ in 0..steps {
+                        let action = if delta > 0 {
+                            Action::MoveWindowDown {}
+                        } else {
+                            Action::MoveWindowUp {}
+                        };
+                        if let Err(error) = niri::perform_action(action).await {
+                            failed(events, "ReorderWindowsInWorkspace", error).await;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        NiriCommand::MoveWindowsToWorkspace {
+            window_ids,
+            target_workspace_id,
+            target_column,
+        } => {
+            let Some(&first_id) = window_ids.first() else {
+                return;
+            };
+            let reference = match target_workspace_id {
+                Some(ws_id) => WorkspaceReferenceArg::Id(ws_id),
+                None => latest
+                    .lock()
+                    .ok()
+                    .map(|state| resolve_new_workspace_ref(&state))
+                    .unwrap_or(WorkspaceReferenceArg::Index(1)),
+            };
+            for &id in &window_ids {
+                if let Err(error) = niri::perform_action(Action::MoveWindowToWorkspace {
+                    window_id: Some(id),
+                    reference: reference.clone(),
+                    focus: true,
+                })
+                .await
+                {
+                    failed(events, "MoveWindowsToWorkspace", error).await;
+                    return;
+                }
+            }
+            if let Err(error) = niri::perform_action(Action::FocusWindow { id: first_id }).await {
+                failed(events, "MoveWindowsToWorkspace", error).await;
+                return;
+            }
+            if let Some(col) = target_column.filter(|&c| c >= 1) {
+                for &id in window_ids.iter().rev() {
+                    if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
+                        failed(events, "MoveWindowsToWorkspace", error).await;
+                        return;
+                    }
+                    if let Err(error) =
+                        niri::perform_action(Action::MoveColumnToIndex { index: col }).await
+                    {
+                        failed(events, "MoveWindowsToWorkspace", error).await;
+                        return;
+                    }
+                }
+                if let Err(error) = niri::perform_action(Action::FocusWindow { id: first_id }).await
+                {
+                    failed(events, "MoveWindowsToWorkspace", error).await;
+                }
+            }
+        }
         NiriCommand::ToggleOverview => {
             if let Err(error) = niri::perform_action(Action::ToggleOverview {}).await {
                 failed(events, "ToggleOverview", error).await;
@@ -366,7 +586,200 @@ pub fn to_niri_command(command: &AppCommand) -> Option<NiriCommand> {
         AppCommand::MoveWindowToWorkspaceDown { id } => {
             Some(NiriCommand::MoveWindowToWorkspaceDown { id: *id })
         }
+        AppCommand::ReorderWindowsInWorkspace {
+            window_ids,
+            target_column,
+            target_tile,
+        } => Some(NiriCommand::ReorderWindowsInWorkspace {
+            window_ids: window_ids.clone(),
+            target_column: *target_column,
+            target_tile: *target_tile,
+        }),
+        AppCommand::MoveWindowsToWorkspace {
+            window_ids,
+            target_workspace_id,
+            target_column,
+        } => Some(NiriCommand::MoveWindowsToWorkspace {
+            window_ids: window_ids.clone(),
+            target_workspace_id: *target_workspace_id,
+            target_column: *target_column,
+        }),
         AppCommand::ToggleOverview => Some(NiriCommand::ToggleOverview),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ws(id: u64, idx: u8) -> NiriWorkspace {
+        NiriWorkspace {
+            id,
+            idx,
+            name: None,
+            is_focused: idx == 1,
+        }
+    }
+
+    fn win(id: u64, ws_id: u64, pos: Option<(usize, usize)>) -> NiriWindow {
+        NiriWindow {
+            id,
+            title: format!("win-{id}"),
+            app_id: format!("app-{id}"),
+            workspace_id: Some(ws_id),
+            is_focused: false,
+            is_maximized: false,
+            pos_in_layout: pos,
+        }
+    }
+
+    #[test]
+    fn resolve_new_workspace_ref_prefers_trailing_empty_workspace() {
+        let state = NiriState {
+            workspaces: vec![ws(10, 1), ws(20, 2), ws(30, 3)],
+            windows: vec![win(1, 10, Some((1, 1))), win(2, 20, Some((1, 1)))],
+        };
+        assert_eq!(resolve_new_workspace_ref(&state), WorkspaceReferenceArg::Id(30));
+
+        let multi_empty = NiriState {
+            workspaces: vec![ws(10, 1), ws(20, 2), ws(30, 3)],
+            windows: vec![win(1, 10, Some((1, 1)))],
+        };
+        assert_eq!(
+            resolve_new_workspace_ref(&multi_empty),
+            WorkspaceReferenceArg::Id(30)
+        );
+
+        let no_empty = NiriState {
+            workspaces: vec![ws(10, 1), ws(20, 2)],
+            windows: vec![win(1, 10, Some((1, 1))), win(2, 20, Some((1, 1)))],
+        };
+        assert_eq!(
+            resolve_new_workspace_ref(&no_empty),
+            WorkspaceReferenceArg::Index(3)
+        );
+    }
+
+    #[test]
+    fn plan_same_workspace_reorder_single_window_left_and_right() {
+        let state = NiriState {
+            workspaces: vec![ws(10, 1)],
+            windows: vec![
+                win(1, 10, Some((1, 1))),
+                win(2, 10, Some((2, 1))),
+                win(3, 10, Some((3, 1))),
+            ],
+        };
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[1], 3, Some(1)),
+            SameWorkspaceReorderPlan::MoveColumns {
+                moves: vec![(1, 3)],
+                focus_id: 1,
+            }
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[3], 1, Some(1)),
+            SameWorkspaceReorderPlan::MoveColumns {
+                moves: vec![(3, 1)],
+                focus_id: 3,
+            }
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[2], 2, Some(1)),
+            SameWorkspaceReorderPlan::None
+        );
+    }
+
+    #[test]
+    fn plan_same_workspace_reorder_multi_window_groups_and_dedup() {
+        // Group A has windows in col 1 and col 2; B in col 3; C in col 4.
+        let state = NiriState {
+            workspaces: vec![ws(10, 1)],
+            windows: vec![
+                win(1, 10, Some((1, 1))),
+                win(2, 10, Some((2, 1))),
+                win(3, 10, Some((3, 1))),
+                win(4, 10, Some((4, 1))),
+            ],
+        };
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[1, 2], 4, Some(1)),
+            SameWorkspaceReorderPlan::MoveColumns {
+                moves: vec![(1, 4), (2, 4)],
+                focus_id: 1,
+            }
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[3, 4], 1, Some(1)),
+            SameWorkspaceReorderPlan::MoveColumns {
+                moves: vec![(4, 1), (3, 1)],
+                focus_id: 3,
+            }
+        );
+
+        // Moving across a middle column with split group [1, 3] -> 2 moves only col 1.
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[1, 3], 2, Some(1)),
+            SameWorkspaceReorderPlan::MoveColumns {
+                moves: vec![(1, 2)],
+                focus_id: 1,
+            }
+        );
+
+        // Two stacked windows in the same column deduplicate to one column move.
+        let stacked = NiriState {
+            workspaces: vec![ws(10, 1)],
+            windows: vec![
+                win(10, 10, Some((1, 1))),
+                win(11, 10, Some((1, 2))),
+                win(12, 10, Some((2, 1))),
+            ],
+        };
+        assert_eq!(
+            plan_same_workspace_reorder(&stacked, &[10, 11], 2, Some(1)),
+            SameWorkspaceReorderPlan::MoveColumns {
+                moves: vec![(10, 2)],
+                focus_id: 10,
+            }
+        );
+    }
+
+    #[test]
+    fn plan_same_workspace_reorder_in_column_and_edge_cases() {
+        let state = NiriState {
+            workspaces: vec![ws(10, 1)],
+            windows: vec![
+                win(1, 10, Some((1, 1))),
+                win(2, 10, Some((1, 2))),
+                win(3, 10, None), // floating
+            ],
+        };
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[1], 1, Some(2)),
+            SameWorkspaceReorderPlan::MoveInColumn {
+                window_id: 1,
+                delta: 1,
+            }
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[2], 1, Some(1)),
+            SameWorkspaceReorderPlan::MoveInColumn {
+                window_id: 2,
+                delta: -1,
+            }
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[3], 1, Some(1)),
+            SameWorkspaceReorderPlan::None
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[1], 0, Some(1)),
+            SameWorkspaceReorderPlan::None
+        );
+        assert_eq!(
+            plan_same_workspace_reorder(&state, &[], 1, Some(1)),
+            SameWorkspaceReorderPlan::None
+        );
     }
 }

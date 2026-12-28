@@ -204,6 +204,8 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     | AppCommand::FocusWorkspace { .. }
                     | AppCommand::MoveWindowToWorkspaceUp { .. }
                     | AppCommand::MoveWindowToWorkspaceDown { .. }
+                    | AppCommand::ReorderWindowsInWorkspace { .. }
+                    | AppCommand::MoveWindowsToWorkspace { .. }
                     | AppCommand::ToggleOverview)) => {
                     if let Some(niri_command) = niri_state::to_niri_command(&command) {
                         if let Err(error) = niri_tx.send(niri_command).await {
@@ -224,6 +226,31 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                         pinned_apps.push(desktop_id.clone());
                         info!(desktop_id = %desktop_id, "已固定到 Dock");
                     }
+                    let path = crate::core::config::config_path();
+                    let mut cfg = if path.is_file() {
+                        Config::load_from(&path).unwrap_or_else(|_| config.clone())
+                    } else {
+                        config.clone()
+                    };
+                    cfg.dock.pinned_apps = pinned_apps.clone();
+                    match toml::to_string_pretty(&cfg) {
+                        Ok(text) => {
+                            if let Some(parent) = path.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            if let Err(error) = std::fs::write(&path, text) {
+                                warn!(path = %path.display(), %error, "写入 pinned_apps 配置失败");
+                            }
+                        }
+                        Err(error) => warn!(%error, "序列化 config.toml 失败"),
+                    }
+                    let _ = events
+                        .send(AppEvent::PinnedAppsChanged(pinned_apps.clone()))
+                        .await;
+                }
+                Some(AppCommand::SetPinnedApps(order)) => {
+                    pinned_apps = order.clone();
+                    info!(count = pinned_apps.len(), "已更新 Dock 固定应用顺序");
                     let path = crate::core::config::config_path();
                     let mut cfg = if path.is_file() {
                         Config::load_from(&path).unwrap_or_else(|_| config.clone())

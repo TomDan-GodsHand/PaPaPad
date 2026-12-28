@@ -2563,6 +2563,91 @@ switch.calendar-switch:checked slider {
   background-color: @papapad_f2_divider_dark;
 }
 
+/* ── Dock 图标拖拽排序与跨工作区拖放（Fluent 2 强调色指示） ────── */
+.dock-drag-source {
+  opacity: 0.45;
+}
+
+.dock-drag-ghost {
+  background-color: @papapad_button_light;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  opacity: 0.92;
+}
+
+.theme-dark .dock-drag-ghost {
+  background-color: @papapad_button_dark;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+
+.dock-vertical .dock-button.dock-drop-before {
+  box-shadow: inset 0 2px 0 0 @papapad_accent_light;
+}
+
+.theme-dark.dock-vertical .dock-button.dock-drop-before {
+  box-shadow: inset 0 2px 0 0 @papapad_accent_dark;
+}
+
+.dock-vertical .dock-button.dock-drop-after {
+  box-shadow: inset 0 -2px 0 0 @papapad_accent_light;
+}
+
+.theme-dark.dock-vertical .dock-button.dock-drop-after {
+  box-shadow: inset 0 -2px 0 0 @papapad_accent_dark;
+}
+
+.dock-horizontal .dock-button.dock-drop-before {
+  box-shadow: inset 2px 0 0 0 @papapad_accent_light;
+}
+
+.theme-dark.dock-horizontal .dock-button.dock-drop-before {
+  box-shadow: inset 2px 0 0 0 @papapad_accent_dark;
+}
+
+.dock-horizontal .dock-button.dock-drop-after {
+  box-shadow: inset -2px 0 0 0 @papapad_accent_light;
+}
+
+.theme-dark.dock-horizontal .dock-button.dock-drop-after {
+  box-shadow: inset -2px 0 0 0 @papapad_accent_dark;
+}
+
+.dock-ws-group.dock-ws-drop-hover {
+  background-color: @papapad_accent_tint;
+  box-shadow: inset 0 0 0 1px @papapad_accent_glow;
+}
+
+.dock-ws-drop-new {
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px dashed @papapad_f2_divider_light;
+  background-color: transparent;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .dock-ws-drop-new {
+  border-color: @papapad_f2_divider_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+.dock-vertical .dock-ws-drop-new {
+  min-width: 30px;
+  min-height: 30px;
+}
+
+.dock-ws-drop-new.dock-ws-drop-hover {
+  background-color: @papapad_accent_soft;
+  border-style: solid;
+  border-color: @papapad_accent_light;
+  color: @papapad_accent_light;
+}
+
+.theme-dark .dock-ws-drop-new.dock-ws-drop-hover {
+  border-color: @papapad_accent_dark;
+  color: @papapad_accent_dark;
+}
+
 /* 当当前工作区存在最大化窗口（或平板模式有窗口）时，顶栏与 Dock 切换为实色 Fluent 2 背景 */
 window.has-solid-bg .topbar-frame {
   background-color: @papapad_f2_base_light;

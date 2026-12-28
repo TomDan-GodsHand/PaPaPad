@@ -36,6 +36,118 @@ use crate::ui::topbar::{
 const DOCK_ANIM_MS: u64 = 200;
 /// 平板边缘呼出后临时显示的时长，超时自动折叠。
 const DOCK_TEMP_SHOW: Duration = Duration::from_secs(4);
+/// 新工作区拖放槽展开 / 收起动画时长。
+const NEW_WS_DROP_ANIM_MS: u32 = 150;
+/// 主按钮拖动手势启动阈值（逻辑像素），低于该距离仍视为普通点击。
+const DRAG_THRESHOLD_PX: f64 = 8.0;
+/// 拖离 Dock 交叉轴超过该距离时取消落点高亮，避免误触发。
+const DRAG_CROSS_CANCEL_PX: f64 = 160.0;
+
+#[derive(Debug, Clone)]
+enum ActiveDragKind {
+    Pinned {
+        desktop_id: String,
+        index: usize,
+    },
+    Window {
+        workspace_id: u64,
+        app_key: String,
+        group_index: usize,
+        window_ids: Vec<u64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ResolvedDropTarget {
+    Pinned {
+        dst_id: String,
+        slot_idx: usize,
+        after: bool,
+    },
+    SameWorkspaceWindow {
+        slot_idx: usize,
+        dst_col: usize,
+        dst_tile: usize,
+        after: bool,
+    },
+    OtherWorkspaceWindow {
+        workspace_id: u64,
+        slot_idx: usize,
+        target_column: Option<usize>,
+        after: bool,
+    },
+    OtherWorkspaceGroup {
+        workspace_id: u64,
+    },
+    NewWorkspace,
+}
+
+struct PinnedSlot {
+    desktop_id: String,
+    widget: gtk::Box,
+}
+
+struct WindowSlot {
+    workspace_id: u64,
+    app_key: String,
+    group_index: usize,
+    first_pos: Option<(usize, usize)>,
+    widget: gtk::Box,
+    ws_group: gtk::Box,
+}
+
+struct WorkspaceGroupSlot {
+    workspace_id: u64,
+    widget: gtk::Box,
+}
+
+#[derive(Default)]
+struct DockDropLayout {
+    pinned_snapshot: Vec<String>,
+    pinned_slots: Vec<PinnedSlot>,
+    window_slots: Vec<WindowSlot>,
+    ws_groups: Vec<WorkspaceGroupSlot>,
+}
+
+struct ActiveDockDrag {
+    source_widget: gtk::Box,
+    ghost: gtk::Box,
+    ghost_w: f64,
+    ghost_h: f64,
+    kind: ActiveDragKind,
+    last_target: Option<ResolvedDropTarget>,
+}
+
+#[derive(Debug, Clone)]
+struct WindowHitItem {
+    slot_idx: usize,
+    workspace_id: u64,
+    app_key: String,
+    group_index: usize,
+    first_pos: Option<(usize, usize)>,
+    start: f64,
+    end: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WindowHitResult {
+    SameWorkspace {
+        slot_idx: usize,
+        dst_col: usize,
+        dst_tile: usize,
+        after: bool,
+    },
+    OtherWorkspaceWindow {
+        workspace_id: u64,
+        slot_idx: usize,
+        target_column: Option<usize>,
+        after: bool,
+    },
+    OtherWorkspaceGroup {
+        workspace_id: u64,
+    },
+    NewWorkspace,
+}
 
 fn dock_transition_type(position: DockPosition) -> gtk::RevealerTransitionType {
     match position {
@@ -46,15 +158,145 @@ fn dock_transition_type(position: DockPosition) -> gtk::RevealerTransitionType {
     }
 }
 
+fn new_ws_transition_type(vertical: bool) -> gtk::RevealerTransitionType {
+    if vertical {
+        gtk::RevealerTransitionType::SlideDown
+    } else {
+        gtk::RevealerTransitionType::SlideRight
+    }
+}
+
+fn reorder_pinned_ids(current: &[String], src_id: &str, dst_id: &str) -> Option<Vec<String>> {
+    if src_id == dst_id {
+        return None;
+    }
+    let src_idx = current.iter().position(|id| id == src_id)?;
+    let dst_idx = current.iter().position(|id| id == dst_id)?;
+    let mut next = current.to_vec();
+    let moved = next.remove(src_idx);
+    next.insert(dst_idx, moved);
+    Some(next)
+}
+
+fn hit_test_pinned(slots: &[(usize, f64, f64)], src_index: usize, pos: f64) -> Option<(usize, bool)> {
+    let first = slots.first()?;
+    let last = slots.last()?;
+    for &(slot_idx, start, end) in slots {
+        if pos >= start - 2.0 && pos <= end + 2.0 {
+            if slot_idx == src_index {
+                return None;
+            }
+            return Some((slot_idx, src_index < slot_idx));
+        }
+    }
+    if pos < first.1 && pos >= first.1 - 24.0 && src_index != first.0 {
+        return Some((first.0, false));
+    }
+    if pos > last.2 && pos <= last.2 + 24.0 && src_index != last.0 {
+        return Some((last.0, true));
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn hit_test_window(
+    window_slots: &[WindowHitItem],
+    ws_groups: &[(u64, f64, f64)],
+    new_ws_range: Option<(f64, f64)>,
+    windows_box_end: Option<f64>,
+    src_ws: u64,
+    src_key: &str,
+    src_group_idx: usize,
+    pos: f64,
+) -> Option<WindowHitResult> {
+    if let Some((ns, ne)) = new_ws_range.filter(|&(ns, ne)| ne > ns) {
+        if pos >= ns - 4.0 && pos <= ne + 80.0 {
+            return Some(WindowHitResult::NewWorkspace);
+        }
+    }
+    if let Some(we) = windows_box_end {
+        if pos > we + 4.0 && pos <= we + 120.0 {
+            return Some(WindowHitResult::NewWorkspace);
+        }
+    }
+    for item in window_slots {
+        if pos >= item.start - 2.0 && pos <= item.end + 2.0 {
+            if item.workspace_id == src_ws {
+                if item.app_key == src_key {
+                    return None;
+                }
+                let (dst_col, dst_tile) = item.first_pos?;
+                return Some(WindowHitResult::SameWorkspace {
+                    slot_idx: item.slot_idx,
+                    dst_col,
+                    dst_tile,
+                    after: src_group_idx < item.group_index,
+                });
+            }
+            let mid = (item.start + item.end) * 0.5;
+            let after = pos >= mid;
+            let target_column = item.first_pos.map(|(col, _)| if after { col + 1 } else { col });
+            return Some(WindowHitResult::OtherWorkspaceWindow {
+                workspace_id: item.workspace_id,
+                slot_idx: item.slot_idx,
+                target_column,
+                after,
+            });
+        }
+    }
+    for &(ws_id, gs, ge) in ws_groups {
+        if ws_id != src_ws && pos >= gs - 4.0 && pos <= ge + 4.0 {
+            return Some(WindowHitResult::OtherWorkspaceGroup {
+                workspace_id: ws_id,
+            });
+        }
+    }
+    None
+}
+
+fn widget_axis_range(
+    widget: &impl IsA<gtk::Widget>,
+    relative_to: &impl IsA<gtk::Widget>,
+    vertical: bool,
+) -> Option<(f64, f64)> {
+    let bounds = widget.compute_bounds(relative_to)?;
+    if vertical {
+        let start = bounds.y() as f64;
+        Some((start, start + bounds.height() as f64))
+    } else {
+        let start = bounds.x() as f64;
+        Some((start, start + bounds.width() as f64))
+    }
+}
+
+fn clear_drop_indicator(widget: &impl IsA<gtk::Widget>) {
+    widget.remove_css_class("dock-drop-before");
+    widget.remove_css_class("dock-drop-after");
+}
+
+fn set_drop_indicator(widget: &impl IsA<gtk::Widget>, after: bool) {
+    if after {
+        widget.remove_css_class("dock-drop-before");
+        widget.add_css_class("dock-drop-after");
+    } else {
+        widget.remove_css_class("dock-drop-after");
+        widget.add_css_class("dock-drop-before");
+    }
+}
+
 pub struct DockUi {
     window: gtk::ApplicationWindow,
     hint_window: gtk::ApplicationWindow,
     hint_btn: gtk::Button,
     revealer: gtk::Revealer,
+    drag_overlay: gtk::Overlay,
+    drag_layer: gtk::Fixed,
     center_box: gtk::CenterBox,
     content: gtk::Box,
     pinned_box: gtk::Box,
     windows_box: gtk::Box,
+    new_ws_revealer: gtk::Revealer,
+    new_ws_drop: gtk::Box,
     system_area: gtk::Box,
     tray_box: gtk::Box,
     status_box: gtk::Box,
@@ -81,6 +323,9 @@ pub struct DockUi {
     /// 平板形态下是否处于临时呼出状态。
     revealed: Cell<bool>,
     reveal_generation: Cell<u64>,
+    active_drag: Rc<RefCell<Option<ActiveDockDrag>>>,
+    drop_layout: RefCell<DockDropLayout>,
+    pending_refresh: Rc<RefCell<Option<AppState>>>,
 }
 
 impl DockUi {
@@ -189,10 +434,35 @@ impl DockUi {
         let windows_box = gtk::Box::new(content_orientation, 4);
         windows_box.add_css_class("dock-windows");
 
+        // 拖动运行窗口图标时滑出，作为「移至新工作区」的拖放槽。
+        let new_ws_drop = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        new_ws_drop.add_css_class("dock-ws-drop-new");
+        new_ws_drop.set_halign(gtk::Align::Center);
+        new_ws_drop.set_valign(gtk::Align::Center);
+        new_ws_drop.set_tooltip_text(Some("拖到此处移至新工作区"));
+        let new_ws_icon = gtk::Image::from_icon_name("list-add-symbolic");
+        new_ws_icon.set_pixel_size(16);
+        new_ws_icon.set_halign(gtk::Align::Center);
+        new_ws_icon.set_valign(gtk::Align::Center);
+        new_ws_drop.append(&new_ws_icon);
+
+        let new_ws_revealer = gtk::Revealer::new();
+        new_ws_revealer.set_transition_type(new_ws_transition_type(vertical));
+        new_ws_revealer.set_transition_duration(NEW_WS_DROP_ANIM_MS);
+        new_ws_revealer.set_reveal_child(false);
+        new_ws_revealer.set_visible(false);
+        new_ws_revealer.set_child(Some(&new_ws_drop));
+        new_ws_revealer.connect_child_revealed_notify(|r| {
+            if !r.is_child_revealed() && !r.reveals_child() {
+                r.set_visible(false);
+            }
+        });
+
         content.append(&start_button);
         content.append(&overview_button);
         content.append(&pinned_box);
         content.append(&windows_box);
+        content.append(&new_ws_revealer);
         center.set_center_widget(Some(&content));
 
         // ── 桌面模式末尾系统区：托盘（≤4+折叠） / 状态（≤3） / 时钟 ─────
@@ -321,12 +591,21 @@ impl DockUi {
         system_area.append(&status_btn);
         system_area.append(&clock_btn);
         center.set_end_widget(Some(&system_area));
+        // Overlay 浮影层：拖动 Dock 图标时在窗口内绘制跟手浮影，不依赖 Wayland 外部 DnD。
+        let drag_overlay = gtk::Overlay::new();
+        drag_overlay.set_child(Some(&center));
+        let drag_layer = gtk::Fixed::new();
+        drag_layer.set_can_target(false);
+        drag_layer.set_halign(gtk::Align::Fill);
+        drag_layer.set_valign(gtk::Align::Fill);
+        drag_overlay.add_overlay(&drag_layer);
+
         // Revealer 负责呼出 / 折叠滑动动画；折叠后窗口高度为 0，不遮挡触控。
         let revealer = gtk::Revealer::new();
         revealer.set_transition_type(dock_transition_type(position));
         revealer.set_transition_duration(DOCK_ANIM_MS as u32);
         revealer.set_reveal_child(true);
-        revealer.set_child(Some(&center));
+        revealer.set_child(Some(&drag_overlay));
         window.set_child(Some(&revealer));
 
         // ── 平板模式隐藏 Dock 时的边缘提示条（点击也可直接呼出） ────────
@@ -377,10 +656,14 @@ impl DockUi {
             hint_window,
             hint_btn: hint_btn.clone(),
             revealer,
+            drag_overlay,
+            drag_layer,
             center_box: center,
             content,
             pinned_box,
             windows_box,
+            new_ws_revealer,
+            new_ws_drop,
             system_area,
             tray_box,
             status_box,
@@ -405,6 +688,9 @@ impl DockUi {
             desktop: Cell::new(true),
             revealed: Cell::new(false),
             reveal_generation: Cell::new(0),
+            active_drag: Rc::new(RefCell::new(None)),
+            drop_layout: RefCell::new(DockDropLayout::default()),
+            pending_refresh: Rc::new(RefCell::new(None)),
         });
         ui.refresh_clock(&config.topbar.clock_format);
         info!(
@@ -641,6 +927,8 @@ impl DockUi {
             });
             self.revealer
                 .set_transition_type(dock_transition_type(pos));
+            self.new_ws_revealer
+                .set_transition_type(new_ws_transition_type(vertical));
 
             self.center_box.set_orientation(orient);
             if vertical {
@@ -907,44 +1195,583 @@ impl DockUi {
         self.collapse_visual();
     }
 
-    pub fn refresh(&self, state: &AppState) {
+    fn clear_all_drop_highlights(&self) {
+        let layout = self.drop_layout.borrow();
+        for slot in &layout.pinned_slots {
+            clear_drop_indicator(&slot.widget);
+        }
+        for slot in &layout.window_slots {
+            clear_drop_indicator(&slot.widget);
+            slot.ws_group.remove_css_class("dock-ws-drop-hover");
+        }
+        for grp in &layout.ws_groups {
+            grp.widget.remove_css_class("dock-ws-drop-hover");
+        }
+        self.new_ws_drop.remove_css_class("dock-ws-drop-hover");
+    }
+
+    fn ghost_coords(&self, drag: &ActiveDockDrag, px: f64, py: f64) -> (f64, f64) {
+        let vertical = self.vertical.get();
+        let overlay_cross = if vertical {
+            self.drag_overlay.width() as f64
+        } else {
+            self.drag_overlay.height() as f64
+        };
+        if vertical {
+            let clamped_x = (px - drag.ghost_w * 0.5)
+                .clamp(0.0, (overlay_cross - drag.ghost_w).max(0.0));
+            (clamped_x, py - drag.ghost_h * 0.5)
+        } else {
+            let clamped_y = (py - drag.ghost_h * 0.5)
+                .clamp(0.0, (overlay_cross - drag.ghost_h).max(0.0));
+            (px - drag.ghost_w * 0.5, clamped_y)
+        }
+    }
+
+    fn resolve_target(&self, drag: &ActiveDockDrag, px: f64, py: f64) -> Option<ResolvedDropTarget> {
+        let vertical = self.vertical.get();
+        let (src_cross_start, src_cross_end) =
+            widget_axis_range(&drag.source_widget, &self.drag_overlay, !vertical)?;
+        let src_cross_center = (src_cross_start + src_cross_end) * 0.5;
+        let (pos, cross_pos) = if vertical { (py, px) } else { (px, py) };
+        if (cross_pos - src_cross_center).abs() > DRAG_CROSS_CANCEL_PX {
+            return None;
+        }
+
+        let layout = self.drop_layout.borrow();
+        match &drag.kind {
+            ActiveDragKind::Pinned { index: src_idx, .. } => {
+                let mut hit_slots = Vec::with_capacity(layout.pinned_slots.len());
+                for (slot_idx, slot) in layout.pinned_slots.iter().enumerate() {
+                    if let Some((start, end)) =
+                        widget_axis_range(&slot.widget, &self.drag_overlay, vertical)
+                    {
+                        hit_slots.push((slot_idx, start, end));
+                    }
+                }
+                let (slot_idx, after) = hit_test_pinned(&hit_slots, *src_idx, pos)?;
+                let dst = layout.pinned_slots.get(slot_idx)?;
+                Some(ResolvedDropTarget::Pinned {
+                    dst_id: dst.desktop_id.clone(),
+                    slot_idx,
+                    after,
+                })
+            }
+            ActiveDragKind::Window {
+                workspace_id: src_ws,
+                app_key: src_key,
+                group_index: src_group_idx,
+                ..
+            } => {
+                let mut win_items = Vec::with_capacity(layout.window_slots.len());
+                for (slot_idx, slot) in layout.window_slots.iter().enumerate() {
+                    if let Some((start, end)) =
+                        widget_axis_range(&slot.widget, &self.drag_overlay, vertical)
+                    {
+                        win_items.push(WindowHitItem {
+                            slot_idx,
+                            workspace_id: slot.workspace_id,
+                            app_key: slot.app_key.clone(),
+                            group_index: slot.group_index,
+                            first_pos: slot.first_pos,
+                            start,
+                            end,
+                        });
+                    }
+                }
+                let mut ws_ranges = Vec::with_capacity(layout.ws_groups.len());
+                for grp in &layout.ws_groups {
+                    if let Some((start, end)) =
+                        widget_axis_range(&grp.widget, &self.drag_overlay, vertical)
+                    {
+                        ws_ranges.push((grp.workspace_id, start, end));
+                    }
+                }
+                let new_ws_range = if self.new_ws_revealer.get_visible() {
+                    widget_axis_range(&self.new_ws_drop, &self.drag_overlay, vertical)
+                } else {
+                    None
+                };
+                let windows_box_end =
+                    widget_axis_range(&self.windows_box, &self.drag_overlay, vertical)
+                        .map(|(_, end)| end);
+                match hit_test_window(
+                    &win_items,
+                    &ws_ranges,
+                    new_ws_range,
+                    windows_box_end,
+                    *src_ws,
+                    src_key,
+                    *src_group_idx,
+                    pos,
+                )? {
+                    WindowHitResult::SameWorkspace {
+                        slot_idx,
+                        dst_col,
+                        dst_tile,
+                        after,
+                    } => Some(ResolvedDropTarget::SameWorkspaceWindow {
+                        slot_idx,
+                        dst_col,
+                        dst_tile,
+                        after,
+                    }),
+                    WindowHitResult::OtherWorkspaceWindow {
+                        workspace_id,
+                        slot_idx,
+                        target_column,
+                        after,
+                    } => Some(ResolvedDropTarget::OtherWorkspaceWindow {
+                        workspace_id,
+                        slot_idx,
+                        target_column,
+                        after,
+                    }),
+                    WindowHitResult::OtherWorkspaceGroup { workspace_id } => {
+                        Some(ResolvedDropTarget::OtherWorkspaceGroup { workspace_id })
+                    }
+                    WindowHitResult::NewWorkspace => Some(ResolvedDropTarget::NewWorkspace),
+                }
+            }
+        }
+    }
+
+    fn apply_drop_highlight(&self, target: Option<&ResolvedDropTarget>) {
+        self.clear_all_drop_highlights();
+        let Some(target) = target else {
+            return;
+        };
+        let layout = self.drop_layout.borrow();
+        match target {
+            ResolvedDropTarget::Pinned { slot_idx, after, .. } => {
+                if let Some(slot) = layout.pinned_slots.get(*slot_idx) {
+                    set_drop_indicator(&slot.widget, *after);
+                }
+            }
+            ResolvedDropTarget::SameWorkspaceWindow {
+                slot_idx, after, ..
+            } => {
+                if let Some(slot) = layout.window_slots.get(*slot_idx) {
+                    set_drop_indicator(&slot.widget, *after);
+                }
+            }
+            ResolvedDropTarget::OtherWorkspaceWindow {
+                slot_idx, after, ..
+            } => {
+                if let Some(slot) = layout.window_slots.get(*slot_idx) {
+                    slot.ws_group.add_css_class("dock-ws-drop-hover");
+                    set_drop_indicator(&slot.widget, *after);
+                }
+            }
+            ResolvedDropTarget::OtherWorkspaceGroup { workspace_id } => {
+                if let Some(grp) = layout
+                    .ws_groups
+                    .iter()
+                    .find(|g| g.workspace_id == *workspace_id)
+                {
+                    grp.widget.add_css_class("dock-ws-drop-hover");
+                }
+            }
+            ResolvedDropTarget::NewWorkspace => {
+                self.new_ws_drop.add_css_class("dock-ws-drop-hover");
+            }
+        }
+    }
+
+    fn begin_drag(
+        self: &Rc<Self>,
+        source_widget: &gtk::Box,
+        kind: ActiveDragKind,
+        local_x: f64,
+        local_y: f64,
+    ) {
+        if self.active_drag.borrow().is_some() {
+            self.finish_drag();
+        }
+        let ghost = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        ghost.add_css_class("dock-button");
+        ghost.add_css_class("dock-app");
+        ghost.add_css_class("dock-drag-ghost");
+        ghost.set_can_target(false);
+        let ghost_w = source_widget.width().max(30) as f64;
+        let ghost_h = source_widget.height().max(30) as f64;
+        ghost.set_size_request(ghost_w as i32, ghost_h as i32);
+        if let Some(icon_child) = source_widget.first_child() {
+            let paintable = gtk::WidgetPaintable::new(Some(&icon_child));
+            let picture = gtk::Picture::for_paintable(&paintable);
+            picture.set_can_shrink(true);
+            picture.set_halign(gtk::Align::Center);
+            picture.set_valign(gtk::Align::Center);
+            picture.set_size_request(icon_child.width().max(24), icon_child.height().max(24));
+            ghost.append(&picture);
+        }
+
+        let is_window = matches!(kind, ActiveDragKind::Window { .. });
+        if is_window {
+            self.new_ws_revealer.set_visible(true);
+            self.new_ws_revealer.set_reveal_child(true);
+        }
+        if !self.desktop.get() {
+            self.bump_reveal_generation();
+        }
+        source_widget.add_css_class("dock-drag-source");
+
+        let drag = ActiveDockDrag {
+            source_widget: source_widget.clone(),
+            ghost: ghost.clone(),
+            ghost_w,
+            ghost_h,
+            kind: kind.clone(),
+            last_target: None,
+        };
+        let (px, py) = source_widget
+            .compute_point(
+                &self.drag_overlay,
+                &gtk::graphene::Point::new(local_x as f32, local_y as f32),
+            )
+            .map(|p| (p.x() as f64, p.y() as f64))
+            .unwrap_or((ghost_w * 0.5, ghost_h * 0.5));
+        let (gx, gy) = self.ghost_coords(&drag, px, py);
+        self.drag_layer.put(&ghost, gx, gy);
+        *self.active_drag.borrow_mut() = Some(drag);
+
+        match kind {
+            ActiveDragKind::Pinned { desktop_id, index } => {
+                info!(desktop_id = %desktop_id, index, "开始拖动 Dock 固定应用图标");
+            }
+            ActiveDragKind::Window {
+                workspace_id,
+                app_key,
+                group_index,
+                ..
+            } => {
+                info!(workspace_id, app_key = %app_key, group_index, "开始拖动 Dock 窗口图标");
+            }
+        }
+    }
+
+    fn update_drag(self: &Rc<Self>, local_x: f64, local_y: f64) {
+        let Some((px, py, target)) = ({
+            let drag_ref = self.active_drag.borrow();
+            let Some(drag) = drag_ref.as_ref() else {
+                return;
+            };
+            let Some(pt) = drag.source_widget.compute_point(
+                &self.drag_overlay,
+                &gtk::graphene::Point::new(local_x as f32, local_y as f32),
+            ) else {
+                return;
+            };
+            let px = pt.x() as f64;
+            let py = pt.y() as f64;
+            let (gx, gy) = self.ghost_coords(drag, px, py);
+            self.drag_layer.move_(&drag.ghost, gx, gy);
+            let target = self.resolve_target(drag, px, py);
+            Some((px, py, target))
+        }) else {
+            return;
+        };
+        let _ = (px, py);
+        let changed = {
+            let mut drag_ref = self.active_drag.borrow_mut();
+            let Some(drag) = drag_ref.as_mut() else {
+                return;
+            };
+            if drag.last_target != target {
+                drag.last_target = target.clone();
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.apply_drop_highlight(target.as_ref());
+        }
+    }
+
+    fn commit_drag(self: &Rc<Self>, local_x: f64, local_y: f64) {
+        let (kind, target) = {
+            let drag_ref = self.active_drag.borrow();
+            let Some(drag) = drag_ref.as_ref() else {
+                return;
+            };
+            let resolved = drag
+                .source_widget
+                .compute_point(
+                    &self.drag_overlay,
+                    &gtk::graphene::Point::new(local_x as f32, local_y as f32),
+                )
+                .and_then(|pt| self.resolve_target(drag, pt.x() as f64, pt.y() as f64))
+                .or_else(|| drag.last_target.clone());
+            (drag.kind.clone(), resolved)
+        };
+
+        if let Some(target) = target {
+            match (kind, target) {
+                (
+                    ActiveDragKind::Pinned {
+                        desktop_id: src_id, ..
+                    },
+                    ResolvedDropTarget::Pinned { dst_id, .. },
+                ) => {
+                    let snapshot = self.drop_layout.borrow().pinned_snapshot.clone();
+                    if let Some(next) = reorder_pinned_ids(&snapshot, &src_id, &dst_id) {
+                        info!(src = %src_id, dst = %dst_id, "Dock 固定应用拖拽重排");
+                        if let Err(error) = self.commands.try_send(AppCommand::SetPinnedApps(next))
+                        {
+                            warn!(%error, "Dock 固定应用拖拽排序发送失败");
+                        }
+                    }
+                }
+                (
+                    ActiveDragKind::Window {
+                        workspace_id,
+                        window_ids,
+                        ..
+                    },
+                    ResolvedDropTarget::SameWorkspaceWindow {
+                        dst_col, dst_tile, ..
+                    },
+                ) => {
+                    info!(workspace_id, dst_col, dst_tile, "Dock 同工作区拖拽重排");
+                    if let Err(error) = self.commands.try_send(AppCommand::ReorderWindowsInWorkspace {
+                        window_ids,
+                        target_column: dst_col,
+                        target_tile: Some(dst_tile),
+                    }) {
+                        warn!(%error, workspace_id, "Dock 同工作区拖拽排序发送失败");
+                    }
+                }
+                (
+                    ActiveDragKind::Window { window_ids, .. },
+                    ResolvedDropTarget::OtherWorkspaceWindow {
+                        workspace_id,
+                        target_column,
+                        ..
+                    },
+                ) => {
+                    info!(workspace_id, ?target_column, "Dock 跨工作区拖拽移动（按列定位）");
+                    if let Err(error) = self.commands.try_send(AppCommand::MoveWindowsToWorkspace {
+                        window_ids,
+                        target_workspace_id: Some(workspace_id),
+                        target_column,
+                    }) {
+                        warn!(%error, workspace_id, "Dock 跨工作区拖拽移动发送失败");
+                    }
+                }
+                (
+                    ActiveDragKind::Window { window_ids, .. },
+                    ResolvedDropTarget::OtherWorkspaceGroup { workspace_id },
+                ) => {
+                    info!(workspace_id, "Dock 跨工作区拖拽移动");
+                    if let Err(error) = self.commands.try_send(AppCommand::MoveWindowsToWorkspace {
+                        window_ids,
+                        target_workspace_id: Some(workspace_id),
+                        target_column: None,
+                    }) {
+                        warn!(%error, workspace_id, "Dock 拖拽切换工作区失败");
+                    }
+                }
+                (
+                    ActiveDragKind::Window { window_ids, .. },
+                    ResolvedDropTarget::NewWorkspace,
+                ) => {
+                    info!("Dock 拖拽移至新工作区");
+                    if let Err(error) = self.commands.try_send(AppCommand::MoveWindowsToWorkspace {
+                        window_ids,
+                        target_workspace_id: None,
+                        target_column: None,
+                    }) {
+                        warn!(%error, "Dock 拖拽移至新工作区失败");
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.finish_drag();
+    }
+
+    fn finish_drag(self: &Rc<Self>) {
+        self.clear_all_drop_highlights();
+        if let Some(drag) = self.active_drag.borrow_mut().take() {
+            drag.source_widget.remove_css_class("dock-drag-source");
+            drag.ghost.unparent();
+        }
+        self.new_ws_drop.remove_css_class("dock-ws-drop-hover");
+        self.new_ws_revealer.set_reveal_child(false);
+        if !self.desktop.get() && self.revealed.get() {
+            self.reveal_temporarily();
+        }
+        if let Some(state) = self.pending_refresh.borrow_mut().take() {
+            let weak = Rc::downgrade(self);
+            let _ = gtk::glib::idle_add_local_once(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.refresh(&state);
+                }
+            });
+        }
+    }
+
+    fn attach_item_gestures(
+        self: &Rc<Self>,
+        item: &gtk::Box,
+        kind: ActiveDragKind,
+        on_click: impl Fn() + 'static,
+    ) {
+        let drag_started = Rc::new(Cell::new(false));
+        let start_x = Rc::new(Cell::new(0.0));
+        let start_y = Rc::new(Cell::new(0.0));
+
+        let drag = gtk::GestureDrag::new();
+        drag.set_button(gtk::gdk::BUTTON_PRIMARY);
+        {
+            let started = Rc::clone(&drag_started);
+            let sx = Rc::clone(&start_x);
+            let sy = Rc::clone(&start_y);
+            drag.connect_drag_begin(move |_, x, y| {
+                started.set(false);
+                sx.set(x);
+                sy.set(y);
+            });
+        }
+        {
+            let started = Rc::clone(&drag_started);
+            let sx = Rc::clone(&start_x);
+            let sy = Rc::clone(&start_y);
+            let weak = Rc::downgrade(self);
+            let item_ref = item.clone();
+            let kind_ref = kind;
+            drag.connect_drag_update(move |gesture, ox, oy| {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                if !started.get() {
+                    if ox.hypot(oy) < DRAG_THRESHOLD_PX {
+                        return;
+                    }
+                    started.set(true);
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    ui.begin_drag(&item_ref, kind_ref.clone(), sx.get(), sy.get());
+                }
+                ui.update_drag(sx.get() + ox, sy.get() + oy);
+            });
+        }
+        {
+            let started = Rc::clone(&drag_started);
+            let sx = Rc::clone(&start_x);
+            let sy = Rc::clone(&start_y);
+            let weak = Rc::downgrade(self);
+            drag.connect_drag_end(move |_, ox, oy| {
+                if started.replace(false) {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.commit_drag(sx.get() + ox, sy.get() + oy);
+                    }
+                }
+            });
+        }
+        {
+            let started = Rc::clone(&drag_started);
+            let weak = Rc::downgrade(self);
+            drag.connect_cancel(move |_, _| {
+                if started.replace(false) {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.finish_drag();
+                    }
+                }
+            });
+        }
+        item.add_controller(drag);
+
+        let click = gtk::GestureClick::new();
+        click.set_button(gtk::gdk::BUTTON_PRIMARY);
+        {
+            let started = Rc::clone(&drag_started);
+            let active_drag = Rc::clone(&self.active_drag);
+            let item_ref = item.clone();
+            click.connect_released(move |_, _, x, y| {
+                if started.get() || active_drag.borrow().is_some() {
+                    return;
+                }
+                let w = item_ref.width() as f64;
+                let h = item_ref.height() as f64;
+                if x >= 0.0 && y >= 0.0 && x <= w && y <= h {
+                    on_click();
+                }
+            });
+        }
+        item.add_controller(click);
+    }
+
+    pub fn refresh(self: &Rc<Self>, state: &AppState) {
+        if self.active_drag.borrow().is_some() {
+            *self.pending_refresh.borrow_mut() = Some(state.clone());
+            return;
+        }
         clear_box(&self.pinned_box);
+        clear_box(&self.windows_box);
         let pinned_snapshot = self.pinned.borrow().clone();
+        let mut next_layout = DockDropLayout {
+            pinned_snapshot: pinned_snapshot.clone(),
+            ..Default::default()
+        };
+
+        let mut pinned_idx: usize = 0;
         for desktop_id in &pinned_snapshot {
             let Some(app) = state.apps.iter().find(|app| &app.desktop_id == desktop_id) else {
                 continue;
             };
-            let button = gtk::Button::new();
-            button.add_css_class("dock-button");
-            button.add_css_class("dock-app");
-            button.add_css_class("dock-pinned-app");
-            button.set_tooltip_text(Some(&format!("{}（固定）", app.name)));
+            let current_idx = pinned_idx;
+            pinned_idx += 1;
+            let item = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            item.add_css_class("dock-button");
+            item.add_css_class("dock-app");
+            item.add_css_class("dock-pinned-app");
+            item.set_halign(gtk::Align::Center);
+            item.set_valign(gtk::Align::Center);
+            item.set_tooltip_text(Some(&format!("{}（固定 · 可拖动排序）", app.name)));
             let icon = papapad_builtin_icon(desktop_id, 26)
                 .unwrap_or_else(|| icon_widget(app.icon.as_deref(), &app.name));
-            button.set_child(Some(&icon));
+            icon.set_halign(gtk::Align::Center);
+            icon.set_valign(gtk::Align::Center);
+            icon.set_hexpand(true);
+            icon.set_vexpand(true);
+            item.append(&icon);
+
             let commands = self.commands.clone();
             let id = desktop_id.clone();
-            button.connect_clicked(move |_| {
-                if let Err(error) = commands.try_send(AppCommand::LaunchApp {
-                    desktop_id: id.clone(),
-                }) {
-                    warn!(%error, desktop_id = %id, "从 Dock 启动应用失败");
-                }
-            });
+            self.attach_item_gestures(
+                &item,
+                ActiveDragKind::Pinned {
+                    desktop_id: desktop_id.clone(),
+                    index: current_idx,
+                },
+                move || {
+                    if let Err(error) = commands.try_send(AppCommand::LaunchApp {
+                        desktop_id: id.clone(),
+                    }) {
+                        warn!(%error, desktop_id = %id, "从 Dock 启动应用失败");
+                    }
+                },
+            );
             attach_dock_context_menu(
-                &button,
+                item.upcast_ref(),
                 self.commands.clone(),
+                Rc::clone(&self.active_drag),
                 Some(desktop_id.clone()),
                 true,
                 Vec::new(),
             );
-            self.pinned_box.append(&button);
+
+            next_layout.pinned_slots.push(PinnedSlot {
+                desktop_id: desktop_id.clone(),
+                widget: item.clone(),
+            });
+            self.pinned_box.append(&item);
         }
 
         self.pinned_box
             .set_visible(self.pinned_box.first_child().is_some());
 
-        clear_box(&self.windows_box);
         let orient = if self.vertical.get() {
             gtk::Orientation::Vertical
         } else {
@@ -992,21 +1819,39 @@ impl DockUi {
             if ws.is_focused {
                 ws_group.add_css_class("is-current-ws");
             }
-            for (key, windows) in groups {
-                ws_group.append(&self.running_entry(state, &key, &windows));
+            next_layout.ws_groups.push(WorkspaceGroupSlot {
+                workspace_id: ws.id,
+                widget: ws_group.clone(),
+            });
+
+            for (group_idx, (key, windows)) in groups.into_iter().enumerate() {
+                let first_pos = windows[0].pos_in_layout;
+                let item = self.running_entry(state, ws.id, group_idx, &key, &windows);
+                next_layout.window_slots.push(WindowSlot {
+                    workspace_id: ws.id,
+                    app_key: key,
+                    group_index: group_idx,
+                    first_pos,
+                    widget: item.clone(),
+                    ws_group: ws_group.clone(),
+                });
+                ws_group.append(&item);
             }
             self.windows_box.append(&ws_group);
         }
+        *self.drop_layout.borrow_mut() = next_layout;
         self.windows_box.set_visible(appended_any_group);
         self.content.queue_resize();
     }
 
     fn running_entry(
-        &self,
+        self: &Rc<Self>,
         state: &AppState,
+        ws_id: u64,
+        group_idx: usize,
         app_key: &str,
         windows: &[&NiriWindow],
-    ) -> gtk::Button {
+    ) -> gtk::Box {
         let first = windows[0];
         let app = state
             .apps
@@ -1015,111 +1860,137 @@ impl DockUi {
         let label = app
             .map(|app| app.name.clone())
             .unwrap_or_else(|| first.title.clone());
-        let button = gtk::Button::new();
-        button.add_css_class("dock-button");
-        button.add_css_class("dock-app");
-        button.add_css_class("dock-window");
+        let item = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        item.add_css_class("dock-button");
+        item.add_css_class("dock-app");
+        item.add_css_class("dock-window");
+        item.set_halign(gtk::Align::Center);
+        item.set_valign(gtk::Align::Center);
         if windows.iter().any(|window| window.is_focused) {
-            button.add_css_class("dock-app-focused");
+            item.add_css_class("dock-app-focused");
         }
         let count = windows.len();
-        button.set_tooltip_text(Some(&if count > 1 {
-            format!("{label} ×{count}（点击切换窗口）")
+        item.set_tooltip_text(Some(&if count > 1 {
+            format!("{label} ×{count}（点击切换窗口 · 可拖动排序/换工作区）")
         } else {
-            format!("{label}（点击跳转窗口）")
+            format!("{label}（点击跳转窗口 · 可拖动排序/换工作区）")
         }));
 
         let icon = papapad_builtin_icon(&first.app_id, 26)
             .unwrap_or_else(|| icon_widget(app.and_then(|app| app.icon.as_deref()), &label));
         if count > 1 {
             let overlay = gtk::Overlay::new();
+            overlay.set_halign(gtk::Align::Center);
+            overlay.set_valign(gtk::Align::Center);
+            overlay.set_hexpand(true);
+            overlay.set_vexpand(true);
             overlay.set_child(Some(&icon));
             let badge = gtk::Label::new(Some(&count.to_string()));
             badge.add_css_class("dock-app-count");
             badge.set_halign(gtk::Align::End);
             badge.set_valign(gtk::Align::Start);
             overlay.add_overlay(&badge);
-            button.set_child(Some(&overlay));
+            item.append(&overlay);
         } else {
-            button.set_child(Some(&icon));
+            icon.set_halign(gtk::Align::Center);
+            icon.set_valign(gtk::Align::Center);
+            icon.set_hexpand(true);
+            icon.set_vexpand(true);
+            item.append(&icon);
         }
 
         let info = windows
             .iter()
             .map(|window| (window.id, window.is_focused))
             .collect::<Vec<_>>();
+        let window_ids: Vec<u64> = windows.iter().map(|w| w.id).collect();
         let commands = self.commands.clone();
-        button.connect_clicked(move |_| {
-            let focused = info.iter().position(|(_, is_focused)| *is_focused);
-            let command = if let Some(index) = focused.filter(|_| info.len() > 1) {
-                let next = info[(index + 1) % info.len()];
-                Some(AppCommand::FocusWindow { id: next.0 })
-            } else {
-                info.first()
-                    .map(|(id, _)| AppCommand::FocusWindow { id: *id })
-            };
-            if let Some(command) = command {
-                if let Err(error) = commands.try_send(command) {
-                    warn!(%error, "Dock 应用图标操作发送失败");
+        self.attach_item_gestures(
+            &item,
+            ActiveDragKind::Window {
+                workspace_id: ws_id,
+                app_key: app_key.to_string(),
+                group_index: group_idx,
+                window_ids: window_ids.clone(),
+            },
+            move || {
+                let focused = info.iter().position(|(_, is_focused)| *is_focused);
+                let command = if let Some(index) = focused.filter(|_| info.len() > 1) {
+                    let next = info[(index + 1) % info.len()];
+                    Some(AppCommand::FocusWindow { id: next.0 })
+                } else {
+                    info.first()
+                        .map(|(id, _)| AppCommand::FocusWindow { id: *id })
+                };
+                if let Some(command) = command {
+                    if let Err(error) = commands.try_send(command) {
+                        warn!(%error, "Dock 应用图标操作发送失败");
+                    }
                 }
-            }
-        });
+            },
+        );
         let matched_desktop_id = app.map(|a| a.desktop_id.clone());
         let is_pinned = matched_desktop_id
             .as_deref()
             .is_some_and(|id| self.pinned.borrow().iter().any(|p| p == id));
-        let window_ids: Vec<u64> = windows.iter().map(|w| w.id).collect();
         attach_dock_context_menu(
-            &button,
+            item.upcast_ref(),
             self.commands.clone(),
+            Rc::clone(&self.active_drag),
             matched_desktop_id,
             is_pinned,
             window_ids,
         );
-        button
+
+        item
     }
 }
 
 fn attach_dock_context_menu(
-    button: &gtk::Button,
+    anchor: &gtk::Widget,
     commands: Sender<AppCommand>,
+    active_drag: Rc<RefCell<Option<ActiveDockDrag>>>,
     desktop_id: Option<String>,
     is_pinned: bool,
     window_ids: Vec<u64>,
 ) {
     let rc = gtk::GestureClick::new();
     rc.set_button(3);
-    let btn_rc = button.clone();
+    let anchor_rc = anchor.clone();
     let cmds_rc = commands.clone();
     let id_rc = desktop_id.clone();
     let wids_rc = window_ids.clone();
     rc.connect_pressed(move |_, _, _, _| {
         show_dock_context_menu(
-            &btn_rc,
+            &anchor_rc,
             cmds_rc.clone(),
             id_rc.clone(),
             is_pinned,
             wids_rc.clone(),
         );
     });
-    button.add_controller(rc);
+    anchor.add_controller(rc);
 
     let lp = gtk::GestureLongPress::new();
-    let btn_lp = button.clone();
-    lp.connect_pressed(move |_, _, _| {
+    let anchor_lp = anchor.clone();
+    lp.connect_pressed(move |gesture, _, _| {
+        if active_drag.borrow().is_some() {
+            return;
+        }
+        gesture.set_state(gtk::EventSequenceState::Claimed);
         show_dock_context_menu(
-            &btn_lp,
+            &anchor_lp,
             commands.clone(),
             desktop_id.clone(),
             is_pinned,
             window_ids.clone(),
         );
     });
-    button.add_controller(lp);
+    anchor.add_controller(lp);
 }
 
 fn show_dock_context_menu(
-    anchor: &gtk::Button,
+    anchor: &gtk::Widget,
     commands: Sender<AppCommand>,
     desktop_id: Option<String>,
     is_pinned: bool,
@@ -1619,5 +2490,181 @@ fn icon_widget(icon: Option<&str>, fallback_text: &str) -> gtk::Widget {
 fn clear_box(container: &gtk::Box) {
     while let Some(child) = container.first_child() {
         child.unparent();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reorder_pinned_ids_handles_moves_and_skipped_entries() {
+        let ids: Vec<String> = vec!["a", "uninstalled", "b", "c"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            reorder_pinned_ids(&ids, "a", "c"),
+            Some(
+                vec!["uninstalled", "b", "c", "a"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect()
+            )
+        );
+        assert_eq!(
+            reorder_pinned_ids(&ids, "c", "a"),
+            Some(
+                vec!["c", "a", "uninstalled", "b"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect()
+            )
+        );
+        assert_eq!(
+            reorder_pinned_ids(&ids, "b", "c"),
+            Some(
+                vec!["a", "uninstalled", "c", "b"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect()
+            )
+        );
+        assert_eq!(reorder_pinned_ids(&ids, "b", "b"), None);
+        assert_eq!(reorder_pinned_ids(&ids, "missing", "b"), None);
+        assert_eq!(reorder_pinned_ids(&ids, "b", "missing"), None);
+    }
+
+    #[test]
+    fn hit_test_pinned_covers_moves_self_and_edge_snap() {
+        let slots = [(0, 100.0, 138.0), (1, 142.0, 180.0), (2, 184.0, 222.0)];
+        // Dragging item 0 forward onto item 2 -> after=true
+        assert_eq!(hit_test_pinned(&slots, 0, 200.0), Some((2, true)));
+        // Dragging item 2 backward onto item 0 -> after=false
+        assert_eq!(hit_test_pinned(&slots, 2, 115.0), Some((0, false)));
+        // Adjacent swap
+        assert_eq!(hit_test_pinned(&slots, 1, 160.0), None);
+        assert_eq!(hit_test_pinned(&slots, 1, 195.0), Some((2, true)));
+        // Edge snapping
+        assert_eq!(hit_test_pinned(&slots, 2, 85.0), Some((0, false)));
+        assert_eq!(hit_test_pinned(&slots, 0, 85.0), None);
+        assert_eq!(hit_test_pinned(&slots, 0, 240.0), Some((2, true)));
+        assert_eq!(hit_test_pinned(&slots, 2, 240.0), None);
+        // Far away returns None
+        assert_eq!(hit_test_pinned(&slots, 1, 400.0), None);
+    }
+
+    #[test]
+    fn hit_test_window_covers_same_ws_cross_ws_and_new_ws() {
+        let items = vec![
+            WindowHitItem {
+                slot_idx: 0,
+                workspace_id: 10,
+                app_key: "a".into(),
+                group_index: 0,
+                first_pos: Some((1, 1)),
+                start: 100.0,
+                end: 138.0,
+            },
+            WindowHitItem {
+                slot_idx: 1,
+                workspace_id: 10,
+                app_key: "b".into(),
+                group_index: 1,
+                first_pos: Some((2, 1)),
+                start: 142.0,
+                end: 180.0,
+            },
+            WindowHitItem {
+                slot_idx: 2,
+                workspace_id: 10,
+                app_key: "float".into(),
+                group_index: 2,
+                first_pos: None,
+                start: 184.0,
+                end: 222.0,
+            },
+            WindowHitItem {
+                slot_idx: 3,
+                workspace_id: 20,
+                app_key: "c".into(),
+                group_index: 0,
+                first_pos: Some((1, 1)),
+                start: 240.0,
+                end: 278.0,
+            },
+        ];
+        let groups = [(10, 96.0, 226.0), (20, 236.0, 290.0)];
+
+        // Same workspace forward & backward
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 160.0),
+            Some(WindowHitResult::SameWorkspace {
+                slot_idx: 1,
+                dst_col: 2,
+                dst_tile: 1,
+                after: true,
+            })
+        );
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "b", 1, 110.0),
+            Some(WindowHitResult::SameWorkspace {
+                slot_idx: 0,
+                dst_col: 1,
+                dst_tile: 1,
+                after: false,
+            })
+        );
+        // Self & floating ignored
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 120.0),
+            None
+        );
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 200.0),
+            None
+        );
+        // Cross workspace: top half -> col 1, bottom half -> col 2
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 250.0),
+            Some(WindowHitResult::OtherWorkspaceWindow {
+                workspace_id: 20,
+                slot_idx: 3,
+                target_column: Some(1),
+                after: false,
+            })
+        );
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 270.0),
+            Some(WindowHitResult::OtherWorkspaceWindow {
+                workspace_id: 20,
+                slot_idx: 3,
+                target_column: Some(2),
+                after: true,
+            })
+        );
+        // Cross workspace empty padding inside target group
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 286.0),
+            Some(WindowHitResult::OtherWorkspaceGroup { workspace_id: 20 })
+        );
+        // New workspace slot & trailing snap past windows_box_end
+        assert_eq!(
+            hit_test_window(
+                &items,
+                &groups,
+                Some((298.0, 336.0)),
+                Some(290.0),
+                10,
+                "a",
+                0,
+                310.0,
+            ),
+            Some(WindowHitResult::NewWorkspace)
+        );
+        assert_eq!(
+            hit_test_window(&items, &groups, None, Some(290.0), 10, "a", 0, 340.0),
+            Some(WindowHitResult::NewWorkspace)
+        );
     }
 }

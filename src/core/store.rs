@@ -137,6 +137,7 @@ impl AppStore {
             AppEvent::TrayMenuLoaded { .. } => DirtyFlags::empty(),
             AppEvent::FiveFingerPinch
             | AppEvent::DockEdgeSwipe
+            | AppEvent::TouchNavigation(_)
             | AppEvent::DisplayResumed
             | AppEvent::TopEdgeDrag { .. }
             | AppEvent::TopEdgeDragEnd { .. }

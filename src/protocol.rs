@@ -9,6 +9,13 @@ use crate::core::state::{
     WifiState,
 };
 
+/// 底边横滑导航动作（由手势引擎发出，经主线程门控后转发给 niri）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchNavAction {
+    FocusColumnLeft,
+    FocusColumnRight,
+}
+
 /// 后台发往 GTK 主线程的事件。
 #[derive(Debug, Clone)]
 pub enum AppEvent {
@@ -83,6 +90,7 @@ pub enum AppEvent {
     },
     FiveFingerPinch,
     DockEdgeSwipe,
+    TouchNavigation(TouchNavAction),
     /// 显示器重新上电或系统从睡眠恢复：UI 层据此做表面自愈（如重新 present Dock）。
     DisplayResumed,
     TopEdgeDrag {
@@ -145,6 +153,8 @@ pub enum AppCommand {
     MaximizeWindow { id: u64 },
     FullscreenWindow { id: u64 },
     FocusWorkspace { index: u8 },
+    FocusColumnLeft,
+    FocusColumnRight,
     MoveWindowToWorkspaceUp { id: u64 },
     MoveWindowToWorkspaceDown { id: u64 },
     ReorderWindowsInWorkspace {

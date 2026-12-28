@@ -857,6 +857,10 @@ impl DockUi {
         }
     }
 
+    pub fn is_revealed(&self) -> bool {
+        self.revealed.get()
+    }
+
     pub fn apply_contrast(&self, light_text: bool) {
         self.window.remove_css_class("text-on-dark");
         self.window.remove_css_class("text-on-light");

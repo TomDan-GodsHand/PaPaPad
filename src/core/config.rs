@@ -274,6 +274,8 @@ impl WindowScope {
 pub struct GesturesConfig {
     pub enable_five_finger_overview: bool,
     pub enable_edge_swipe_dock: bool,
+    pub enable_bottom_edge_window_swipe: bool,
+    pub natural_direction: bool,
 }
 
 impl Default for GesturesConfig {
@@ -281,6 +283,8 @@ impl Default for GesturesConfig {
         Self {
             enable_five_finger_overview: true,
             enable_edge_swipe_dock: true,
+            enable_bottom_edge_window_swipe: true,
+            natural_direction: true,
         }
     }
 }
@@ -732,5 +736,24 @@ mod tests {
         assert_eq!(reparsed, Config::default());
         assert!(text.contains("[idle.ac]"));
         assert!(text.contains("[idle.battery]"));
+    }
+
+    #[test]
+    fn gestures_config_defaults_and_partial_toml() {
+        let defaults = GesturesConfig::default();
+        assert!(defaults.enable_five_finger_overview);
+        assert!(defaults.enable_edge_swipe_dock);
+        assert!(defaults.enable_bottom_edge_window_swipe);
+        assert!(defaults.natural_direction);
+
+        let partial = r#"
+[gestures]
+enable_five_finger_overview = false
+"#;
+        let parsed = Config::parse(partial).expect("partial gestures config should parse");
+        assert!(!parsed.gestures.enable_five_finger_overview);
+        assert!(parsed.gestures.enable_edge_swipe_dock);
+        assert!(parsed.gestures.enable_bottom_edge_window_swipe);
+        assert!(parsed.gestures.natural_direction);
     }
 }

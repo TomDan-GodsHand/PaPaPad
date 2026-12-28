@@ -165,6 +165,8 @@ fn log_config_summary(config: &Config) {
         tablet_edge_threshold_px = config.dock.tablet_edge_threshold_px,
         five_finger_overview = config.gestures.enable_five_finger_overview,
         edge_swipe_dock = config.gestures.enable_edge_swipe_dock,
+        bottom_edge_window_swipe = config.gestures.enable_bottom_edge_window_swipe,
+        natural_direction = config.gestures.natural_direction,
         vkbd_auto_popup = config.vkbd.auto_popup_in_tablet,
         vkbd_landscape = config.vkbd.landscape_height,
         vkbd_portrait = config.vkbd.portrait_height,

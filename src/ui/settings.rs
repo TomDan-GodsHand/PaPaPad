@@ -841,7 +841,7 @@ impl SettingsCtx {
             ("taskbar", "开始菜单布局", "居中单列 / 全屏"),
             ("input", "平板边缘呼出阈值", "从停靠边向内滑动呼出 Dock"),
             ("input", "虚拟键盘", "自动弹出与横竖屏高度"),
-            ("input", "触屏手势", "五指捏合与边缘滑出开关"),
+            ("input", "触屏手势", "五指捏合、底边横滑切窗与边缘滑出开关"),
         ];
 
         let mut matched = 0usize;
@@ -2171,6 +2171,45 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
         });
     }
     input.append(&settings_card("边缘向内滑出 Dock", "平板模式下从停靠边向内滑动呼出 Dock", &edge_sw));
+
+    let bottom_swipe_sw = gtk::Switch::new();
+    bottom_swipe_sw.set_active(config.gestures.enable_bottom_edge_window_swipe);
+    {
+        let weak = Rc::downgrade(&ctx);
+        bottom_swipe_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config
+                    .borrow_mut()
+                    .gestures
+                    .enable_bottom_edge_window_swipe = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    input.append(&settings_card(
+        "底边横滑切换窗口",
+        "平板模式下单指在屏幕底边左右滑动切换窗口",
+        &bottom_swipe_sw,
+    ));
+
+    let natural_dir_sw = gtk::Switch::new();
+    natural_dir_sw.set_active(config.gestures.natural_direction);
+    {
+        let weak = Rc::downgrade(&ctx);
+        natural_dir_sw.connect_state_set(move |_, active| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.config.borrow_mut().gestures.natural_direction = active;
+                ctx.mark_dirty();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    input.append(&settings_card(
+        "自然滑动方向",
+        "跟随手指内容方向（左滑切右侧窗口、右滑切左侧窗口）",
+        &natural_dir_sw,
+    ));
     stack.add_named(&input, Some("input"));
 
     // ── 页面 9：关于 ──────────────────────────────────────────────────

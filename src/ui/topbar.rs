@@ -16,7 +16,7 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
-use crate::core::config::{Config, SurfaceMaterial, format_clock};
+use crate::core::config::{Config, DockPosition, SurfaceMaterial, format_clock};
 use crate::core::runtime_state::{self, SurfaceState};
 use crate::core::state::{
     AppEntry, AppState, FormFactor, NotificationEntry, ScreenOrientation, ThemeScheme, TrayItem,
@@ -24,7 +24,7 @@ use crate::core::state::{
 };
 use crate::core::store::AppStore;
 use crate::core::theme::{ThemeManager, build_accent_css, resolve_theme_class};
-use crate::protocol::{AppCommand, AppEvent};
+use crate::protocol::{AppCommand, AppEvent, TouchNavAction};
 use crate::ui::calendar_popup::CalendarPopup;
 use crate::ui::center_panel::{CenterPage, CenterPanelUi};
 use crate::ui::desktop_menu::{DesktopMenuUi, build_context_menu_item};
@@ -608,13 +608,32 @@ impl TopBarUi {
                 }
             }
             AppEvent::FiveFingerPinch => {
-                if let Err(error) = self.commands.try_send(AppCommand::ToggleOverview) {
-                    warn!(%error, "五指捏合发送 ToggleOverview 失败");
+                if self.config.borrow().gestures.enable_five_finger_overview {
+                    if let Err(error) = self.commands.try_send(AppCommand::ToggleOverview) {
+                        warn!(%error, "五指捏合发送 ToggleOverview 失败");
+                    }
                 }
             }
             AppEvent::DockEdgeSwipe => {
-                if self.store.borrow().state().form_factor == FormFactor::Tablet {
+                if self.config.borrow().gestures.enable_edge_swipe_dock
+                    && self.store.borrow().state().form_factor == FormFactor::Tablet
+                {
                     self.dock.reveal_temporarily();
+                }
+            }
+            AppEvent::TouchNavigation(action) => {
+                let is_tablet = self.store.borrow().state().form_factor == FormFactor::Tablet;
+                let bottom_dock_revealed = self.dock.is_revealed()
+                    && self.config.borrow().dock.position == DockPosition::Bottom;
+                if !is_tablet || bottom_dock_revealed {
+                    return;
+                }
+                let command = match action {
+                    TouchNavAction::FocusColumnLeft => AppCommand::FocusColumnLeft,
+                    TouchNavAction::FocusColumnRight => AppCommand::FocusColumnRight,
+                };
+                if let Err(error) = self.commands.try_send(command) {
+                    warn!(%error, ?action, "底边横滑导航命令发送失败");
                 }
             }
             AppEvent::DisplayResumed => {

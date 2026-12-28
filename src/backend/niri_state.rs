@@ -15,12 +15,16 @@ use crate::backend::niri;
 use crate::core::state::{NiriState, NiriWindow, NiriWorkspace};
 use crate::protocol::{AppCommand, AppEvent};
 
+const TOUCH_NAV_POST_LIFT_DELAY: Duration = Duration::from_millis(20);
+
 pub enum NiriCommand {
     FocusWindow { id: u64 },
     CloseWindow { id: Option<u64> },
     MaximizeWindow { id: u64 },
     FullscreenWindow { id: u64 },
     FocusWorkspace { index: u8 },
+    FocusColumnLeft,
+    FocusColumnRight,
     MoveWindowToWorkspaceUp { id: u64 },
     MoveWindowToWorkspaceDown { id: u64 },
     ReorderWindowsInWorkspace {
@@ -431,6 +435,18 @@ async fn handle_command(
                 failed(events, "FocusWorkspace", error).await;
             }
         }
+        NiriCommand::FocusColumnLeft => {
+            tokio::time::sleep(TOUCH_NAV_POST_LIFT_DELAY).await;
+            if let Err(error) = niri::perform_action(Action::FocusColumnLeft {}).await {
+                failed(events, "FocusColumnLeft", error).await;
+            }
+        }
+        NiriCommand::FocusColumnRight => {
+            tokio::time::sleep(TOUCH_NAV_POST_LIFT_DELAY).await;
+            if let Err(error) = niri::perform_action(Action::FocusColumnRight {}).await {
+                failed(events, "FocusColumnRight", error).await;
+            }
+        }
         NiriCommand::MoveWindowToWorkspaceUp { id } => {
             if let Err(error) = niri::perform_action(Action::FocusWindow { id }).await {
                 failed(events, "MoveWindowToWorkspaceUp", error).await;
@@ -580,6 +596,8 @@ pub fn to_niri_command(command: &AppCommand) -> Option<NiriCommand> {
         AppCommand::MaximizeWindow { id } => Some(NiriCommand::MaximizeWindow { id: *id }),
         AppCommand::FullscreenWindow { id } => Some(NiriCommand::FullscreenWindow { id: *id }),
         AppCommand::FocusWorkspace { index } => Some(NiriCommand::FocusWorkspace { index: *index }),
+        AppCommand::FocusColumnLeft => Some(NiriCommand::FocusColumnLeft),
+        AppCommand::FocusColumnRight => Some(NiriCommand::FocusColumnRight),
         AppCommand::MoveWindowToWorkspaceUp { id } => {
             Some(NiriCommand::MoveWindowToWorkspaceUp { id: *id })
         }

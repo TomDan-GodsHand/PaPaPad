@@ -34,6 +34,8 @@ start_menu_layout = "column"
 [gestures]
 enable_five_finger_overview = true
 enable_edge_swipe_dock = true
+enable_bottom_edge_window_swipe = true
+natural_direction = true
 
 [vkbd]
 auto_popup_in_tablet = true

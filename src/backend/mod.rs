@@ -33,7 +33,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{error, info, warn};
 
 use crate::core::config::Config;
-use crate::core::state::{FormFactor, MprisAction, ThemeScheme};
+use crate::core::state::{FormFactor, MprisAction, ScreenOrientation, ThemeScheme};
 use crate::protocol::{AppCommand, AppEvent};
 
 /// 在独立线程上启动 tokio 运行时，绝不占用 GTK 主线程。
@@ -68,10 +68,12 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     mode::spawn(events.clone(), mode_rx, form_factor_tx, config.clone());
 
     let (sensor_tx, sensor_rx) = mpsc::channel(16);
+    let (orientation_tx, orientation_rx) = watch::channel(ScreenOrientation::Normal);
     sensor::spawn(
         events.clone(),
         form_factor_rx.clone(),
         sensor_rx,
+        orientation_tx,
         config.clone(),
     );
     let (config_tx, config_rx) = watch::channel(config.clone());
@@ -98,7 +100,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     apps::spawn(events.clone());
     focus::spawn(events.clone(), focus_tx);
     notify::spawn(events.clone());
-    gesture::spawn(events.clone(), config_rx.clone());
+    gesture::spawn(events.clone(), config_rx.clone(), orientation_rx);
     idle::spawn(events.clone(), config_rx.clone());
 
     battery::spawn(events.clone());
@@ -202,6 +204,8 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                     | AppCommand::MaximizeWindow { .. }
                     | AppCommand::FullscreenWindow { .. }
                     | AppCommand::FocusWorkspace { .. }
+                    | AppCommand::FocusColumnLeft
+                    | AppCommand::FocusColumnRight
                     | AppCommand::MoveWindowToWorkspaceUp { .. }
                     | AppCommand::MoveWindowToWorkspaceDown { .. }
                     | AppCommand::ReorderWindowsInWorkspace { .. }

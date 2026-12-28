@@ -28,6 +28,7 @@ pub fn spawn(
     events: Sender<AppEvent>,
     mut ff_rx: watch::Receiver<FormFactor>,
     mut commands: mpsc::Receiver<SensorCommand>,
+    orientation_tx: watch::Sender<ScreenOrientation>,
     config: Config,
 ) {
     tokio::spawn(async move {
@@ -68,6 +69,7 @@ pub fn spawn(
                             match niri::set_output_transform(OUTPUT_NAME, Transform::Normal).await {
                                 Ok(()) => {
                                     orientation = ScreenOrientation::Normal;
+                                    let _ = orientation_tx.send(orientation);
                                     pending = None;
                                     let _ = events.send(AppEvent::OrientationChanged {
                                         orientation,
@@ -162,6 +164,7 @@ pub fn spawn(
                                     match niri::set_output_transform(OUTPUT_NAME, niri_transform(reading)).await {
                                         Ok(()) => {
                                             orientation = reading;
+                                            let _ = orientation_tx.send(orientation);
                                             info!(?orientation, "niri 输出方向已更新");
                                             let _ = events.send(AppEvent::OrientationChanged {
                                                 orientation,

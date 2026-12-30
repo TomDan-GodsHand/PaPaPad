@@ -4167,3 +4167,331 @@ window.papapad-polkit-window {
   background-color: @papapad_f2_base_dark;
 }
 
+
+/* ── Fluent 2 设置 · 人脸识别页（Gaze IR-only） ──────────────────────── */
+.face-row-icon {
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .face-row-icon {
+  color: @papapad_f2_sub_dark;
+}
+
+.face-empty-card {
+  padding: 28px 24px;
+}
+
+.face-warn-card {
+  border-color: alpha(@papapad_f2_warning_light, 0.45);
+  background-color: alpha(@papapad_f2_warning_light, 0.08);
+}
+
+.theme-dark .face-warn-card {
+  border-color: alpha(@papapad_f2_warning_dark, 0.40);
+  background-color: alpha(@papapad_f2_warning_dark, 0.10);
+}
+
+.face-badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: @papapad_f2_hover_light;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .face-badge {
+  background-color: @papapad_f2_hover_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+.face-badge.is-ok {
+  background-color: alpha(@papapad_f2_success_light, 0.14);
+  color: @papapad_f2_success_light;
+}
+
+.theme-dark .face-badge.is-ok {
+  background-color: alpha(@papapad_f2_success_dark, 0.18);
+  color: @papapad_f2_success_dark;
+}
+
+.face-badge.is-warn {
+  background-color: alpha(@papapad_f2_warning_light, 0.14);
+  color: @papapad_f2_warning_light;
+}
+
+.theme-dark .face-badge.is-warn {
+  background-color: alpha(@papapad_f2_warning_dark, 0.16);
+  color: @papapad_f2_warning_dark;
+}
+
+.face-badge.is-ir {
+  background-color: @papapad_accent_soft_light;
+  color: @papapad_accent_light;
+}
+
+.theme-dark .face-badge.is-ir {
+  background-color: @papapad_accent_soft_dark;
+  color: @papapad_accent_dark;
+}
+
+.face-cmd-box {
+  padding: 6px 8px 6px 10px;
+  border-radius: 4px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: @papapad_f2_base_light;
+}
+
+.theme-dark .face-cmd-box {
+  border-color: @papapad_f2_border_dark;
+  background-color: @papapad_f2_base_dark;
+}
+
+.face-cmd-text {
+  font-family: "Cascadia Code", "CaskaydiaCove Nerd Font", monospace;
+  font-size: 12px;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .face-cmd-text {
+  color: @papapad_f2_text_dark;
+}
+
+.face-dialog-box {
+  padding: 20px;
+  background-color: @papapad_f2_base_light;
+}
+
+.theme-dark .face-dialog-box {
+  background-color: @papapad_f2_base_dark;
+}
+
+.face-preview-frame {
+  border-radius: 12px;
+  border: 2px solid @papapad_f2_border_light;
+  background-color: @papapad_f2_base_dark;
+}
+
+.theme-dark .face-preview-frame {
+  border-color: @papapad_f2_border_dark;
+}
+
+.face-preview-frame.is-scanning {
+  border-color: @papapad_accent_light;
+}
+
+.theme-dark .face-preview-frame.is-scanning {
+  border-color: @papapad_accent_dark;
+}
+
+.face-preview-frame.is-success {
+  border-color: @papapad_f2_success_light;
+}
+
+.theme-dark .face-preview-frame.is-success {
+  border-color: @papapad_f2_success_dark;
+}
+
+.face-preview-frame.is-error {
+  border-color: @papapad_f2_critical_light;
+}
+
+.theme-dark .face-preview-frame.is-error {
+  border-color: @papapad_f2_critical_dark;
+}
+
+.face-placeholder-icon {
+  color: @papapad_f2_sub_dark;
+}
+
+.face-placeholder-label {
+  font-size: 12px;
+  color: @papapad_f2_sub_dark;
+}
+
+.face-prompt-label {
+  font-size: 15px;
+  font-weight: 600;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .face-prompt-label {
+  color: @papapad_f2_text_dark;
+}
+
+.face-hint-label {
+  font-size: 12px;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .face-hint-label {
+  color: @papapad_f2_sub_dark;
+}
+
+.face-progress trough {
+  min-height: 6px;
+  border-radius: 4px;
+  background-color: @papapad_f2_hover_light;
+}
+
+.theme-dark .face-progress trough {
+  background-color: @papapad_f2_hover_dark;
+}
+
+.face-progress progress {
+  min-height: 6px;
+  border-radius: 4px;
+  background-color: @papapad_accent_light;
+}
+
+.theme-dark .face-progress progress {
+  background-color: @papapad_accent_dark;
+}
+
+/* Windows Hello 风格刷脸测试状态光环（不展示黑白红外图） */
+.face-verify-emblem {
+  min-width: 128px;
+  min-height: 128px;
+  margin-top: 8px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  border: 3px solid @papapad_f2_border_light;
+  background-color: @papapad_f2_card_light;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .face-verify-emblem {
+  border-color: @papapad_f2_border_dark;
+  background-color: @papapad_f2_card_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+@keyframes face-ring-pulse-light {
+  0% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_light, 0.36);
+    opacity: 0.92;
+  }
+  50% {
+    box-shadow: 0 0 0 14px alpha(@papapad_accent_light, 0.0);
+    opacity: 1;
+  }
+  100% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_light, 0.0);
+    opacity: 0.92;
+  }
+}
+
+@keyframes face-ring-pulse-dark {
+  0% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_dark, 0.42);
+    opacity: 0.92;
+  }
+  50% {
+    box-shadow: 0 0 0 14px alpha(@papapad_accent_dark, 0.0);
+    opacity: 1;
+  }
+  100% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_dark, 0.0);
+    opacity: 0.92;
+  }
+}
+
+.face-verify-emblem.is-scanning {
+  border-color: @papapad_accent_light;
+  background-color: @papapad_accent_soft_light;
+  color: @papapad_accent_light;
+  animation: face-ring-pulse-light 1.5s ease-in-out infinite;
+}
+
+.theme-dark .face-verify-emblem.is-scanning {
+  border-color: @papapad_accent_dark;
+  background-color: @papapad_accent_soft_dark;
+  color: @papapad_accent_dark;
+  animation: face-ring-pulse-dark 1.5s ease-in-out infinite;
+}
+
+.face-verify-emblem.is-success {
+  border-color: @papapad_f2_success_light;
+  background-color: alpha(@papapad_f2_success_light, 0.14);
+  color: @papapad_f2_success_light;
+}
+
+.theme-dark .face-verify-emblem.is-success {
+  border-color: @papapad_f2_success_dark;
+  background-color: alpha(@papapad_f2_success_dark, 0.18);
+  color: @papapad_f2_success_dark;
+}
+
+.face-verify-emblem.is-error {
+  border-color: @papapad_f2_critical_light;
+  background-color: alpha(@papapad_f2_critical_light, 0.12);
+  color: @papapad_f2_critical_light;
+}
+
+.theme-dark .face-verify-emblem.is-error {
+  border-color: @papapad_f2_critical_dark;
+  background-color: alpha(@papapad_f2_critical_dark, 0.16);
+  color: @papapad_f2_critical_dark;
+}
+
+/* ── Fluent 2 Polkit 提权弹窗红外人脸状态条 ──────────────────────────── */
+.polkit-face-banner {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid @papapad_f2_border_light;
+  background-color: @papapad_f2_hover_light;
+  color: @papapad_f2_text_light;
+}
+
+.theme-dark .polkit-face-banner {
+  border-color: @papapad_f2_border_dark;
+  background-color: @papapad_f2_hover_dark;
+  color: @papapad_f2_text_dark;
+}
+
+.polkit-face-banner.is-scanning {
+  border-color: alpha(@papapad_accent_light, 0.38);
+  background-color: @papapad_accent_soft_light;
+  color: @papapad_accent_light;
+}
+
+.theme-dark .polkit-face-banner.is-scanning {
+  border-color: alpha(@papapad_accent_dark, 0.42);
+  background-color: @papapad_accent_soft_dark;
+  color: @papapad_accent_dark;
+}
+
+.polkit-face-banner.is-confirm {
+  border-color: alpha(@papapad_f2_success_light, 0.45);
+  background-color: alpha(@papapad_f2_success_light, 0.14);
+  color: @papapad_f2_success_light;
+}
+
+.theme-dark .polkit-face-banner.is-confirm {
+  border-color: alpha(@papapad_f2_success_dark, 0.45);
+  background-color: alpha(@papapad_f2_success_dark, 0.16);
+  color: @papapad_f2_success_dark;
+}
+
+.polkit-face-banner.is-fallback {
+  border-color: @papapad_f2_border_light;
+  background-color: @papapad_f2_hover_light;
+  color: @papapad_f2_sub_light;
+}
+
+.theme-dark .polkit-face-banner.is-fallback {
+  border-color: @papapad_f2_border_dark;
+  background-color: @papapad_f2_hover_dark;
+  color: @papapad_f2_sub_dark;
+}
+
+.polkit-face-label {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.polkit-face-retry {
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: 12px;
+}

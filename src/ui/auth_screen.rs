@@ -57,6 +57,45 @@ pub struct AuthConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuthUiEvent {
+    FaceScanning(String),
+    FaceHint(String),
+    FaceUnavailable,
+    FaceFailed(String),
+    Unlocked,
+    PasswordError(String),
+}
+
+#[derive(Clone)]
+pub struct AuthSessionHandle {
+    pub events: async_channel::Receiver<AuthUiEvent>,
+    submit: Arc<dyn Fn(String) + Send + Sync>,
+    cancel: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl AuthSessionHandle {
+    pub fn new<S, C>(events: async_channel::Receiver<AuthUiEvent>, submit: S, cancel: C) -> Self
+    where
+        S: Fn(String) + Send + Sync + 'static,
+        C: Fn() + Send + Sync + 'static,
+    {
+        Self {
+            events,
+            submit: Arc::new(submit),
+            cancel: Arc::new(cancel),
+        }
+    }
+
+    pub fn submit_password(&self, password: String) {
+        (self.submit)(password);
+    }
+
+    pub fn cancel(&self) {
+        (self.cancel)();
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct AuthEnv {
     theme_class: &'static str,
     form_class: &'static str,
@@ -267,11 +306,11 @@ fn fallback_shared_wallpaper() -> Option<PathBuf> {
 pub fn build_window<F, S>(
     app: &gtk::Application,
     config: AuthConfig,
-    verify_fn: F,
+    start_session: F,
     on_success: S,
 ) -> gtk::ApplicationWindow
 where
-    F: Fn(&str, &str) -> Result<(), String> + Send + Sync + 'static,
+    F: Fn(&str) -> AuthSessionHandle + 'static,
     S: Fn() + 'static,
 {
     let env = load_auth_env();
@@ -478,6 +517,17 @@ where
     error_label.add_css_class("auth-error");
     error_label.set_halign(gtk::Align::Center);
 
+    let face_retry_btn = gtk::Button::new();
+    face_retry_btn.add_css_class("auth-face-retry");
+    face_retry_btn.set_halign(gtk::Align::Center);
+    face_retry_btn.set_focusable(false);
+    face_retry_btn.set_can_focus(false);
+    face_retry_btn.set_visible(false);
+    let fr_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    fr_box.append(&gtk::Image::from_icon_name("avatar-default-symbolic"));
+    fr_box.append(&gtk::Label::new(Some("重新刷脸")));
+    face_retry_btn.set_child(Some(&fr_box));
+
     let last_activity = Rc::new(Cell::new(Instant::now()));
 
     let keypad_revealer = gtk::Revealer::new();
@@ -516,6 +566,7 @@ where
     center_stack.append(&username_label);
     center_stack.append(&input_row);
     center_stack.append(&error_label);
+    center_stack.append(&face_retry_btn);
     center_stack.append(&keypad_toggle);
     center_stack.append(&keypad_revealer);
 
@@ -527,20 +578,190 @@ where
 
     auth_overlay.set_child(Some(&auth_stage));
 
-    // 认证提交闭包（后台线程验证，密码验证后立即 zeroize）
-    let (tx, rx) = async_channel::unbounded::<Result<(), String>>();
-    let verify_fn = Arc::new(verify_fn);
+    // 交互式认证会话状态（进入认证态自动触发人脸识别，同时密码框随时可输入）
+    let start_session: Rc<dyn Fn(&str) -> AuthSessionHandle> = Rc::new(start_session);
+    let on_success: Rc<dyn Fn()> = Rc::new(on_success);
     let auth_msg = config.authenticating_label;
     let err_msg = config.error_label;
     let verifying = Rc::new(Cell::new(false));
+    let face_scanning = Rc::new(Cell::new(false));
+    let face_supported = Rc::new(Cell::new(true));
+    let succeeded = Rc::new(Cell::new(false));
+    let session_gen = Rc::new(Cell::new(0u64));
+    let active_session: Rc<RefCell<Option<AuthSessionHandle>>> = Rc::new(RefCell::new(None));
+    let in_auth = Rc::new(Cell::new(false));
 
-    let submit_action: Rc<dyn Fn()> = {
+    let cancel_session: Rc<dyn Fn()> = {
+        let active_session = Rc::clone(&active_session);
+        let session_gen = Rc::clone(&session_gen);
+        let face_scanning = Rc::clone(&face_scanning);
+        let avatar = avatar.clone();
+        let face_retry_btn = face_retry_btn.clone();
+        Rc::new(move || {
+            session_gen.set(session_gen.get().wrapping_add(1));
+            if let Some(old) = active_session.borrow_mut().take() {
+                old.cancel();
+            }
+            face_scanning.set(false);
+            avatar.remove_css_class("is-face-scanning");
+            face_retry_btn.set_visible(false);
+        })
+    };
+
+    let begin_session: Rc<dyn Fn()> = {
+        let start_session = Rc::clone(&start_session);
+        let on_success = Rc::clone(&on_success);
         let selected = Rc::clone(&selected_username);
+        let active_session = Rc::clone(&active_session);
+        let session_gen = Rc::clone(&session_gen);
+        let verifying = Rc::clone(&verifying);
+        let face_scanning = Rc::clone(&face_scanning);
+        let face_supported = Rc::clone(&face_supported);
+        let succeeded = Rc::clone(&succeeded);
+        let avatar = avatar.clone();
         let entry = entry.clone();
         let submit_btn = submit_btn.clone();
         let error_label = error_label.clone();
-        let tx = tx.clone();
-        let verify_fn = Arc::clone(&verify_fn);
+        let face_retry_btn = face_retry_btn.clone();
+        let activity_ref = Rc::clone(&last_activity);
+        Rc::new(move || {
+            if succeeded.get() {
+                return;
+            }
+            let my_gen = session_gen.get().wrapping_add(1);
+            session_gen.set(my_gen);
+            if let Some(old) = active_session.borrow_mut().take() {
+                old.cancel();
+            }
+            face_scanning.set(false);
+            avatar.remove_css_class("is-face-scanning");
+            avatar.remove_css_class("is-face-ok");
+            face_retry_btn.set_visible(false);
+
+            let username = selected.borrow().clone();
+            let handle = start_session(&username);
+            let rx = handle.events.clone();
+            *active_session.borrow_mut() = Some(handle);
+
+            let session_gen_ev = Rc::clone(&session_gen);
+            let active_session_ev = Rc::clone(&active_session);
+            let verifying_ev = Rc::clone(&verifying);
+            let face_scanning_ev = Rc::clone(&face_scanning);
+            let face_supported_ev = Rc::clone(&face_supported);
+            let succeeded_ev = Rc::clone(&succeeded);
+            let on_success_ev = Rc::clone(&on_success);
+            let avatar_ev = avatar.clone();
+            let entry_ev = entry.clone();
+            let submit_ev = submit_btn.clone();
+            let error_ev = error_label.clone();
+            let retry_ev = face_retry_btn.clone();
+            let activity_ev = Rc::clone(&activity_ref);
+            glib::spawn_future_local(async move {
+                while let Ok(event) = rx.recv().await {
+                    if session_gen_ev.get() != my_gen || succeeded_ev.get() {
+                        break;
+                    }
+                    activity_ev.set(Instant::now());
+                    match event {
+                        AuthUiEvent::FaceScanning(msg) => {
+                            face_scanning_ev.set(true);
+                            avatar_ev.add_css_class("is-face-scanning");
+                            retry_ev.set_visible(false);
+                            if !verifying_ev.get() {
+                                error_ev.remove_css_class("is-error");
+                                error_ev.add_css_class("is-busy");
+                                error_ev.set_text(&msg);
+                            }
+                        }
+                        AuthUiEvent::FaceHint(msg) => {
+                            if !verifying_ev.get() {
+                                error_ev.remove_css_class("is-error");
+                                error_ev.add_css_class("is-busy");
+                                error_ev.set_text(&msg);
+                            }
+                        }
+                        AuthUiEvent::FaceUnavailable => {
+                            face_supported_ev.set(false);
+                            face_scanning_ev.set(false);
+                            avatar_ev.remove_css_class("is-face-scanning");
+                            retry_ev.set_visible(false);
+                        }
+                        AuthUiEvent::FaceFailed(msg) => {
+                            face_scanning_ev.set(false);
+                            avatar_ev.remove_css_class("is-face-scanning");
+                            if !verifying_ev.get() {
+                                error_ev.remove_css_class("is-error");
+                                error_ev.remove_css_class("is-busy");
+                                error_ev.set_text(&msg);
+                                if face_supported_ev.get() {
+                                    retry_ev.set_visible(true);
+                                }
+                            }
+                        }
+                        AuthUiEvent::Unlocked => {
+                            succeeded_ev.set(true);
+                            face_scanning_ev.set(false);
+                            verifying_ev.set(false);
+                            avatar_ev.remove_css_class("is-face-scanning");
+                            avatar_ev.add_css_class("is-face-ok");
+                            retry_ev.set_visible(false);
+                            error_ev.remove_css_class("is-error");
+                            error_ev.add_css_class("is-busy");
+                            error_ev.set_text("验证通过");
+                            if let Some(old) = active_session_ev.borrow_mut().take() {
+                                old.cancel();
+                            }
+                            on_success_ev();
+                            break;
+                        }
+                        AuthUiEvent::PasswordError(detail) => {
+                            eprintln!("auth_screen verify failed: {detail}");
+                            active_session_ev.borrow_mut().take();
+                            verifying_ev.set(false);
+                            face_scanning_ev.set(false);
+                            avatar_ev.remove_css_class("is-face-scanning");
+                            error_ev.remove_css_class("is-busy");
+                            error_ev.add_css_class("is-error");
+                            error_ev.set_text(err_msg);
+                            entry_ev.add_css_class("is-error");
+                            entry_ev.set_text("");
+                            entry_ev.set_sensitive(true);
+                            submit_ev.set_sensitive(true);
+                            entry_ev.grab_focus();
+                            shake_entry(&entry_ev);
+                            if face_supported_ev.get() {
+                                retry_ev.set_visible(true);
+                            }
+                        }
+                    }
+                }
+            });
+        })
+    };
+
+    {
+        let begin_session = Rc::clone(&begin_session);
+        let entry = entry.clone();
+        let activity_ref = Rc::clone(&last_activity);
+        let verifying_ref = Rc::clone(&verifying);
+        face_retry_btn.connect_clicked(move |_| {
+            activity_ref.set(Instant::now());
+            if verifying_ref.get() {
+                return;
+            }
+            entry.remove_css_class("is-error");
+            begin_session();
+            entry.grab_focus();
+        });
+    }
+
+    let submit_action: Rc<dyn Fn()> = {
+        let active_session = Rc::clone(&active_session);
+        let begin_session = Rc::clone(&begin_session);
+        let entry = entry.clone();
+        let submit_btn = submit_btn.clone();
+        let error_label = error_label.clone();
+        let face_retry_btn = face_retry_btn.clone();
         let activity_ref = Rc::clone(&last_activity);
         let verifying_ref = Rc::clone(&verifying);
         Rc::new(move || {
@@ -557,22 +778,22 @@ where
                 shake_entry(&entry);
                 return;
             }
-            let username = selected.borrow().clone();
             verifying_ref.set(true);
             entry.remove_css_class("is-error");
             entry.set_sensitive(false);
             submit_btn.set_sensitive(false);
+            face_retry_btn.set_visible(false);
             error_label.remove_css_class("is-error");
             error_label.add_css_class("is-busy");
             error_label.set_text(auth_msg);
 
-            let tx = tx.clone();
-            let verify_fn = Arc::clone(&verify_fn);
-            std::thread::spawn(move || {
-                let res = verify_fn(&username, &password);
-                password.zeroize();
-                let _ = tx.send_blocking(res);
-            });
+            if active_session.borrow().is_none() {
+                begin_session();
+            }
+            if let Some(handle) = active_session.borrow().as_ref() {
+                handle.submit_password(std::mem::take(&mut password));
+            }
+            password.zeroize();
         })
     };
 
@@ -699,8 +920,14 @@ where
             let uname_label_ref = username_label.clone();
             let activity_ref = Rc::clone(&last_activity);
             let entry_ref = entry.clone();
+            let begin_ref = Rc::clone(&begin_session);
+            let in_auth_ref = Rc::clone(&in_auth);
+            let verifying_ref = Rc::clone(&verifying);
             row_btn.connect_clicked(move |clicked| {
                 activity_ref.set(Instant::now());
+                if verifying_ref.get() {
+                    return;
+                }
                 for other in rows_ref.borrow().iter() {
                     other.remove_css_class("is-selected");
                 }
@@ -708,6 +935,9 @@ where
                 *selected.borrow_mut() = uname.clone();
                 avatar_ref.set_text(&avatar_initial(&dname));
                 uname_label_ref.set_text(&dname);
+                if in_auth_ref.get() {
+                    begin_ref();
+                }
                 entry_ref.grab_focus();
             });
             rows.borrow_mut().push(row_btn.clone());
@@ -864,14 +1094,13 @@ where
     update_clocks(&curtain_clock, &curtain_date, &corner_clock);
 
     // ── 两段式切换逻辑 ──────────────────────────────────────────────────────
-    let in_auth = Rc::new(Cell::new(false));
-
     let show_auth: Rc<dyn Fn()> = {
         let stack = stack.clone();
         let scrim = scrim.clone();
         let blur_pic = blur_pic.clone();
         let entry = entry.clone();
         let in_auth = Rc::clone(&in_auth);
+        let begin_session = Rc::clone(&begin_session);
         let activity_ref = Rc::clone(&last_activity);
         Rc::new(move || {
             activity_ref.set(Instant::now());
@@ -881,6 +1110,7 @@ where
             blur_pic.add_css_class("is-active");
             scrim.add_css_class("auth-scrim-active");
             stack.set_visible_child_name("auth");
+            begin_session();
             let entry_focus = entry.clone();
             glib::timeout_add_local_once(Duration::from_millis(80), move || {
                 entry_focus.grab_focus();
@@ -897,9 +1127,11 @@ where
         let keypad_revealer = keypad_revealer.clone();
         let keypad_toggle_label = keypad_toggle_label.clone();
         let close_menu = Rc::clone(&close_power_menu);
+        let cancel_session = Rc::clone(&cancel_session);
         let in_auth = Rc::clone(&in_auth);
         Rc::new(move || {
             close_menu();
+            cancel_session();
             if !in_auth.replace(false) {
                 return;
             }
@@ -984,10 +1216,12 @@ where
         let in_auth_ref = Rc::clone(&in_auth);
         let activity_ref = Rc::clone(&last_activity);
         let verifying_ref = Rc::clone(&verifying);
+        let face_scanning_ref = Rc::clone(&face_scanning);
         glib::timeout_add_seconds_local(1, move || {
             update_clocks(&curtain_clock, &curtain_date, &corner_clock);
             if in_auth_ref.get()
                 && !verifying_ref.get()
+                && !face_scanning_ref.get()
                 && activity_ref.get().elapsed() >= AUTH_IDLE_TIMEOUT
             {
                 show_curtain();
@@ -996,37 +1230,12 @@ where
         });
     }
 
-    // 监听后台认证结果
+    // 窗口关闭时释放认证会话，确保红外补光灯熄灭
     {
-        let entry = entry.clone();
-        let submit_btn = submit_btn.clone();
-        let error_label = error_label.clone();
-        let verifying_ref = Rc::clone(&verifying);
-        let activity_ref = Rc::clone(&last_activity);
-        glib::timeout_add_local(Duration::from_millis(60), move || {
-            while let Ok(result) = rx.try_recv() {
-                verifying_ref.set(false);
-                activity_ref.set(Instant::now());
-                match result {
-                    Ok(()) => {
-                        on_success();
-                        return glib::ControlFlow::Break;
-                    }
-                    Err(detail) => {
-                        eprintln!("auth_screen verify failed: {detail}");
-                        error_label.remove_css_class("is-busy");
-                        error_label.add_css_class("is-error");
-                        error_label.set_text(err_msg);
-                        entry.add_css_class("is-error");
-                        entry.set_text("");
-                        entry.set_sensitive(true);
-                        submit_btn.set_sensitive(true);
-                        entry.grab_focus();
-                        shake_entry(&entry);
-                    }
-                }
-            }
-            glib::ControlFlow::Continue
+        let cancel_on_close = Rc::clone(&cancel_session);
+        window.connect_close_request(move |_| {
+            cancel_on_close();
+            glib::Propagation::Proceed
         });
     }
 

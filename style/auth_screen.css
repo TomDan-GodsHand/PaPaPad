@@ -34,6 +34,8 @@
 @define-color f2_subtle_active_dark rgba(255, 255, 255, 0.12);
 @define-color f2_critical_light #C42B1C;
 @define-color f2_critical_dark #FF99A4;
+@define-color f2_success_light #0F7B0F;
+@define-color f2_success_dark #6CCB5F;
 @define-color f2_critical_soft_light rgba(196, 43, 28, 0.10);
 @define-color f2_critical_soft_dark rgba(255, 153, 164, 0.14);
 
@@ -232,6 +234,92 @@
   color: @papapad_accent_fg_dark;
   border: 2px solid rgba(255, 255, 255, 0.24);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+}
+
+@keyframes auth-face-pulse-light {
+  0% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_light, 0.45), 0 8px 22px rgba(0, 0, 0, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 12px alpha(@papapad_accent_light, 0.0), 0 8px 22px rgba(0, 0, 0, 0.14);
+  }
+  100% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_light, 0.0), 0 8px 22px rgba(0, 0, 0, 0.14);
+  }
+}
+
+@keyframes auth-face-pulse-dark {
+  0% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_dark, 0.50), 0 10px 28px rgba(0, 0, 0, 0.34);
+  }
+  50% {
+    box-shadow: 0 0 0 12px alpha(@papapad_accent_dark, 0.0), 0 10px 28px rgba(0, 0, 0, 0.34);
+  }
+  100% {
+    box-shadow: 0 0 0 0 alpha(@papapad_accent_dark, 0.0), 0 10px 28px rgba(0, 0, 0, 0.34);
+  }
+}
+
+.theme-light .auth-avatar.is-face-scanning {
+  border-color: @papapad_accent_light;
+  animation: auth-face-pulse-light 1.5s ease-in-out infinite;
+}
+
+.theme-dark .auth-avatar.is-face-scanning {
+  border-color: @papapad_accent_dark;
+  animation: auth-face-pulse-dark 1.5s ease-in-out infinite;
+}
+
+.theme-light .auth-avatar.is-face-ok {
+  border-color: @f2_success_light;
+  background-color: @f2_success_light;
+  color: #FFFFFF;
+}
+
+.theme-dark .auth-avatar.is-face-ok {
+  border-color: @f2_success_dark;
+  background-color: @f2_success_dark;
+  color: #1C1C1C;
+}
+
+.auth-face-retry {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background-image: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mode-tablet .auth-face-retry {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.auth-face-retry image {
+  -gtk-icon-size: 14px;
+}
+
+.theme-light .auth-face-retry {
+  border: 1px solid @light_ctrl_border;
+  background-color: @light_ctrl_bg;
+  color: @f2_text_light;
+}
+
+.theme-light .auth-face-retry:hover {
+  background-color: @light_ctrl_hover;
+}
+
+.theme-dark .auth-face-retry {
+  border: 1px solid @dark_btn_border;
+  background-color: @dark_btn_bg;
+  color: @dark_fg;
+}
+
+.theme-dark .auth-face-retry:hover {
+  background-color: @dark_btn_hover;
 }
 
 .auth-username {

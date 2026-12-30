@@ -45,6 +45,7 @@ const NAV_ITEMS: &[(&str, &str, &str)] = &[
     ("taskbar", "任务栏与顶栏", "preferences-desktop-display-symbolic"),
     ("input", "输入与手势", "input-keyboard-symbolic"),
     ("keyring", "密码与密钥", "dialog-password-symbolic"),
+    ("face", "人脸识别", "avatar-default-symbolic"),
     ("about", "关于", "dialog-information-symbolic"),
 ];
 
@@ -98,6 +99,7 @@ struct SettingsCtx {
     search_entry: gtk::SearchEntry,
     nav_labels: RefCell<Vec<gtk::Label>>,
     keyring_page: RefCell<Option<Rc<crate::ui::keyring_page::KeyringPageUi>>>,
+    face_page: RefCell<Option<Rc<crate::ui::face_page::FacePageUi>>>,
 }
 
 impl SettingsCtx {
@@ -152,6 +154,11 @@ impl SettingsCtx {
                 btn.remove_css_class("is-active");
             }
         }
+        if page_id != "face" {
+            if let Some(fp) = self.face_page.borrow().as_ref() {
+                fp.stop_active_session();
+            }
+        }
         if page_id == "network" {
             self.refresh_network_info();
         } else if page_id == "devices" {
@@ -161,6 +168,10 @@ impl SettingsCtx {
         } else if page_id == "keyring" {
             if let Some(kp) = self.keyring_page.borrow().as_ref() {
                 kp.refresh();
+            }
+        } else if page_id == "face" {
+            if let Some(fp) = self.face_page.borrow().as_ref() {
+                fp.refresh();
             }
         }
     }
@@ -849,6 +860,7 @@ impl SettingsCtx {
             ("input", "虚拟键盘", "自动弹出与横竖屏高度"),
             ("input", "触屏手势", "五指捏合、底边横滑切窗与边缘滑出开关"),
             ("keyring", "密码与密钥", "管理 gnome-keyring 密钥环、查看/复制/新建/删除凭据与锁定解锁"),
+            ("face", "人脸识别", "Windows Hello 红外刷脸、录入人脸、测试识别与开机密钥环自动解锁"),
         ];
 
         let mut matched = 0usize;
@@ -1086,6 +1098,7 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
         search_entry: search.clone(),
         nav_labels: RefCell::new(Vec::new()),
         keyring_page: RefCell::new(None),
+        face_page: RefCell::new(None),
     });
 
     {
@@ -1196,6 +1209,7 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
         ("power", "电源与锁屏", "电源档位切换、空闲锁屏/息屏/睡眠/休眠超时"),
         ("devices", "蓝牙和设备", "蓝牙设备、Type Cover、触摸笔与打印机"),
         ("keyring", "密码与密钥", "管理 gnome-keyring 密钥环、查看/复制/新建与锁定解锁"),
+        ("face", "人脸识别", "红外摄像头人脸录入、识别测试与开机刷脸解锁状态"),
     ] {
         let btn = gtk::Button::with_label("打开");
         btn.add_css_class("w11-btn-std");
@@ -2234,6 +2248,19 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
     stack.add_named(keyring_page.widget(), Some("keyring"));
     *ctx.keyring_page.borrow_mut() = Some(keyring_page);
 
+    // ── 页面 9b：人脸识别（Gaze IR-only · 实时预览与录入） ─────────────
+    let toast_weak_face = Rc::downgrade(&ctx);
+    let face_page = crate::ui::face_page::FacePageUi::new(
+        &window,
+        Rc::new(move |msg: &str| {
+            if let Some(ctx) = toast_weak_face.upgrade() {
+                ctx.show_applied(msg);
+            }
+        }),
+    );
+    stack.add_named(face_page.widget(), Some("face"));
+    *ctx.face_page.borrow_mut() = Some(face_page);
+
     // ── 页面 10：关于 ─────────────────────────────────────────────────
     let about = page_box();
     let ver_lbl = gtk::Label::new(Some(env!("CARGO_PKG_VERSION")));
@@ -2259,6 +2286,15 @@ fn build_ui(app: &gtk::Application, initial_page: Option<String>) {
         .unwrap_or("home");
     ctx.switch_page(start_page);
     // 持有 SettingsCtx 强引用直到窗口销毁，避免所有 Weak 回调失效。
+    let ctx_close = Rc::downgrade(&ctx);
+    window.connect_close_request(move |_| {
+        if let Some(ctx) = ctx_close.upgrade() {
+            if let Some(fp) = ctx.face_page.borrow().as_ref() {
+                fp.stop_active_session();
+            }
+        }
+        gtk::glib::Propagation::Proceed
+    });
     let ctx_holder = RefCell::new(Some(Rc::clone(&ctx)));
     window.connect_destroy(move |_| {
         ctx_holder.borrow_mut().take();

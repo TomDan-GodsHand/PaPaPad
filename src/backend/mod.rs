@@ -9,6 +9,7 @@ pub mod battery;
 pub mod bluetooth;
 pub mod brightness;
 pub mod control;
+pub mod face;
 pub mod focus;
 pub mod gesture;
 pub mod idle;

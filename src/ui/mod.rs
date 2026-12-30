@@ -6,6 +6,7 @@ pub mod calendar_popup;
 pub mod center_panel;
 pub mod desktop_menu;
 pub mod dock;
+pub mod face_page;
 pub mod greeter;
 pub mod keyring_page;
 pub mod lock_screen;

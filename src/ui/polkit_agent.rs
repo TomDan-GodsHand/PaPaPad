@@ -31,7 +31,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tracing::{info, warn};
 use zeroize::Zeroize;
 
-use crate::backend::polkit::{AuthIdentity, AuthView, UiAction, UiEvent};
+use crate::backend::polkit::{AuthIdentity, AuthView, PolkitFaceState, UiAction, UiEvent};
 use crate::core::config::{Config, config_path, style_path};
 use crate::core::runtime_state::{self, SurfaceState};
 use crate::core::state::FormFactor;
@@ -62,6 +62,7 @@ const ADMIN_DESC: &str = "管理员账户";
 const LOCAL_DESC: &str = "本机账户";
 const UNKNOWN_ACCOUNT: &str = "未知账户";
 const VERIFY_LABEL: &str = "验证";
+const VERIFY_CONFIRM_LABEL: &str = "确认授权";
 const VERIFY_BUSY_LABEL: &str = "正在验证…";
 const VERIFY_SUCCESS_LABEL: &str = "验证成功";
 const CANCEL_LABEL: &str = "取消";
@@ -319,6 +320,10 @@ fn present_ui(
         identity_dropdown: card.identity_dropdown,
         account_desc_label: card.account_desc_label,
         role_pill: card.role_pill,
+        face_banner: card.face_banner,
+        face_icon: card.face_icon,
+        face_label: card.face_label,
+        face_retry_btn: card.face_retry_btn,
         prompt_label: card.prompt_label,
         entry_stack: card.entry_stack,
         password_entry: card.password_entry,
@@ -340,6 +345,7 @@ fn present_ui(
         current_id: Cell::new(None),
         phase: Cell::new(Phase::Idle),
         secret: Cell::new(true),
+        face_confirm_mode: Cell::new(false),
         submitted: Cell::new(false),
         generation: Cell::new(0),
         details_expanded: Cell::new(false),
@@ -414,6 +420,10 @@ struct CardWidgets {
     identity_dropdown: gtk::DropDown,
     account_desc_label: gtk::Label,
     role_pill: gtk::Label,
+    face_banner: gtk::Box,
+    face_icon: gtk::Image,
+    face_label: gtk::Label,
+    face_retry_btn: gtk::Button,
     prompt_label: gtk::Label,
     entry_stack: gtk::Stack,
     password_entry: gtk::PasswordEntry,
@@ -440,6 +450,7 @@ impl PolkitUi {
                     self.update_queued_label(queued);
                 }
             }
+            UiEvent::FaceState { id, state } => self.handle_face_state(id, state),
             UiEvent::Prompt { id, label, secret } => self.handle_prompt(id, &label, secret),
             UiEvent::Busy { id } => {
                 if self.current_id.get() == Some(id)
@@ -487,6 +498,10 @@ impl PolkitUi {
         self.phase.set(Phase::Prompting);
         self.submitted.set(false);
         self.secret.set(true);
+        self.face_confirm_mode.set(false);
+        self.set_face_banner_hidden();
+        self.prompt_label.set_visible(true);
+        self.entry_stack.set_visible(true);
         self.entry_stack.set_visible_child_name("password");
         self.set_entry_placeholder(true);
         self.clear_inputs();
@@ -500,6 +515,76 @@ impl PolkitUi {
         info!(id, queued = view.queued, "显示 Polkit 认证请求");
     }
 
+    fn handle_face_state(self: &Rc<Self>, id: u64, state: PolkitFaceState) {
+        if self.current_id.get() != Some(id) || self.phase.get() == Phase::Success {
+            return;
+        }
+        self.face_banner.remove_css_class("is-scanning");
+        self.face_banner.remove_css_class("is-confirm");
+        self.face_banner.remove_css_class("is-fallback");
+        match state {
+            PolkitFaceState::Scanning(text) => {
+                self.face_confirm_mode.set(false);
+                self.prompt_label.set_visible(true);
+                self.entry_stack.set_visible(true);
+                self.face_banner.add_css_class("is-scanning");
+                self.face_icon.set_icon_name(Some("avatar-default-symbolic"));
+                self.face_label
+                    .set_text(&format!("{text}（也可直接输入密码）"));
+                self.face_retry_btn.set_visible(false);
+                self.face_banner.set_visible(true);
+                if self.phase.get() == Phase::Prompting {
+                    self.verify_button.set_label(VERIFY_LABEL);
+                }
+            }
+            PolkitFaceState::ConfirmReady => {
+                self.face_confirm_mode.set(true);
+                self.phase.set(Phase::Prompting);
+                self.submitted.set(false);
+                self.clear_inputs();
+                self.set_message_hidden();
+                self.prompt_label.set_visible(false);
+                self.entry_stack.set_visible(false);
+                self.face_banner.add_css_class("is-confirm");
+                self.face_icon.set_icon_name(Some("emblem-ok-symbolic"));
+                self.face_label
+                    .set_text("红外人脸已验证 · 点击「确认授权」或按回车放行");
+                self.face_retry_btn.set_visible(false);
+                self.face_banner.set_visible(true);
+                self.verify_button.set_sensitive(true);
+                self.verify_button.set_label(VERIFY_CONFIRM_LABEL);
+                self.verify_button.remove_css_class("is-success");
+                let btn = self.verify_button.clone();
+                glib::idle_add_local_once(move || {
+                    btn.grab_focus();
+                });
+                self.sync_auth_keyboard();
+            }
+            PolkitFaceState::Fallback(text) => {
+                self.face_confirm_mode.set(false);
+                self.prompt_label.set_visible(true);
+                self.entry_stack.set_visible(true);
+                self.face_banner.add_css_class("is-fallback");
+                self.face_icon.set_icon_name(Some("avatar-default-symbolic"));
+                self.face_label.set_text(&text);
+                self.face_retry_btn.set_visible(true);
+                self.face_banner.set_visible(true);
+                if self.phase.get() == Phase::Prompting {
+                    self.verify_button.set_label(VERIFY_LABEL);
+                }
+            }
+        }
+    }
+
+    fn set_face_banner_hidden(&self) {
+        self.face_banner.set_visible(false);
+        self.face_banner.remove_css_class("is-scanning");
+        self.face_banner.remove_css_class("is-confirm");
+        self.face_banner.remove_css_class("is-fallback");
+        self.face_retry_btn.set_visible(false);
+        self.face_label.set_text("");
+    }
+
     fn handle_prompt(self: &Rc<Self>, id: u64, label: &str, secret: bool) {
         if self.current_id.get() != Some(id) {
             return;
@@ -508,6 +593,9 @@ impl PolkitUi {
         if !matches!(self.phase.get(), Phase::Prompting | Phase::Busy) {
             return;
         }
+        self.face_confirm_mode.set(false);
+        self.prompt_label.set_visible(true);
+        self.entry_stack.set_visible(true);
         self.secret.set(secret);
         self.entry_stack
             .set_visible_child_name(if secret { "password" } else { "text" });
@@ -556,11 +644,14 @@ impl PolkitUi {
         let Some(id) = self.current_id.get() else {
             return;
         };
-        let text = if self.secret.get() {
+        let text = if self.face_confirm_mode.get() {
+            "yes".to_string()
+        } else if self.secret.get() {
             self.password_entry.text().to_string()
         } else {
             self.text_entry.text().to_string()
         };
+        self.face_confirm_mode.set(false);
         // 发送前立即清空控件，密码不在输入框里多停留一刻。
         self.clear_inputs();
         self.set_message_hidden();
@@ -650,6 +741,7 @@ impl PolkitUi {
         self.identity_dropdown.set_sensitive(false);
         self.verify_button.set_sensitive(false);
         self.verify_button.set_label(VERIFY_BUSY_LABEL);
+        self.face_retry_btn.set_visible(false);
         self.verify_button
             .update_property(&[gtk::accessible::Property::Description("正在验证，请稍候")]);
         // 取消保持可用：设计 §5.3 允许在 Verifying 期间取消。
@@ -661,6 +753,10 @@ impl PolkitUi {
     fn enter_fatal(&self) {
         self.phase.set(Phase::Fatal);
         self.submitted.set(false);
+        self.face_confirm_mode.set(false);
+        self.set_face_banner_hidden();
+        self.prompt_label.set_visible(true);
+        self.entry_stack.set_visible(true);
         self.clear_inputs();
         self.set_input_sensitive(false);
         self.identity_dropdown.set_sensitive(false);
@@ -684,6 +780,8 @@ impl PolkitUi {
     fn enter_success(&self) {
         self.phase.set(Phase::Success);
         self.submitted.set(false);
+        self.face_confirm_mode.set(false);
+        self.set_face_banner_hidden();
         self.clear_inputs();
         self.set_message_hidden();
         self.set_input_sensitive(false);
@@ -704,6 +802,10 @@ impl PolkitUi {
         self.current_id.set(None);
         self.phase.set(Phase::Idle);
         self.submitted.set(false);
+        self.face_confirm_mode.set(false);
+        self.set_face_banner_hidden();
+        self.prompt_label.set_visible(true);
+        self.entry_stack.set_visible(true);
         self.clear_inputs();
         self.set_message_hidden();
         self.queued_label.set_text("");
@@ -1161,6 +1263,21 @@ impl PolkitUi {
         }
         {
             let weak = Rc::downgrade(self);
+            self.face_retry_btn.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    if let Some(id) = ui.current_id.get() {
+                        ui.submitted.set(false);
+                        ui.face_confirm_mode.set(false);
+                        ui.set_message_hidden();
+                        if ui.actions.send(UiAction::RetryFace { id }).is_err() {
+                            warn!(id, "Polkit 重新刷脸动作发送失败，后端通道已关闭");
+                        }
+                    }
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(self);
             self.cancel_button.connect_clicked(move |_| {
                 if let Some(ui) = weak.upgrade() {
                     ui.cancel_current();
@@ -1269,6 +1386,10 @@ struct PolkitUi {
     identity_dropdown: gtk::DropDown,
     account_desc_label: gtk::Label,
     role_pill: gtk::Label,
+    face_banner: gtk::Box,
+    face_icon: gtk::Image,
+    face_label: gtk::Label,
+    face_retry_btn: gtk::Button,
     prompt_label: gtk::Label,
     entry_stack: gtk::Stack,
     password_entry: gtk::PasswordEntry,
@@ -1291,6 +1412,7 @@ struct PolkitUi {
     current_id: Cell<Option<u64>>,
     phase: Cell<Phase>,
     secret: Cell<bool>,
+    face_confirm_mode: Cell<bool>,
     /// 已发出 Submit、但尚未收到 Busy / Prompt / Message 的本地防抖，
     /// 避免用户在 Busy 事件到达前重复提交（尤其是换行等输入校验失败的路径）。
     submitted: Cell<bool>,
@@ -1430,6 +1552,28 @@ fn build_card(display: &gtk::gdk::Display) -> CardWidgets {
     account_row.append(&account_text);
     account_row.append(&role_pill);
     body.append(&account_row);
+
+    // 红外人脸识别状态条（扫描中 / 等待点击确认 / 回落密码重试）
+    let face_banner = gtk::Box::new(gtk::Orientation::Horizontal, POLKIT_INLINE_SPACING);
+    face_banner.add_css_class("polkit-face-banner");
+    face_banner.set_visible(false);
+    face_banner.set_hexpand(true);
+    let face_icon = gtk::Image::from_icon_name("avatar-default-symbolic");
+    face_icon.set_valign(gtk::Align::Center);
+    let face_label = text_label("", "polkit-face-label");
+    face_label.set_wrap(true);
+    face_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    face_label.set_hexpand(true);
+    face_label.set_valign(gtk::Align::Center);
+    let face_retry_btn = gtk::Button::with_label("重新刷脸");
+    face_retry_btn.add_css_class("w11-btn-std");
+    face_retry_btn.add_css_class("polkit-face-retry");
+    face_retry_btn.set_valign(gtk::Align::Center);
+    face_retry_btn.set_visible(false);
+    face_banner.append(&face_icon);
+    face_banner.append(&face_label);
+    face_banner.append(&face_retry_btn);
+    body.append(&face_banner);
 
     // 密码标签 + 输入（密码 / 可见两页）
     let prompt_label = text_label(PASSWORD_LABEL, "polkit-field-label");
@@ -1574,6 +1718,10 @@ fn build_card(display: &gtk::gdk::Display) -> CardWidgets {
         identity_dropdown,
         account_desc_label,
         role_pill,
+        face_banner,
+        face_icon,
+        face_label,
+        face_retry_btn,
         prompt_label,
         entry_stack,
         password_entry,

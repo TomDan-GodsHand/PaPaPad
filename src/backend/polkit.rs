@@ -64,6 +64,14 @@ impl AuthView {
     }
 }
 
+/// Polkit 弹窗内的人脸识别状态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PolkitFaceState {
+    Scanning(String),
+    ConfirmReady,
+    Fallback(String),
+}
+
 /// 后端 → GTK 主线程的事件。
 #[derive(Debug, Clone)]
 pub enum UiEvent {
@@ -71,6 +79,8 @@ pub enum UiEvent {
     Show { id: u64, view: AuthView },
     /// 当前活动请求之后排队的请求数发生变化。
     QueueUpdated { id: u64, queued: usize },
+    /// 红外人脸认证状态更新（扫描中 / 等待点击确认 / 回落密码）。
+    FaceState { id: u64, state: PolkitFaceState },
     /// PAM 要求输入；label 来自 PAM 提示文本（空则 UI 用“密码”兜底）。
     Prompt {
         id: u64,
@@ -97,6 +107,7 @@ pub enum UiEvent {
 pub enum UiAction {
     Submit { id: u64, text: String },
     SelectIdentity { id: u64, index: usize },
+    RetryFace { id: u64 },
     Cancel { id: u64 },
     Shutdown,
 }
@@ -735,6 +746,7 @@ impl Request {
 enum RequestInput {
     Submit(Zeroizing<String>),
     SelectIdentity(usize),
+    RetryFace,
 }
 
 struct ActiveRequest {
@@ -1085,6 +1097,14 @@ async fn action_pump(shared: Arc<Shared>, mut actions: UnboundedReceiver<UiActio
                 }
                 None => debug!(id, "忽略陈旧的 UI 身份切换"),
             },
+            UiAction::RetryFace { id } => match shared.active_input(id) {
+                Some(input_tx) => {
+                    if input_tx.send(RequestInput::RetryFace).is_err() {
+                        debug!(id, "UI 重新刷脸未能送达请求 task（可能已结束）");
+                    }
+                }
+                None => debug!(id, "忽略陈旧的 UI 重新刷脸"),
+            },
             UiAction::Cancel { id } => {
                 if shared.cancel_user(id) {
                     debug!(id, "用户取消当前认证请求");
@@ -1127,6 +1147,7 @@ async fn dispatcher(shared: Arc<Shared>, mut shutdown_rx: watch::Receiver<bool>)
                 break;
             };
             let id = promotion.request.id;
+            let auto_face = should_auto_face(&promotion.view.action_id);
             if !shared
                 .send_event(UiEvent::Show {
                     id,
@@ -1142,12 +1163,13 @@ async fn dispatcher(shared: Arc<Shared>, mut shutdown_rx: watch::Receiver<bool>)
                 shared.shutdown("界面事件通道已关闭");
                 return;
             }
-            tokio::spawn(run_request_with_socket(
+            tokio::spawn(run_request_with_options(
                 shared.clone(),
                 promotion.request,
                 promotion.cancel_rx,
                 promotion.input_rx,
                 PathBuf::from(HELPER_SOCKET),
+                auto_face,
             ));
         }
     }
@@ -1248,12 +1270,64 @@ async fn open_helper(
     ))
 }
 
+fn should_auto_face(action_id: &str) -> bool {
+    if action_id.starts_with("com.gundulabs.gaze.") {
+        return false;
+    }
+    std::fs::read_to_string("/etc/pam.d/polkit-1")
+        .map(|text| crate::backend::face::pam_file_has_gaze(&text))
+        .unwrap_or(false)
+}
+
+fn is_face_confirm_prompt(label: &str, secret: bool) -> bool {
+    if secret {
+        return false;
+    }
+    let lower = label.trim().to_ascii_lowercase();
+    lower.contains("face verified") && lower.contains("yes")
+}
+
+fn classify_gaze_info(text: &str) -> Option<PolkitFaceState> {
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.contains("look at the camera") {
+        Some(PolkitFaceState::Scanning("正在识别人脸…".to_string()))
+    } else if lower.contains("too dark") || lower.contains("more light") {
+        Some(PolkitFaceState::Scanning(
+            "光线较暗，请稍靠近屏幕".to_string(),
+        ))
+    } else if lower.contains("face verified") {
+        Some(PolkitFaceState::Scanning("人脸验证通过…".to_string()))
+    } else if lower.contains("not recognized")
+        || lower.contains("not detected")
+        || lower.contains("timed out")
+        || lower.contains("face unavailable")
+    {
+        Some(PolkitFaceState::Fallback(
+            "未识别到人脸，请输入密码".to_string(),
+        ))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
 async fn run_request_with_socket(
+    shared: Arc<Shared>,
+    request: Arc<Request>,
+    cancel_rx: watch::Receiver<Option<CancelOrigin>>,
+    input_rx: UnboundedReceiver<RequestInput>,
+    socket_path: PathBuf,
+) {
+    run_request_with_options(shared, request, cancel_rx, input_rx, socket_path, false).await;
+}
+
+async fn run_request_with_options(
     shared: Arc<Shared>,
     request: Arc<Request>,
     mut cancel_rx: watch::Receiver<Option<CancelOrigin>>,
     mut input_rx: UnboundedReceiver<RequestInput>,
     socket_path: PathBuf,
+    auto_face: bool,
 ) {
     let id = request.id;
     let Some(initial_identity) = request.view.active_identity() else {
@@ -1270,6 +1344,8 @@ async fn run_request_with_socket(
     let mut session: Option<HelperSession> = None;
     let mut pending_first_secret: Option<Zeroizing<String>> = None;
     let mut awaiting_input = false;
+    let mut want_face_connect = auto_face;
+    let mut face_active = false;
     // 最近一次 PAM 提示。多步交互提交内容被拒绝（例如含换行）时，用它重新打开输入状态。
     let mut last_prompt: Option<(String, bool)> = None;
     let mut fatal = false;
@@ -1328,6 +1404,46 @@ async fn run_request_with_socket(
             continue;
         }
 
+        // 启用自动刷脸时（非 Gaze 自身管理操作且 polkit-1 配置了 pam_gaze.so），主动打开 helper
+        // 触发红外扫描；否则保持惰性连接直到用户提交密码。
+        if session.is_none() && want_face_connect {
+            want_face_connect = false;
+            if !shared
+                .send_event(UiEvent::FaceState {
+                    id,
+                    state: PolkitFaceState::Scanning("正在识别人脸…".to_string()),
+                })
+                .await
+            {
+                abort_for_ui(&shared, &request).await;
+                return;
+            }
+            match open_helper(&socket_path, &selected_username, &cookie, &mut cancel_rx).await {
+                Ok(opened) => {
+                    session = Some(opened);
+                    face_active = true;
+                    awaiting_input = false;
+                    last_prompt = None;
+                }
+                Err(HelperOpenError::Cancelled) => {
+                    close_and_finish(&shared, &request, RequestOutcome::Cancelled).await;
+                    return;
+                }
+                Err(HelperOpenError::Failed(message)) => {
+                    warn!(id, "无法连接 PAM helper，显示 Fatal 并等待取消");
+                    if !shared
+                        .send_event(UiEvent::Fatal { id, text: message })
+                        .await
+                    {
+                        abort_for_ui(&shared, &request).await;
+                        return;
+                    }
+                    fatal = true;
+                    continue;
+                }
+            }
+        }
+
         // 惰性连接 PAM helper：用户未提交密码前绝不建立 socket 连接（防止 polkit 128-2 将
         // “未回答即取消/超时”误计为 PAM 失败导致 faillock 锁定，也允许零开销切换身份）。
         if session.is_none() {
@@ -1346,6 +1462,10 @@ async fn run_request_with_socket(
                             selected_username = identity.username.clone();
                             debug!(id, index, "已切换认证身份（尚未连接 helper）");
                         }
+                        continue;
+                    }
+                    Some(RequestInput::RetryFace) => {
+                        want_face_connect = true;
                         continue;
                     }
                     Some(RequestInput::Submit(secret)) => {
@@ -1416,6 +1536,7 @@ async fn run_request_with_socket(
 
         let mut helper_closed: Option<HelperClose> = None;
         let mut switch_identity: Option<String> = None;
+        let mut retry_face = false;
         if let Some(session) = session.as_mut() {
             tokio::select! {
                 // 取消优先：即使 helper 同时返回 SUCCESS，也先响应 polkitd/UI 的取消。
@@ -1432,6 +1553,9 @@ async fn run_request_with_socket(
                         if let Some(identity) = request.view.identities.get(index) {
                             switch_identity = Some(identity.username.clone());
                         }
+                    }
+                    Some(RequestInput::RetryFace) => {
+                        retry_face = true;
                     }
                     Some(RequestInput::Submit(secret)) => {
                         if awaiting_input {
@@ -1473,6 +1597,27 @@ async fn run_request_with_socket(
                                     debug!(id, "向 PAM helper 提交输入失败");
                                 }
                             }
+                        } else if face_active {
+                            // 刷脸扫描期间用户直接提交了密码：暂存，待回落密码提示时立即发送。
+                            if !secret_is_safe(secret.as_str()) {
+                                if !shared
+                                    .send_event(UiEvent::Message {
+                                        id,
+                                        text: "输入包含不允许的换行符，请重新输入。".to_string(),
+                                        critical: true,
+                                    })
+                                    .await
+                                {
+                                    abort_for_ui(&shared, &request).await;
+                                    return;
+                                }
+                            } else {
+                                pending_first_secret = Some(secret);
+                                if !shared.send_event(UiEvent::Busy { id }).await {
+                                    abort_for_ui(&shared, &request).await;
+                                    return;
+                                }
+                            }
                         }
                         // 非等待输入时收到的提交直接丢弃（Zeroizing 清零）。
                     }
@@ -1485,39 +1630,79 @@ async fn run_request_with_socket(
                 event = session.events_rx.recv() => match event {
                     Some(HelperEvent::Prompt { label, secret }) => {
                         recover_errors = 0;
-                        last_prompt = Some((label.clone(), secret));
-                        if let Some(first) = pending_first_secret.take() {
-                            if secret {
-                                awaiting_input = false;
-                                if session.input_tx.send(first).is_err() {
-                                    debug!(id, "向 PAM helper 提交首个输入失败");
+                        if is_face_confirm_prompt(&label, secret) {
+                            drop(pending_first_secret.take());
+                            face_active = false;
+                            awaiting_input = true;
+                            last_prompt = Some((label, false));
+                            if !shared
+                                .send_event(UiEvent::FaceState {
+                                    id,
+                                    state: PolkitFaceState::ConfirmReady,
+                                })
+                                .await
+                            {
+                                abort_for_ui(&shared, &request).await;
+                                return;
+                            }
+                        } else {
+                            if face_active && pending_first_secret.is_none() && secret {
+                                face_active = false;
+                                if !shared
+                                    .send_event(UiEvent::FaceState {
+                                        id,
+                                        state: PolkitFaceState::Fallback(
+                                            "未识别到人脸，请输入密码".to_string(),
+                                        ),
+                                    })
+                                    .await
+                                {
+                                    abort_for_ui(&shared, &request).await;
+                                    return;
                                 }
                             } else {
-                                // 非常规 PAM 首个提示不是隐藏密码：丢弃/清零预输入并把可见提示交给用户。
-                                drop(first);
+                                face_active = false;
+                            }
+                            last_prompt = Some((label.clone(), secret));
+                            if let Some(first) = pending_first_secret.take() {
+                                if secret {
+                                    awaiting_input = false;
+                                    if session.input_tx.send(first).is_err() {
+                                        debug!(id, "向 PAM helper 提交首个输入失败");
+                                    }
+                                } else {
+                                    // 非常规 PAM 首个提示不是隐藏密码：丢弃/清零预输入并把可见提示交给用户。
+                                    drop(first);
+                                    awaiting_input = true;
+                                    if !shared
+                                        .send_event(UiEvent::Prompt { id, label, secret: false })
+                                        .await
+                                    {
+                                        abort_for_ui(&shared, &request).await;
+                                        return;
+                                    }
+                                }
+                            } else {
                                 awaiting_input = true;
                                 if !shared
-                                    .send_event(UiEvent::Prompt { id, label, secret: false })
+                                    .send_event(UiEvent::Prompt { id, label, secret })
                                     .await
                                 {
                                     abort_for_ui(&shared, &request).await;
                                     return;
                                 }
                             }
-                        } else {
-                            awaiting_input = true;
-                            if !shared
-                                .send_event(UiEvent::Prompt { id, label, secret })
-                                .await
-                            {
-                                abort_for_ui(&shared, &request).await;
-                                return;
-                            }
                         }
                     }
                     Some(HelperEvent::Info { text, critical }) => {
                         recover_errors = 0;
-                        if !shared
+                        if let Some(state) = classify_gaze_info(&text) {
+                            face_active = matches!(state, PolkitFaceState::Scanning(_));
+                            if !shared.send_event(UiEvent::FaceState { id, state }).await {
+                                abort_for_ui(&shared, &request).await;
+                                return;
+                            }
+                        } else if !shared
                             .send_event(UiEvent::Message { id, text, critical })
                             .await
                         {
@@ -1561,11 +1746,22 @@ async fn run_request_with_socket(
             }
         }
 
+        if retry_face {
+            session = None;
+            pending_first_secret = None;
+            awaiting_input = false;
+            face_active = false;
+            last_prompt = None;
+            want_face_connect = true;
+            continue;
+        }
+
         if let Some(username) = switch_identity {
             selected_username = username;
             session = None;
             pending_first_secret = None;
             awaiting_input = false;
+            face_active = false;
             last_prompt = None;
             debug!(id, "认证会话中途切换身份，已关闭旧 helper 并等待新输入");
             if !shared
@@ -1588,6 +1784,7 @@ async fn run_request_with_socket(
             session = None;
             pending_first_secret = None;
             awaiting_input = false;
+            face_active = false;
             last_prompt = None;
             match closed {
                 HelperClose::Failure => {
@@ -3081,5 +3278,171 @@ mod tests {
 
         // 幂等：第二次关闭不会 panic / 覆盖已完成结果。
         shared.shutdown("再次关闭");
+    }
+
+    #[test]
+    fn should_auto_face_skips_gaze_admin_actions() {
+        assert!(!should_auto_face("com.gundulabs.gaze.manage-faces"));
+        assert!(!should_auto_face("com.gundulabs.gaze.manage-config"));
+        assert!(is_face_confirm_prompt(
+            "Face Verified. Type 'yes' to confirm.",
+            false
+        ));
+        assert!(!is_face_confirm_prompt(
+            "Face Verified. Type 'yes' to confirm.",
+            true
+        ));
+    }
+
+    #[tokio::test]
+    async fn auto_face_confirm_flow_emits_confirm_ready_and_submits_yes() {
+        let path = temp_socket_path("auto-face-confirm");
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind mock socket");
+        let (events, events_rx) = async_channel::unbounded::<UiEvent>();
+        let (shutdown_tx, _shutdown_rx) = watch::channel(false);
+        let shared = Arc::new(Shared::new(events, shutdown_tx));
+
+        let (request, done_rx) = test_request(1, "cookie-face-confirm");
+        shared.enqueue(request).unwrap();
+        let promotion = shared.lock_state().promote().unwrap();
+        let input_tx = shared.active_input(1).unwrap();
+        let task = tokio::spawn(run_request_with_options(
+            shared.clone(),
+            promotion.request,
+            promotion.cancel_rx,
+            promotion.input_rx,
+            path.clone(),
+            true,
+        ));
+
+        let (conn, _) = listener.accept().await.unwrap();
+        let (r, mut w) = conn.into_split();
+        let mut r = BufReader::new(r);
+        let mut line = String::new();
+        r.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "alice\n");
+        line.clear();
+        r.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "cookie-face-confirm\n");
+        w.write_all(b"PAM_TEXT_INFO Please look at the camera\n")
+            .await
+            .unwrap();
+        w.write_all(b"PAM_PROMPT_ECHO_ON Face Verified. Type 'yes' to confirm.\n")
+            .await
+            .unwrap();
+        w.flush().await.unwrap();
+
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::FaceState {
+                id: 1,
+                state: PolkitFaceState::Scanning(_)
+            })
+        ));
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::FaceState {
+                id: 1,
+                state: PolkitFaceState::Scanning(_)
+            })
+        ));
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::FaceState {
+                id: 1,
+                state: PolkitFaceState::ConfirmReady
+            })
+        ));
+
+        input_tx
+            .send(RequestInput::Submit(Zeroizing::new("yes".to_string())))
+            .unwrap();
+        line.clear();
+        r.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "yes\n");
+        w.write_all(b"SUCCESS\n").await.unwrap();
+        w.flush().await.unwrap();
+
+        assert!(matches!(events_rx.recv().await, Ok(UiEvent::Busy { id: 1 })));
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::Success { id: 1 })
+        ));
+        assert_eq!(done_rx.await.unwrap(), RequestOutcome::Success);
+        task.await.unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn auto_face_fallback_and_early_password_submit() {
+        let path = temp_socket_path("auto-face-early");
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind mock socket");
+        let (events, events_rx) = async_channel::unbounded::<UiEvent>();
+        let (shutdown_tx, _shutdown_rx) = watch::channel(false);
+        let shared = Arc::new(Shared::new(events, shutdown_tx));
+
+        let (request, done_rx) = test_request(1, "cookie-face-early");
+        shared.enqueue(request).unwrap();
+        let promotion = shared.lock_state().promote().unwrap();
+        let input_tx = shared.active_input(1).unwrap();
+        let task = tokio::spawn(run_request_with_options(
+            shared.clone(),
+            promotion.request,
+            promotion.cancel_rx,
+            promotion.input_rx,
+            path.clone(),
+            true,
+        ));
+
+        let (conn, _) = listener.accept().await.unwrap();
+        let (r, mut w) = conn.into_split();
+        let mut r = BufReader::new(r);
+        let mut line = String::new();
+        r.read_line(&mut line).await.unwrap();
+        line.clear();
+        r.read_line(&mut line).await.unwrap();
+        w.write_all(b"PAM_TEXT_INFO Please look at the camera\n")
+            .await
+            .unwrap();
+        w.flush().await.unwrap();
+
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::FaceState {
+                id: 1,
+                state: PolkitFaceState::Scanning(_)
+            })
+        ));
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::FaceState {
+                id: 1,
+                state: PolkitFaceState::Scanning(_)
+            })
+        ));
+
+        // 刷脸期间用户直接输入密码。
+        input_tx
+            .send(RequestInput::Submit(Zeroizing::new("secret".to_string())))
+            .unwrap();
+        assert!(matches!(events_rx.recv().await, Ok(UiEvent::Busy { id: 1 })));
+
+        w.write_all(b"PAM_PROMPT_ECHO_OFF Password:\n")
+            .await
+            .unwrap();
+        w.flush().await.unwrap();
+        line.clear();
+        r.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "secret\n");
+        w.write_all(b"SUCCESS\n").await.unwrap();
+        w.flush().await.unwrap();
+
+        assert!(matches!(
+            events_rx.recv().await,
+            Ok(UiEvent::Success { id: 1 })
+        ));
+        assert_eq!(done_rx.await.unwrap(), RequestOutcome::Success);
+        task.await.unwrap();
+        let _ = std::fs::remove_file(&path);
     }
 }

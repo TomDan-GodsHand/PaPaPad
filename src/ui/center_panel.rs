@@ -133,7 +133,6 @@ pub struct CenterPanelUi {
     cc_bt_switch: gtk::Switch,
     cc_bt_list: gtk::Box,
     cc_bt_updating: Cell<bool>,
-    long_press_guard: Cell<bool>,
     wifi_tile: TileRef,
     bt_tile: TileRef,
     mode_tile: TileRef,
@@ -554,7 +553,6 @@ impl CenterPanelUi {
             cc_bt_switch,
             cc_bt_list,
             cc_bt_updating: Cell::new(false),
-            long_press_guard: Cell::new(false),
             wifi_tile,
             bt_tile,
             mode_tile,
@@ -694,9 +692,6 @@ impl CenterPanelUi {
         {
             let p = Rc::clone(&ui);
             ui.wifi_tile.button.connect_clicked(move |_| {
-                if p.long_press_guard.replace(false) {
-                    return;
-                }
                 p.control_stack.set_visible_child_name("wifi");
                 p.load_cc_wifi(false);
             });
@@ -704,9 +699,6 @@ impl CenterPanelUi {
         {
             let p = Rc::clone(&ui);
             ui.bt_tile.button.connect_clicked(move |_| {
-                if p.long_press_guard.replace(false) {
-                    return;
-                }
                 p.control_stack.set_visible_child_name("bluetooth");
                 p.load_cc_bluetooth();
             });
@@ -714,9 +706,6 @@ impl CenterPanelUi {
         {
             let p = Rc::clone(&ui);
             ui.power_tile.button.connect_clicked(move |_| {
-                if p.long_press_guard.replace(false) {
-                    return;
-                }
                 let next = match p.power_profile.borrow().as_str() {
                     "power-saver" => "balanced",
                     "balanced" => "performance",
@@ -738,9 +727,9 @@ impl CenterPanelUi {
             let lp = gtk::GestureLongPress::new();
             lp.set_delay_factor(0.9);
             let weak_lp = Rc::downgrade(&ui);
-            lp.connect_pressed(move |_, _, _| {
+            lp.connect_pressed(move |gesture, _, _| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
                 if let Some(ui) = weak_lp.upgrade() {
-                    ui.long_press_guard.set(true);
                     ui.close();
                     launch_settings_page(target_page);
                 }
@@ -1042,6 +1031,9 @@ impl CenterPanelUi {
             self.control_stack.set_visible_child_name("main");
             self.window.set_visible(false);
             self.window.set_keyboard_mode(KeyboardMode::None);
+            let _ = self
+                .commands
+                .try_send(AppCommand::SetAuthKeyboardVisible(false));
         }
     }
 
@@ -1371,12 +1363,19 @@ impl CenterPanelUi {
                 let moved = Rc::clone(&moved);
                 let track = track.clone();
                 let card = card.clone();
-                drag.connect_drag_update(move |_, dx, dy| {
+                drag.connect_drag_update(move |gesture, dx, dy| {
                     if dx.abs() > 6.0 || dy.abs() > 6.0 {
                         moved.set(true);
                     }
-                    if !swiping_x.get() && dx.abs() > 8.0 && dx.abs() > dy.abs() {
-                        swiping_x.set(true);
+                    if !swiping_x.get() {
+                        if dx.abs() > 10.0 && dx.abs() > dy.abs() * 1.2 {
+                            swiping_x.set(true);
+                            gesture.set_state(gtk::EventSequenceState::Claimed);
+                        } else if dy.abs() > 10.0 && dy.abs() >= dx.abs() {
+                            // 纵向滚动占优，主动让位给 ScrolledWindow。
+                            gesture.set_state(gtk::EventSequenceState::Denied);
+                            return;
+                        }
                     }
                     if swiping_x.get() {
                         let dx = dx.clamp(-f64::from(card_width), f64::from(card_width));
@@ -1613,10 +1612,22 @@ impl CenterPanelUi {
                             }
                         });
                     } else if is_secured {
+                        let next_visible = !pw_box_c.is_visible();
+                        pw_box_c.set_visible(next_visible);
                         if let Some(u) = w.upgrade() {
-                            u.window.set_keyboard_mode(KeyboardMode::OnDemand);
+                            if u.form_factor.get() == FormFactor::Tablet {
+                                u.window.set_keyboard_mode(if next_visible {
+                                    KeyboardMode::Exclusive
+                                } else {
+                                    KeyboardMode::None
+                                });
+                                let _ = u
+                                    .commands
+                                    .try_send(AppCommand::SetAuthKeyboardVisible(next_visible));
+                            } else {
+                                u.window.set_keyboard_mode(KeyboardMode::OnDemand);
+                            }
                         }
-                        pw_box_c.set_visible(!pw_box_c.is_visible());
                     } else {
                         let s = s_owned.clone();
                         let (dtx, drx) = async_channel::bounded::<()>(1);

@@ -109,7 +109,9 @@ impl AppStore {
                 self.state.apps = apps.clone();
                 DirtyFlags::APPS
             }
-            AppEvent::TextInputFocusChanged { .. } => DirtyFlags::empty(),
+            AppEvent::TextInputFocusChanged { .. }
+            | AppEvent::FcitxStateChanged(_)
+            | AppEvent::VkbdVisibilityChanged { .. } => DirtyFlags::empty(),
             AppEvent::NotificationPosted(entry) => {
                 self.state.notifications.retain(|item| item.id != entry.id);
                 self.state.notifications.insert(0, entry.clone());

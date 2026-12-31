@@ -844,7 +844,8 @@ impl StartMenuUi {
         let id_lp = desktop_id.to_string();
         let weak_lp = Rc::downgrade(self);
         let lp_flag = Rc::clone(&long_pressed);
-        long_press.connect_pressed(move |_, _, _| {
+        long_press.connect_pressed(move |gesture, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
             lp_flag.set(true);
             show_app_context_menu(
                 &btn_lp,
@@ -853,6 +854,14 @@ impl StartMenuUi {
                 is_pinned,
                 weak_lp.clone(),
             );
+        });
+        let lp_end = Rc::clone(&long_pressed);
+        long_press.connect_end(move |_, _| {
+            lp_end.set(false);
+        });
+        let lp_cancel = Rc::clone(&long_pressed);
+        long_press.connect_cancel(move |_, _| {
+            lp_cancel.set(false);
         });
         button.add_controller(long_press);
     }

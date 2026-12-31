@@ -15,6 +15,7 @@ use tracing::warn;
 use crate::core::calendar::{CalendarRegistry, month_grid_dates, weekday_cn};
 use crate::core::config::DockPosition;
 use crate::core::state::FormFactor;
+use crate::ui::metrics::TABLET_TOPBAR_GAP;
 
 pub struct CalendarPopup {
     window: gtk::ApplicationWindow,
@@ -302,6 +303,9 @@ impl CalendarPopup {
     }
 
     pub fn set_form(&self, form: FormFactor) {
+        self.window.remove_css_class("mode-desktop");
+        self.window.remove_css_class("mode-tablet");
+        self.window.add_css_class(form.css_class());
         self.frame.set_margin_top(0);
         self.frame.set_margin_bottom(0);
         self.frame.set_margin_start(0);
@@ -310,7 +314,7 @@ impl CalendarPopup {
             FormFactor::Tablet => {
                 self.frame.set_halign(gtk::Align::End);
                 self.frame.set_valign(gtk::Align::Start);
-                self.frame.set_margin_top(6);
+                self.frame.set_margin_top(TABLET_TOPBAR_GAP);
                 self.frame.set_margin_end(10);
             }
             FormFactor::Desktop => match self.dock_position.get() {

@@ -64,3 +64,28 @@ pub const AUTH_USER_LIST_SPACING: i32 = 4;
 pub const AUTH_USER_ROW_SPACING: i32 = 10;
 pub const AUTH_POWER_MENU_SPACING: i32 = 2;
 pub const AUTH_POWER_ITEM_SPACING: i32 = 10;
+
+/// 电源菜单（Fluent 2 方案 D · 主次分层卡）布局间距与图标尺寸。
+pub const POWER_MENU_HEADER_SPACING: i32 = 8;
+pub const POWER_MENU_HERO_SPACING: i32 = 12;
+pub const POWER_MENU_STRIP_SPACING_DESKTOP: i32 = 8;
+pub const POWER_MENU_STRIP_SPACING_TABLET: i32 = 10;
+pub const POWER_MENU_SUB_SPACING: i32 = 7;
+pub const POWER_MENU_CLOSE_ICON_SIZE: i32 = 13;
+pub const POWER_MENU_HERO_ICON_SIZE_DESKTOP: i32 = 19;
+pub const POWER_MENU_HERO_ICON_SIZE_TABLET: i32 = 21;
+pub const POWER_MENU_HERO_CHEVRON_SIZE: i32 = 16;
+pub const POWER_MENU_SUB_ICON_SIZE_DESKTOP: i32 = 18;
+pub const POWER_MENU_SUB_ICON_SIZE_TABLET: i32 = 20;
+
+/// 原生 Fluent 2 平板软键盘布局间距与交互时间常量。
+pub const VKBD_PANEL_SPACING: i32 = 8;
+pub const VKBD_BAR_SPACING: i32 = 6;
+pub const VKBD_CAND_SPACING: i32 = 6;
+pub const VKBD_ROW_SPACING: u32 = 6;
+pub const VKBD_COL_SPACING: u32 = 6;
+pub const VKBD_LANDSCAPE_MIN_HEIGHT: u32 = 292;
+pub const VKBD_PORTRAIT_MIN_HEIGHT: u32 = 332;
+pub const VKBD_REPEAT_DELAY_MS: u64 = 380;
+pub const VKBD_REPEAT_INTERVAL_MS: u64 = 65;
+pub const VKBD_DOUBLE_TAP_CAPS_MS: u64 = 350;

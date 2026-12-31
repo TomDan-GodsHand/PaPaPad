@@ -16,6 +16,27 @@ pub enum TouchNavAction {
     FocusColumnRight,
 }
 
+/// fcitx5 双向桥推送的输入法焦点、当前语言标签与候选词状态。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct FcitxPanelState {
+    #[serde(default)]
+    pub focused: bool,
+    #[serde(default)]
+    pub im_name: String,
+    #[serde(default)]
+    pub im_label: String,
+    #[serde(default)]
+    pub preedit: String,
+    #[serde(default)]
+    pub candidates: Vec<String>,
+    #[serde(default)]
+    pub cursor: i32,
+    #[serde(default)]
+    pub has_prev: bool,
+    #[serde(default)]
+    pub has_next: bool,
+}
+
 /// 后台发往 GTK 主线程的事件。
 #[derive(Debug, Clone)]
 pub enum AppEvent {
@@ -72,6 +93,12 @@ pub enum AppEvent {
     /// fcitx5 焦点桥转发的输入框焦点状态（Spike V2 / Phase 3 VKBD 来源）。
     TextInputFocusChanged {
         focused: bool,
+    },
+    /// fcitx5 实时输入法标签、preedit 与候选词更新（供原生软键盘显示）。
+    FcitxStateChanged(FcitxPanelState),
+    /// 后台 VkbdBridge 计算出的软键盘显隐状态。
+    VkbdVisibilityChanged {
+        visible: bool,
     },
     NotificationPosted(NotificationEntry),
     NotificationClosed {
@@ -180,7 +207,21 @@ pub enum AppCommand {
     SetBluetoothEnabled { enabled: bool },
     SetPowerProfile { profile: String },
     ToggleVkbd,
-    /// Polkit 验证弹窗在平板模式需要输入：显式请求/收回 wvkbd（不依赖 fcitx 焦点桥）。
+    /// 用户点击软键盘上的收起键主动隐藏（带短暂宽限期防回弹）。
+    VkbdHide,
+    /// 通过 uinput 虚拟键盘发送按键事件（经 niri → fcitx5 原生管线）。
+    VkbdKey {
+        code: u16,
+        shift: bool,
+        ctrl: bool,
+    },
+    /// 通过 fcitx5 双向桥切换中/英输入法。
+    VkbdToggleIm,
+    /// 通过 fcitx5 双向桥点选候选词。
+    VkbdSelectCandidate(usize),
+    /// 通过 fcitx5 双向桥翻页候选词。
+    VkbdPageCandidates { next: bool },
+    /// 认证/密码框在平板模式需要输入：显式请求/收回软键盘（不依赖 fcitx 焦点桥）。
     SetAuthKeyboardVisible(bool),
     LockSession,
     Suspend,

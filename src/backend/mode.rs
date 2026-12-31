@@ -92,6 +92,7 @@ async fn run(
     let mut effective = FormFactor::Desktop;
     let mut last_sent_policy: Option<ModePolicy> = None;
     let mut sent_once = false;
+    let mut initial_retries_left = 5u8;
     let mut pending: Option<Instant> = Some(Instant::now());
     let mut degraded_sent = false;
 
@@ -141,6 +142,10 @@ async fn run(
                         }
                         Err(error) => {
                             warn!(?candidate, %error, "应用 FormFactor 到 niri 失败，保留旧形态");
+                            if !sent_once && initial_retries_left > 0 {
+                                initial_retries_left -= 1;
+                                pending = Some(Instant::now() + Duration::from_secs(2));
+                            }
                             if !degraded_sent {
                                 degraded_sent = true;
                                 let _ = events
@@ -203,6 +208,26 @@ fn compute(signals: &RawSignals, policy: ModePolicy) -> FormFactor {
     }
 }
 
+fn is_non_keyboard_button_device(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "power button",
+        "sleep button",
+        "video bus",
+        "surfacepro3_button",
+        "soc_button_array",
+        "intel hid",
+        "gpio-keys",
+        "pc speaker",
+        "lid switch",
+        "consumer control",
+        "system control",
+        "papapad virtual keyboard",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 /// 枚举当前键盘，过滤虚拟设备与系统按键节点；Type Cover 由 udev 的 ID_MODEL 识别。
 fn enumerate_keyboards() -> Result<(bool, usize), String> {
     let mut enumerator =
@@ -229,16 +254,19 @@ fn enumerate_keyboards() -> Result<(bool, usize), String> {
         if syspath.contains("/virtual/") {
             continue;
         }
+        let dev_name = device
+            .attribute_value("name")
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        if is_non_keyboard_button_device(dev_name) {
+            continue;
+        }
         let model = device
             .property_value("ID_MODEL")
             .and_then(|value| value.to_str())
             .unwrap_or("");
-        let is_type_cover = model.contains("Type_Cover")
-            || device
-                .attribute_value("name")
-                .and_then(|value| value.to_str())
-                .map(|name| name.contains("Surface Type Cover Keyboard"))
-                .unwrap_or(false);
+        let is_type_cover =
+            model.contains("Type_Cover") || dev_name.contains("Surface Type Cover Keyboard");
         if is_type_cover {
             type_cover_present = true;
         } else {
@@ -639,6 +667,17 @@ mod tests {
         assert!(kdl_content(FormFactor::Desktop).contains("proportion 0.5"));
         assert!(kdl_content(FormFactor::Tablet).contains("\nprefer-no-csd\n"));
         assert!(kdl_content(FormFactor::Tablet).contains("proportion 1.0"));
+    }
+
+    #[test]
+    fn filters_system_buttons_and_non_keyboard_hid() {
+        assert!(is_non_keyboard_button_device("Power Button"));
+        assert!(is_non_keyboard_button_device("Video Bus"));
+        assert!(is_non_keyboard_button_device("SurfacePro3_button"));
+        assert!(is_non_keyboard_button_device("Intel HID events"));
+        assert!(is_non_keyboard_button_device("USB Receiver Consumer Control"));
+        assert!(!is_non_keyboard_button_device("AT Translated Set 2 keyboard"));
+        assert!(!is_non_keyboard_button_device("Keychron K2 Pro"));
     }
 
     #[test]

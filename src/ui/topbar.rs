@@ -34,6 +34,7 @@ use crate::ui::power_menu::PowerMenuUi;
 use crate::ui::rotation_fade::RotationFade;
 use crate::ui::shutdown_splash::ShutdownSplashUi;
 use crate::ui::start_menu::StartMenuUi;
+use crate::ui::virtual_keyboard::VirtualKeyboardUi;
 use crate::ui::wallpaper::WallpaperUi;
 
 pub fn present(
@@ -141,6 +142,7 @@ pub fn present(
         config.theme.material,
     );
     let shutdown_splash = ShutdownSplashUi::new(app, theme_class);
+    let vkbd = VirtualKeyboardUi::new(app, commands.clone(), &config.vkbd, theme_class);
     let dock = DockUi::new(
         app,
         commands.clone(),
@@ -332,6 +334,7 @@ pub fn present(
         power_menu,
         desktop_menu,
         shutdown_splash,
+        vkbd,
         center_panel,
         calendar_popup,
         rotation_fade,
@@ -347,6 +350,8 @@ pub fn present(
     let initial_state = ui.store.borrow().state().clone();
     ui.start_menu.set_form(initial_state.form_factor);
     ui.power_menu.set_form(initial_state.form_factor);
+    ui.vkbd.set_form(initial_state.form_factor);
+    ui.vkbd.set_orientation(initial_orientation);
     ui.dock.apply_contrast(initial_state.use_light_text);
     ui.apply_material(config.theme.material);
     let _ = material_class;
@@ -474,6 +479,7 @@ struct TopBarUi {
     power_menu: Rc<PowerMenuUi>,
     desktop_menu: Rc<DesktopMenuUi>,
     shutdown_splash: ShutdownSplashUi,
+    vkbd: Rc<VirtualKeyboardUi>,
     center_panel: Rc<CenterPanelUi>,
     calendar_popup: Rc<CalendarPopup>,
     rotation_fade: Rc<RotationFade>,
@@ -540,6 +546,7 @@ impl TopBarUi {
                 );
                 let state = self.store.borrow().state().clone();
                 self.center_panel.refresh(&state);
+                self.vkbd.set_orientation(orientation);
                 if self.last_orientation.replace(orientation) != orientation {
                     self.rotation_fade.play();
                 }
@@ -578,6 +585,12 @@ impl TopBarUi {
             }
             AppEvent::TextInputFocusChanged { focused } => {
                 info!(focused, "收到 fcitx 焦点状态");
+            }
+            AppEvent::FcitxStateChanged(state) => {
+                self.vkbd.update_fcitx_state(&state);
+            }
+            AppEvent::VkbdVisibilityChanged { visible } => {
+                self.vkbd.set_visible_state(visible);
             }
             AppEvent::NotificationPosted(_) => {
                 let state = self.store.borrow().state().clone();
@@ -658,6 +671,7 @@ impl TopBarUi {
                 self.calendar_popup.hide();
                 self.start_menu.close();
                 self.power_menu.close();
+                self.vkbd.set_visible_state(false);
                 self.shutdown_splash.show(action);
             }
             AppEvent::ThemeChanged { scheme } => {
@@ -736,6 +750,7 @@ impl TopBarUi {
                     self.window.set_exclusive_zone(height);
                 }
                 self.calendar_popup.set_form(form);
+                self.vkbd.apply_config(&cfg.vkbd);
                 let dark = resolve_theme_class(cfg.theme.scheme) == "theme-dark";
                 self.wallpaper.apply_config(&cfg, dark);
                 let state = self.store.borrow().state().clone();
@@ -782,6 +797,7 @@ impl TopBarUi {
         self.desktop_menu.set_form(form);
         self.start_menu.set_form(form);
         self.power_menu.set_form(form);
+        self.vkbd.set_form(form);
         self.dock.refresh(&state);
         self.center_panel.refresh(&state);
         self.refresh_tablet_close_btn();
@@ -835,6 +851,7 @@ impl TopBarUi {
         self.power_menu.set_theme_class(class);
         self.desktop_menu.set_theme_class(class);
         self.shutdown_splash.set_theme_class(class);
+        self.vkbd.set_theme_class(class);
         self.dock.set_theme_class(class);
         let cfg = self.config.borrow().clone();
         self.wallpaper.apply_config(&cfg, class == "theme-dark");
@@ -1260,6 +1277,32 @@ pub(crate) fn build_tray_button(
         }
     });
     button.add_controller(right_click);
+
+    // 平板触屏长按托盘图标也能打开 DBusMenu / 上下文菜单。
+    let long_press = gtk::GestureLongPress::new();
+    let key_lp = item.key.clone();
+    let bus_lp = item.bus_name.clone();
+    let path_lp = item.object_path.clone();
+    let menu_lp = item.menu_path.clone();
+    let cmds_lp = commands.clone();
+    long_press.connect_pressed(move |gesture, x, y| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        if let Some(ref menu_path) = menu_lp {
+            let _ = cmds_lp.try_send(AppCommand::RequestTrayMenu {
+                key: key_lp.clone(),
+                bus_name: bus_lp.clone(),
+                menu_path: menu_path.clone(),
+            });
+        } else {
+            let _ = cmds_lp.try_send(AppCommand::TrayContextMenu {
+                bus_name: bus_lp.clone(),
+                object_path: path_lp.clone(),
+                x: x as i32,
+                y: y as i32,
+            });
+        }
+    });
+    button.add_controller(long_press);
 
     // 拖拽调整托盘图标顺序
     let drag_source = gtk::DragSource::new();

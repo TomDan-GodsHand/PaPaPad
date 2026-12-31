@@ -226,7 +226,7 @@ fn show_desktop_menu(
     popover.popup();
 }
 
-fn resize_to_monitor(window: &gtk::ApplicationWindow, canvas: &gtk::Box) {
+fn resize_to_monitor(window: &gtk::ApplicationWindow, _canvas: &gtk::Box) {
     let Some(display) = gtk::gdk::Display::default() else {
         return;
     };
@@ -239,7 +239,7 @@ fn resize_to_monitor(window: &gtk::ApplicationWindow, canvas: &gtk::Box) {
     };
     let geometry = monitor.geometry();
     window.set_default_size(geometry.width(), geometry.height());
-    canvas.set_size_request(geometry.width(), geometry.height());
+    // 不写死 canvas size_request，依靠四边 Anchor 随屏幕旋转自动填满。
     info!(
         width = geometry.width(),
         height = geometry.height(),

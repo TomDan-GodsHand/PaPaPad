@@ -39,7 +39,8 @@ const DOCK_TEMP_SHOW: Duration = Duration::from_secs(4);
 /// 新工作区拖放槽展开 / 收起动画时长。
 const NEW_WS_DROP_ANIM_MS: u32 = 150;
 /// 主按钮拖动手势启动阈值（逻辑像素），低于该距离仍视为普通点击。
-const DRAG_THRESHOLD_PX: f64 = 8.0;
+const DRAG_THRESHOLD_DESKTOP_PX: f64 = 8.0;
+const DRAG_THRESHOLD_TABLET_PX: f64 = 20.0;
 /// 拖离 Dock 交叉轴超过该距离时取消落点高亮，避免误触发。
 const DRAG_CROSS_CANCEL_PX: f64 = 160.0;
 
@@ -288,6 +289,7 @@ pub struct DockUi {
     window: gtk::ApplicationWindow,
     hint_window: gtk::ApplicationWindow,
     hint_btn: gtk::Button,
+    hint_bar: gtk::Box,
     revealer: gtk::Revealer,
     drag_overlay: gtk::Overlay,
     drag_layer: gtk::Fixed,
@@ -648,6 +650,16 @@ impl DockUi {
         } else {
             "is-horizontal"
         });
+        let hint_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        hint_bar.add_css_class("dock-edge-hint-bar");
+        hint_bar.add_css_class(if vertical {
+            "is-vertical"
+        } else {
+            "is-horizontal"
+        });
+        hint_bar.set_halign(gtk::Align::Center);
+        hint_bar.set_valign(gtk::Align::Center);
+        hint_btn.set_child(Some(&hint_bar));
         hint_btn.set_tooltip_text(Some("向内滑动或点击呼出 Dock"));
         hint_window.set_child(Some(&hint_btn));
 
@@ -655,6 +667,7 @@ impl DockUi {
             window,
             hint_window,
             hint_btn: hint_btn.clone(),
+            hint_bar,
             revealer,
             drag_overlay,
             drag_layer,
@@ -947,13 +960,17 @@ impl DockUi {
             self.tray_box.set_orientation(orient);
             self.status_box.set_orientation(orient);
 
-            self.hint_btn.remove_css_class("is-vertical");
-            self.hint_btn.remove_css_class("is-horizontal");
-            self.hint_btn.add_css_class(if vertical {
+            let hint_dir_class = if vertical {
                 "is-vertical"
             } else {
                 "is-horizontal"
-            });
+            };
+            self.hint_btn.remove_css_class("is-vertical");
+            self.hint_btn.remove_css_class("is-horizontal");
+            self.hint_btn.add_css_class(hint_dir_class);
+            self.hint_bar.remove_css_class("is-vertical");
+            self.hint_bar.remove_css_class("is-horizontal");
+            self.hint_bar.add_css_class(hint_dir_class);
 
             if self.layer_shell {
                 for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
@@ -1650,7 +1667,12 @@ impl DockUi {
                     return;
                 };
                 if !started.get() {
-                    if ox.hypot(oy) < DRAG_THRESHOLD_PX {
+                    let threshold = if ui.desktop.get() {
+                        DRAG_THRESHOLD_DESKTOP_PX
+                    } else {
+                        DRAG_THRESHOLD_TABLET_PX
+                    };
+                    if ox.hypot(oy) < threshold {
                         return;
                     }
                     started.set(true);
@@ -1761,6 +1783,7 @@ impl DockUi {
                 item.upcast_ref(),
                 self.commands.clone(),
                 Rc::clone(&self.active_drag),
+                Rc::downgrade(self),
                 Some(desktop_id.clone()),
                 true,
                 Vec::new(),
@@ -1941,6 +1964,7 @@ impl DockUi {
             item.upcast_ref(),
             self.commands.clone(),
             Rc::clone(&self.active_drag),
+            Rc::downgrade(self),
             matched_desktop_id,
             is_pinned,
             window_ids,
@@ -1954,6 +1978,7 @@ fn attach_dock_context_menu(
     anchor: &gtk::Widget,
     commands: Sender<AppCommand>,
     active_drag: Rc<RefCell<Option<ActiveDockDrag>>>,
+    dock_weak: std::rc::Weak<DockUi>,
     desktop_id: Option<String>,
     is_pinned: bool,
     window_ids: Vec<u64>,
@@ -1964,10 +1989,12 @@ fn attach_dock_context_menu(
     let cmds_rc = commands.clone();
     let id_rc = desktop_id.clone();
     let wids_rc = window_ids.clone();
+    let weak_rc = dock_weak.clone();
     rc.connect_pressed(move |_, _, _, _| {
         show_dock_context_menu(
             &anchor_rc,
             cmds_rc.clone(),
+            weak_rc.clone(),
             id_rc.clone(),
             is_pinned,
             wids_rc.clone(),
@@ -1977,6 +2004,7 @@ fn attach_dock_context_menu(
 
     let lp = gtk::GestureLongPress::new();
     let anchor_lp = anchor.clone();
+    let weak_lp = dock_weak;
     lp.connect_pressed(move |gesture, _, _| {
         if active_drag.borrow().is_some() {
             return;
@@ -1985,6 +2013,7 @@ fn attach_dock_context_menu(
         show_dock_context_menu(
             &anchor_lp,
             commands.clone(),
+            weak_lp.clone(),
             desktop_id.clone(),
             is_pinned,
             window_ids.clone(),
@@ -1996,6 +2025,7 @@ fn attach_dock_context_menu(
 fn show_dock_context_menu(
     anchor: &gtk::Widget,
     commands: Sender<AppCommand>,
+    dock_weak: std::rc::Weak<DockUi>,
     desktop_id: Option<String>,
     is_pinned: bool,
     window_ids: Vec<u64>,
@@ -2121,8 +2151,19 @@ fn show_dock_context_menu(
     }
 
     popover.set_child(Some(&list));
-    popover.connect_closed(|pop| {
+    if let Some(ui) = dock_weak.upgrade() {
+        if !ui.desktop.get() {
+            // 打开上下文菜单期间暂停平板 Dock 自动折叠。
+            ui.bump_reveal_generation();
+        }
+    }
+    popover.connect_closed(move |pop| {
         pop.unparent();
+        if let Some(ui) = dock_weak.upgrade() {
+            if !ui.desktop.get() && ui.revealed.get() {
+                ui.reveal_temporarily();
+            }
+        }
     });
     popover.popup();
 }

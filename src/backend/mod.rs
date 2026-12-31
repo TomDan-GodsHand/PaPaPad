@@ -80,7 +80,7 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
     );
     let (config_tx, config_rx) = watch::channel(config.clone());
     let (focus_tx, focus_rx) = watch::channel(false);
-    let (vkbd_tx, vkbd_rx) = mpsc::channel(8);
+    let (vkbd_tx, vkbd_rx) = mpsc::channel(64);
     vkbd::spawn(
         events.clone(),
         form_factor_rx.clone(),
@@ -315,6 +315,40 @@ async fn run(events: Sender<AppEvent>, mut commands: mpsc::Receiver<AppCommand>,
                 Some(AppCommand::ToggleVkbd) => {
                     if let Err(error) = vkbd_tx.send(vkbd::VkbdCommand::Toggle).await {
                         send_failure(&events, "ToggleVkbd", &error).await;
+                    }
+                }
+                Some(AppCommand::VkbdHide) => {
+                    if let Err(error) = vkbd_tx.send(vkbd::VkbdCommand::HideByUser).await {
+                        send_failure(&events, "VkbdHide", &error).await;
+                    }
+                }
+                Some(AppCommand::VkbdKey { code, shift, ctrl }) => {
+                    if let Err(error) = vkbd_tx
+                        .send(vkbd::VkbdCommand::SendKey { code, shift, ctrl })
+                        .await
+                    {
+                        send_failure(&events, "VkbdKey", &error).await;
+                    }
+                }
+                Some(AppCommand::VkbdToggleIm) => {
+                    if let Err(error) = vkbd_tx.send(vkbd::VkbdCommand::ToggleIm).await {
+                        send_failure(&events, "VkbdToggleIm", &error).await;
+                    }
+                }
+                Some(AppCommand::VkbdSelectCandidate(idx)) => {
+                    if let Err(error) = vkbd_tx
+                        .send(vkbd::VkbdCommand::SelectCandidate(idx))
+                        .await
+                    {
+                        send_failure(&events, "VkbdSelectCandidate", &error).await;
+                    }
+                }
+                Some(AppCommand::VkbdPageCandidates { next }) => {
+                    if let Err(error) = vkbd_tx
+                        .send(vkbd::VkbdCommand::PageCandidates { next })
+                        .await
+                    {
+                        send_failure(&events, "VkbdPageCandidates", &error).await;
                     }
                 }
                 Some(AppCommand::SetAuthKeyboardVisible(visible)) => {
